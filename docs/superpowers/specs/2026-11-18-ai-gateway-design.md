@@ -38,7 +38,7 @@ The gateway serves the built dashboard files itself, so a deploy is one service.
 | Job | Tool | Why this one |
 |---|---|---|
 | HTTP server | Hono | The brief names it. Runs on Node, Bun, Cloudflare Workers, Vercel. |
-| Database access and migrations | Drizzle | One set of table definitions for Postgres, SQLite, and D1. |
+| Database access | Kysely | One typed query layer with drivers for Postgres, SQLite, and D1. Drizzle was rejected: it needs a separate table definition per database. |
 | Request validation | Zod | Envelope checks with exact error paths. |
 | OIDC sign-in | Arctic | Small, web-standard, covers Google, Microsoft Entra, Okta. |
 | SMTP | Nodemailer | Node and Bun only. See section 9 for Workers. |
@@ -159,7 +159,7 @@ Claude Code and Codex on a subscription plan do not call the gateway, so the gat
 
 - **Master key**: an interface with three drivers. `env` reads `GW_MASTER_KEY` (covers Cloudflare secrets, Railway, Vercel, Docker). `aws-kms` and `gcp-kms` call those services over HTTP.
 - **Email on Cloudflare Workers**: Workers cannot open the socket Nodemailer needs. On Workers, use SES, Resend, or Postmark. The Cloudflare guide says so.
-- **Storage**: Postgres through `postgres.js`. SQLite through `better-sqlite3` on Node and Bun, and D1 on Workers. Migrations are generated for both dialects from the same table definitions.
+- **Storage**: Postgres through `postgres.js`. SQLite through `better-sqlite3` on Node and Bun, and D1 on Workers. Migrations are written once as SQL statements with three column types (`INTEGER`, `TEXT`, `REAL`). The Postgres form maps `INTEGER` to `BIGINT` and `REAL` to `DOUBLE PRECISION`. Times are stored as milliseconds, JSON as text, and true/false as 0/1, so both databases behave the same.
 - **Jobs**: `runJobs()` runs catalog sync, alert checks, key retirement, and log retention. Docker runs it from a timer inside the Node process. Workers and Vercel use their cron settings.
 
 ## 10. Tests
