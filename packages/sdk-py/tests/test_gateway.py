@@ -94,7 +94,7 @@ class RunTests(GatewayTestCase):
     def test_sends_envelope_and_returns_answer(self) -> None:
         self.server.reply_json(RUN_ANSWER)
         out = self.gw.run(
-            namespace="billing.summary", tier="fast",
+            namespace="billing.summary", tier="fast-cheap",
             messages=[{"role": "user", "content": "hi"}],
             purpose="test", max_output_tokens=50, temperature=0.2,
             metadata={"a": 1}, request_id="req-1",
@@ -105,7 +105,7 @@ class RunTests(GatewayTestCase):
         self.assertEqual(req["body"], {
             "envelope_version": "1",
             "namespace": "billing.summary",
-            "tier": "fast",
+            "tier": "fast-cheap",
             "request_id": "req-1",
             "purpose": "test",
             "input": {
@@ -134,7 +134,7 @@ class RunTests(GatewayTestCase):
     def test_makes_a_new_request_id_per_call(self) -> None:
         for _ in range(2):
             self.server.reply_json(RUN_ANSWER)
-            self.gw.run(namespace="a", tier="fast", messages=[{"role": "user", "content": "x"}])
+            self.gw.run(namespace="a", tier="fast-cheap", messages=[{"role": "user", "content": "x"}])
         ids = [r["body"]["request_id"] for r in self.server.requests]
         self.assertNotEqual(ids[0], ids[1])
         for i in ids:
@@ -145,14 +145,14 @@ class RunTests(GatewayTestCase):
         gw = Gateway(self.server.url, lambda: next(tokens))
         for _ in range(2):
             self.server.reply_json(RUN_ANSWER)
-            gw.run(namespace="a", tier="fast", messages=[{"role": "user", "content": "x"}])
+            gw.run(namespace="a", tier="fast-cheap", messages=[{"role": "user", "content": "x"}])
         auth = [r["headers"]["authorization"] for r in self.server.requests]
         self.assertEqual(auth, ["Bearer gw_one", "Bearer gw_two"])
 
     def test_trailing_slash_in_base_url(self) -> None:
         gw = Gateway(self.server.url + "/", "gw_test")
         self.server.reply_json(RUN_ANSWER)
-        gw.run(namespace="a", tier="fast", messages=[{"role": "user", "content": "x"}])
+        gw.run(namespace="a", tier="fast-cheap", messages=[{"role": "user", "content": "x"}])
         self.assertEqual(self.server.requests[0]["path"], "/v1/run")
 
 
@@ -161,7 +161,7 @@ class ErrorTests(GatewayTestCase):
         self.server.reply_json(
             {"error": {"code": "budget_exceeded", "message": "Too much.", "fix": "Wait."}}, 429)
         with self.assertRaises(GatewayError) as cm:
-            self.gw.run(namespace="a", tier="fast", messages=[{"role": "user", "content": "x"}])
+            self.gw.run(namespace="a", tier="fast-cheap", messages=[{"role": "user", "content": "x"}])
         e = cm.exception
         self.assertEqual((e.code, e.message, e.fix, e.status), ("budget_exceeded", "Too much.", "Wait.", 429))
         self.assertIn("Too much.", str(e))
@@ -191,7 +191,7 @@ class StreamTests(GatewayTestCase):
             sse(self.chunk("Hel"), self.chunk("lo"),
                 {"choices": [], "usage": {"prompt_tokens": 3, "completion_tokens": 2}})
             + b"data: [DONE]\n\n")
-        s = self.gw.stream(namespace="a", tier="fast", messages=[{"role": "user", "content": "x"}])
+        s = self.gw.stream(namespace="a", tier="fast-cheap", messages=[{"role": "user", "content": "x"}])
         self.assertIsNone(s.usage)
         pieces = list(s)
         self.assertEqual(pieces, ["Hel", "lo"])
@@ -202,7 +202,7 @@ class StreamTests(GatewayTestCase):
 
     def test_safe_error_event_raises(self) -> None:
         self.server.reply_sse(sse(self.chunk("Hi")) + SAFE_STREAM_ERROR.encode())
-        s = self.gw.stream(namespace="a", tier="fast", messages=[{"role": "user", "content": "x"}])
+        s = self.gw.stream(namespace="a", tier="fast-cheap", messages=[{"role": "user", "content": "x"}])
         got: list[str] = []
         with self.assertRaises(GatewayError) as cm:
             for piece in s:
@@ -214,7 +214,7 @@ class StreamTests(GatewayTestCase):
     def test_error_before_stream_raises_on_call(self) -> None:
         self.server.reply_json({"error": {"code": "token_invalid", "message": "m", "fix": "f"}}, 401)
         with self.assertRaises(GatewayError) as cm:
-            self.gw.stream(namespace="a", tier="fast", messages=[{"role": "user", "content": "x"}])
+            self.gw.stream(namespace="a", tier="fast-cheap", messages=[{"role": "user", "content": "x"}])
         self.assertEqual(cm.exception.status, 401)
 
 
@@ -227,7 +227,7 @@ class DiscoveryTests(GatewayTestCase):
         self.assertEqual(req["headers"]["authorization"], "Bearer gw_test")
 
     def test_tiers_with_and_without_namespace(self) -> None:
-        tiers = [{"tier": "fast", "model": "m1", "fallbacks": []}]
+        tiers = [{"tier": "fast-cheap", "model": "m1", "fallbacks": []}]
         self.server.reply_json({"namespace": None, "tiers": tiers})
         self.server.reply_json({"namespace": "a.b", "tiers": tiers})
         self.assertEqual(self.gw.tiers(), tiers)
@@ -238,11 +238,11 @@ class DiscoveryTests(GatewayTestCase):
 
 class OpenAITests(GatewayTestCase):
     def test_openai_kwargs(self) -> None:
-        kw = self.gw.openai_kwargs("billing.summary", tier="fast", purpose="demo")
+        kw = self.gw.openai_kwargs("billing.summary", tier="fast-cheap", purpose="demo")
         self.assertEqual(kw["base_url"], self.server.url + "/v1")
         self.assertEqual(kw["api_key"], "gw_test")
         self.assertEqual(kw["default_headers"], {
-            "X-GW-Namespace": "billing.summary", "X-GW-Tier": "fast", "X-GW-Purpose": "demo"})
+            "X-GW-Namespace": "billing.summary", "X-GW-Tier": "fast-cheap", "X-GW-Purpose": "demo"})
         self.assertEqual(
             self.gw.openai_kwargs("a")["default_headers"], {"X-GW-Namespace": "a"})
 

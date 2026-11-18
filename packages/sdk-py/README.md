@@ -28,7 +28,7 @@ gw = Gateway("https://gateway.example.com", "gw_...")
 try:
     answer = gw.run(
         namespace="billing.invoice-summary",
-        tier="fast",
+        tier="fast-cheap",
         messages=[{"role": "user", "content": "Summarize this invoice."}],
         purpose="invoice summary",
     )
@@ -61,7 +61,7 @@ gw.tiers()                          # or gw.tiers("billing.invoice-summary")
 ```python
 stream = gw.stream(
     namespace="billing.invoice-summary",
-    tier="fast",
+    tier="fast-cheap",
     messages=[{"role": "user", "content": "Write a short note."}],
 )
 for piece in stream:
@@ -80,7 +80,7 @@ from openai import OpenAI
 from ai_gateway import Gateway
 
 gw = Gateway("https://gateway.example.com", "gw_...")
-client = OpenAI(**gw.openai_kwargs("billing.invoice-summary", tier="fast", purpose="demo"))
+client = OpenAI(**gw.openai_kwargs("billing.invoice-summary", tier="fast-cheap", purpose="demo"))
 
 reply = gw.chat(client, model="any", messages=[{"role": "user", "content": "Hi"}])
 print(reply.choices[0].message.content)

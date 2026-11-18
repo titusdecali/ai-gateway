@@ -123,7 +123,7 @@ curl -X POST https://gateway.example.com/admin/api/tokens \
   }'
 ```
 
-- `actorType` is `human` or `agent`. An agent should have an `ownerId`, the user who answers for it. Spend rolls up to the owner.
+- `actorType` is `human` or `agent`. For a human token, `actorId` is a user id (from `GET /admin/api/users`). An agent should have an `ownerId`, the user who answers for it. Spend rolls up to the owner.
 - `allowedNamespaces` takes `*`, a name such as `billing` (that name only), or `billing.*` (that name and all below it).
 - `allowedTiers` and `allowedModels` limit what the token may ask for. `null` means no limit. A token limited to tiers cannot pin a model.
 - `dailyCapUsd` and `monthlyCapUsd` stop the token's calls when its recorded spend reaches the cap. See [budgets-and-alerts.md](budgets-and-alerts.md).
