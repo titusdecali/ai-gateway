@@ -11,9 +11,10 @@ const API_VERSION = '2026-10-21'
 // current Claude model's output limit.
 const DEFAULT_MAX_TOKENS = 4096
 
-// A request this adapter cannot translate is refused before any network call. Status 400 is not retried.
+// A request this adapter cannot translate is refused before any network call. The error is marked
+// `unsupported`, so a tier call moves on to the next model.
 const unsupported = (what: string) =>
-  new ProviderError(400, `The gateway's Anthropic adapter supports text content only. Not supported: ${what}. Use a model from another provider for this request.`)
+  new ProviderError(400, `The gateway's Anthropic adapter supports text content only. Not supported: ${what}. Use a model from another provider for this request.`, false, true)
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0)
 

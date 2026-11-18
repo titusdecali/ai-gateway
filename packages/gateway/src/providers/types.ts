@@ -34,17 +34,23 @@ export interface ProviderAdapter {
 }
 
 export class ProviderError extends Error {
-  /** True for 5xx, 429, and timeouts: the cases where the gateway tries the next model. */
+  /** True for 5xx, 429, timeouts, and adapter refusals: the cases where the gateway tries the next model. */
   readonly retryable: boolean
   /**
    * True when the provider returned HTTP 200 but the answer could not be used,
    * so the provider may have billed the call.
    */
   readonly answered: boolean
-  constructor(readonly status: number, readonly detail: string, answered = false) {
+  /**
+   * True when the gateway's own adapter refused the request before any network call, because the
+   * adapter cannot translate it. Nothing was sent, and another model may be able to serve it.
+   */
+  readonly unsupported: boolean
+  constructor(readonly status: number, readonly detail: string, answered = false, unsupported = false) {
     super(`provider returned ${status || 'no response'}`)
     this.name = 'ProviderError'
     this.answered = answered
-    this.retryable = status === 0 || status === 429 || status >= 500
+    this.unsupported = unsupported
+    this.retryable = unsupported || status === 0 || status === 429 || status >= 500
   }
 }

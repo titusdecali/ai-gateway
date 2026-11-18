@@ -107,12 +107,12 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
     }
     reserved = { tokenId: token.id, requestId: req.requestId }
 
-    // 6. Call the provider. On a 5xx, 429, timeout, or unusable answer, try the next candidate.
+    // 6. Call the provider. On a 5xx, 429, timeout, unusable answer, or a request the adapter cannot
+    // translate, try the next candidate.
     let model = first
     let result: ProviderResult | undefined
     let lastError: ProviderError | undefined
     let apiKey = ''
-    let keyFailure = false
     for (const candidate of candidates) {
       model = candidate
       const key = keys.get(candidate.provider)!
@@ -123,7 +123,6 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
         // This key cannot be read. Skip the candidate. Nothing was sent, so nothing was billed.
         console.error(`gateway: could not read a provider key. ${describeError(e)}`)
         log.attempts.push({ model: candidate.id, provider: candidate.provider, status: 0, error: 'the gateway could not read this provider key' })
-        keyFailure = true
         continue
       }
       try {
@@ -164,12 +163,15 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
         await release()
         reserved = null
       }
-      const what = e.answered ? 'The provider answered, but the answer could not be used.'
+      const what = e.unsupported ? 'No model in this tier supports this request.'
+        : e.answered ? 'The provider answered, but the answer could not be used.'
         : e.status === 0 ? 'The provider did not answer in time.'
         : `The provider returned HTTP ${e.status}.`
       throw fail('provider_error', what, mayHaveBilled
         ? 'Send a new request_id to try again. A provider may have charged for this attempt.'
-        : 'Try again. If it keeps failing, check the provider status page or the call log.')
+        : e.unsupported
+          ? 'Use another tier, or name a model that supports it. GET /v1/models lists the models this token may use.'
+          : 'Try again. If it keeps failing, check the provider status page or the call log.')
     }
 
     // 7. Answer and log.
@@ -205,7 +207,10 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
       usage: { input_tokens: log.input_tokens, output_tokens: log.output_tokens, cached_tokens: log.cached_tokens, cost_usd: log.cost_usd, cost_source: log.cost_source },
     })
   } catch (e) {
-    const err = e instanceof GatewayError ? e : fail('internal_error', 'The gateway hit an internal error.', 'Try again. If it keeps failing, tell an admin and give them the request_id.')
+    // After a provider may have been reached, the request_id stays used, so the caller needs a new one.
+    const err = e instanceof GatewayError ? e : fail('internal_error', 'The gateway hit an internal error.', mayHaveBilled
+      ? 'Send a new request_id to try again. A provider may have charged for this attempt. If it keeps failing, tell an admin.'
+      : 'Try again. If it keeps failing, tell an admin and give them the request_id.')
     if (!(e instanceof GatewayError)) {
       // Print the error name and message only. Never the request body, a token, or a key.
       console.error(`gateway: internal error. ${describeError(e)}`)

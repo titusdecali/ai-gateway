@@ -130,7 +130,10 @@ test.each([
   const e = await adapter.call(request, 'k', fetchFn).catch((x) => x)
   expect(e).toBeInstanceOf(ProviderError)
   expect(e.status).toBe(400)
-  expect(e.retryable).toBe(false)
+  // An adapter refusal is marked unsupported, so a tier call moves on to the next model.
+  expect(e.unsupported).toBe(true)
+  expect(e.retryable).toBe(true)
+  expect(e.answered).toBe(false)
   expect(e.detail).toContain(detail)
   expect(seen.calls).toBe(0)
 })

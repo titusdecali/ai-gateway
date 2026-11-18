@@ -62,7 +62,9 @@ function idList(text: string | null): string[] {
 /**
  * The models to try for a tier, in order: the pick, then up to MAX_FALLBACKS fallbacks.
  * Order: the admin's pinned model, else the tier rule's first model; then the admin's fallback list;
- * then the rest of the tier rule's order. Settings for the exact namespace win over the global row.
+ * then the rest of the tier rule's order. A row for the exact namespace replaces the global row as a whole,
+ * even when that row has no pin. A pinned or fallback model is used as the admin set it: it is not
+ * checked against the tier's speed and quality thresholds.
  * On the `free` tier, a pinned or fallback model that is not free is ignored.
  */
 export async function tierPlan(db: Db, usable: CatalogModelRow[], tier: Tier, namespace: string): Promise<CatalogModelRow[]> {

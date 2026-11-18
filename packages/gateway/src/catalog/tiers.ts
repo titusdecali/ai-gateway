@@ -5,7 +5,7 @@ export type Tier = (typeof TIERS)[number]
 
 export interface Thresholds { fastCheapMinSpeed: number; fastSmartMinSpeed: number; fastSmartMinQuality: number }
 
-// Values from the brief, section 4.3. Admins can change them (Plan 2).
+// Values from the brief, section 4.3. Admins can change them: see readThresholds in routing.ts.
 export const DEFAULT_THRESHOLDS: Thresholds = { fastCheapMinSpeed: 70, fastSmartMinSpeed: 60, fastSmartMinQuality: 75 }
 
 // A typical call sends about 3 input tokens for each output token (brief, section 4.3).
