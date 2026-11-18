@@ -83,3 +83,13 @@ test('non-ASCII secrets round-trip', async () => {
   const secret = 'kéy-🔑-값-1234567'
   expect(await decryptSecret(mk, await encryptSecret(mk, secret))).toBe(secret)
 })
+
+test('a changed wrapped_key byte is rejected', async () => {
+  const mk = await envMasterKey(newMasterKeyBase64())
+  const row = await encryptSecret(mk, 'first-secret-value')
+  const bytes = Uint8Array.from(atob(row.wrapped_key), (c) => c.charCodeAt(0))
+  const last = bytes.length - 1
+  bytes[last] = (bytes[last] ?? 0) ^ 1
+  const tampered = btoa(String.fromCharCode(...bytes))
+  await expect(decryptSecret(mk, { ciphertext: row.ciphertext, wrapped_key: tampered })).rejects.toThrow()
+})
