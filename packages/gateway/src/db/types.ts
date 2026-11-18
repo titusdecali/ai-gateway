@@ -66,6 +66,38 @@ export interface TierSettingRow {
 }
 export interface SettingRow { key: string; value: string; updated_at: number }
 
+export interface AlertRuleRow {
+  id: string; name: string
+  kind: 'alert' | 'cap'
+  scope_type: 'all' | 'namespace' | 'actor' | 'owner' | 'provider' | 'model'
+  scope_value: string | null  // null for 'all'; a value, or '*' for "each one"
+  metric: 'spend' | 'calls'
+  time_window: 'hour' | 'day' | 'month'  // not "window": that is a reserved word in SQL
+  threshold: number
+  recipients: string          // JSON array of email addresses
+  notify_owner: number        // 0 or 1
+  enabled: number             // 0 or 1
+  created_at: number
+}
+
+export interface AlertStateRow {
+  state_key: string           // '<rule id>|<scope value>' or 'unusual|<kind>|<value>'
+  breached: number            // 0 or 1
+  window_start: number
+  last_email_at: number | null
+  last_value: number
+}
+
+export interface AlertEventRow {
+  id: string; time: number; state_key: string; rule_id: string | null
+  kind: 'breach' | 'recovery' | 'unusual'
+  scope: string; value: number; threshold: number
+  emailed: number             // 0 or 1
+  email_error: string | null  // HTTP status or error name only
+}
+
+export interface JobRunRow { name: string; last_run: number; locked_until: number }
+
 export interface DB {
   users: UserRow
   provider_keys: ProviderKeyRow
@@ -76,6 +108,10 @@ export interface DB {
   call_logs: CallLogRow
   tier_settings: TierSettingRow
   settings: SettingRow
+  alert_rules: AlertRuleRow
+  alert_state: AlertStateRow
+  alert_events: AlertEventRow
+  job_runs: JobRunRow
 }
 
 export type Db = Kysely<DB>

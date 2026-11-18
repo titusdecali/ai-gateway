@@ -15,6 +15,10 @@ export interface SettingValues {
   'catalog.auto_approve': Record<string, boolean>
   'scores.feed': 'off' | 'openrouter-benchmarks'
   'catalog.last_sync': SyncReport | null
+  /** Unusual-usage alerts: spend over `multiplier` times the usual for that hour, and over `floorUsd`. */
+  'alerts.unusual': { enabled: boolean; multiplier: number; floorUsd: number }
+  /** Call logs older than this many days are deleted by the daily job. */
+  'logs.retention_days': number
 }
 
 export const SETTING_DEFAULTS: SettingValues = {
@@ -22,6 +26,9 @@ export const SETTING_DEFAULTS: SettingValues = {
   'catalog.auto_approve': {},
   'scores.feed': 'off',
   'catalog.last_sync': null,
+  'alerts.unusual': { enabled: true, multiplier: 3, floorUsd: 5 },
+  // 400 days covers a full year plus a month to compare against.
+  'logs.retention_days': 400,
 }
 
 /** Returns the saved value, or the default when nothing is saved or the saved text is not JSON. */

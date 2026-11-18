@@ -59,4 +59,25 @@ export const MIGRATIONS: { id: string; statements: string[] }[] = [
       `CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
     ],
   },
+  {
+    id: '0003_alerts',
+    statements: [
+      // time_window, not window: window is a reserved word in SQL.
+      `CREATE TABLE alert_rules (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
+        scope_type TEXT NOT NULL, scope_value TEXT, metric TEXT NOT NULL,
+        time_window TEXT NOT NULL, threshold REAL NOT NULL, recipients TEXT NOT NULL,
+        notify_owner INTEGER NOT NULL, enabled INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
+      `CREATE TABLE alert_state (
+        state_key TEXT PRIMARY KEY, breached INTEGER NOT NULL, window_start INTEGER NOT NULL,
+        last_email_at INTEGER, last_value REAL NOT NULL)`,
+      `CREATE TABLE alert_events (
+        id TEXT PRIMARY KEY, time INTEGER NOT NULL, state_key TEXT NOT NULL, rule_id TEXT,
+        kind TEXT NOT NULL, scope TEXT NOT NULL, value REAL NOT NULL, threshold REAL NOT NULL,
+        emailed INTEGER NOT NULL, email_error TEXT)`,
+      `CREATE TABLE job_runs (name TEXT PRIMARY KEY, last_run INTEGER NOT NULL, locked_until INTEGER NOT NULL)`,
+      `CREATE INDEX alert_events_time ON alert_events (time)`,
+      `CREATE INDEX call_logs_owner_time ON call_logs (owner_id, time)`,
+    ],
+  },
 ]
