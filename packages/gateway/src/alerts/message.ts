@@ -2,6 +2,8 @@ import type { Metric, ScopeType, TimeWindow } from '../spend'
 
 export interface AlertFacts {
   kind: 'breach' | 'recovery'
+  /** A cap blocks new calls; a plain alert only tells. */
+  ruleKind?: 'alert' | 'cap'
   ruleName: string
   metric: Metric
   window: TimeWindow
@@ -45,6 +47,8 @@ function link(a: AlertFacts, publicUrl: string | null): string | null {
   return `${base}/admin/logs?from=${a.windowStart}&to=${a.now}${scope}`
 }
 
+const CAP_NOTE = 'New calls in this scope are blocked until the window resets or an admin raises the cap.'
+
 export function alertEmail(a: AlertFacts, publicUrl: string | null): { subject: string; text: string; html: string } {
   const scope = scopeText(a.scopeType, a.scopeValue)
   const subject = a.kind === 'breach'
@@ -67,8 +71,10 @@ export function alertEmail(a: AlertFacts, publicUrl: string | null): { subject: 
     ? `Window: the ${a.window} (UTC) from ${since} to ${new Date(a.now).toISOString()}.`
     : `Window: this ${a.window} (UTC), since ${since}.`
 
+  const blocked = a.kind === 'breach' && a.ruleKind === 'cap' ? CAP_NOTE : null
   const text = [
     headline,
+    ...(blocked ? [blocked] : []),
     windowLine,
     ...sections.flatMap((s) => ['', `${s.title}:`, ...(s.rows.length ? s.rows.map((r) => `- ${row(r)}`) : ['- none'])]),
     ...(url ? ['', `Open in the dashboard: ${url}`] : []),
@@ -76,10 +82,44 @@ export function alertEmail(a: AlertFacts, publicUrl: string | null): { subject: 
 
   const html = [
     `<p>${escapeHtml(headline)}</p>`,
+    ...(blocked ? [`<p>${escapeHtml(blocked)}</p>`] : []),
     `<p>${escapeHtml(windowLine)}</p>`,
     ...sections.map((s) => `<h3>${s.title}</h3><ul>${s.rows.length ? s.rows.map((r) => `<li>${escapeHtml(row(r))}</li>`).join('') : '<li>none</li>'}</ul>`),
     ...(url ? [`<p><a href="${escapeHtml(url)}">Open in the dashboard</a></p>`] : []),
   ].join('\n')
 
+  return { subject, text, html }
+}
+
+/** The most scope values one summary email lists. A longer list is cut and ends with "and <M> more". */
+export const SUMMARY_MAX_LINES = 50
+
+export interface SummaryFacts {
+  kind: 'breach' | 'recovery'
+  ruleName: string
+  metric: Metric
+  window: TimeWindow
+  threshold: number
+  /** One entry per scope value: its text (like "actor bot-a") and its number. */
+  items: { scope: string; value: number }[]
+}
+
+/** One email for the scope values of a '*' rule that were over the per-run email limit. */
+export function summaryEmail(f: SummaryFacts): { subject: string; text: string; html: string } {
+  const n = f.items.length
+  const subject = f.kind === 'breach'
+    ? `[AI Gateway] ${f.ruleName}: ${n} more passed the limit`
+    : `[AI Gateway] Cleared: ${f.ruleName}: ${n} more cleared`
+  const headline = f.kind === 'breach'
+    ? `Rule "${f.ruleName}": ${n} more ${n === 1 ? 'scope' : 'scopes'} passed the limit of ${amount(f.metric, f.threshold)} per ${f.window}. They are listed here instead of one email each.`
+    : `Rule "${f.ruleName}": ${n} more ${n === 1 ? 'scope' : 'scopes'} cleared. They are listed here instead of one email each.`
+  const lines = f.items.slice(0, SUMMARY_MAX_LINES).map((i) => `${i.scope}: ${amount(f.metric, i.value)}`)
+  const more = n > SUMMARY_MAX_LINES ? `and ${n - SUMMARY_MAX_LINES} more` : null
+  const text = [headline, '', ...lines.map((l) => `- ${l}`), ...(more ? [more] : [])].join('\n')
+  const html = [
+    `<p>${escapeHtml(headline)}</p>`,
+    `<ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`,
+    ...(more ? [`<p>${escapeHtml(more)}</p>`] : []),
+  ].join('\n')
   return { subject, text, html }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { JOBS, runJobs, type Job, type JobDeps } from '../src/jobs'
+import { JOBS, MIN_RETENTION_DAYS, runJobs, type Job, type JobDeps } from '../src/jobs'
 import { setSetting } from '../src/settings'
 import { makeDeps } from './helpers'
 
@@ -80,6 +80,18 @@ describe('runJobs lock', () => {
     const slow: Job = { name: 'a', everyMs: MIN, run: async () => { log.push('a'); await new Promise((r) => setTimeout(r, 20)) } }
     await Promise.all([runJobs(deps, undefined, [slow]), runJobs(deps, undefined, [slow])])
     expect(log).toEqual(['a'])
+  })
+
+  test('a lock taken over during the run is not released, and last_run is still saved', async () => {
+    const { deps } = await setup()
+    const takeOver: Job = {
+      name: 'a', everyMs: MIN,
+      run: async () => { await deps.db.updateTable('job_runs').set({ locked_until: deps.now() + 99 }).where('name', '=', 'a').execute() },
+    }
+    await runJobs(deps, undefined, [takeOver])
+    const row = (await lockRow(deps, 'a'))!
+    expect(row.locked_until).toBe(deps.now() + 99)
+    expect(row.last_run).toBe(deps.now())
   })
 
   test('the lock lasts 10 minutes', async () => {
@@ -167,6 +179,16 @@ describe('retention job', () => {
     await setSetting(deps.db, 'logs.retention_days', 30, deps.now())
     await runJobs(deps, ['retention'])
     expect(await ids(deps)).toMatchObject({ logs: [], events: [] })
+  })
+
+  test('a saved value below the floor is raised to it', async () => {
+    const { deps } = await setup()
+    const now = deps.now()
+    expect(MIN_RETENTION_DAYS).toBe(32)
+    await deps.db.insertInto('call_logs').values([logRow('d20', now - 20 * DAY), logRow('d40', now - 40 * DAY)]).execute()
+    await setSetting(deps.db, 'logs.retention_days', 1, now)
+    await only(deps)
+    expect((await ids(deps)).logs).toEqual(['d20'])
   })
 
   test('a bad retention value falls back to the default', async () => {

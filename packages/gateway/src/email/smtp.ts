@@ -1,9 +1,13 @@
 // Node only. Only src/server.ts may import this file. It needs a TCP socket, so it cannot run on Workers.
 import nodemailer from 'nodemailer'
+import { SEND_TIMEOUT_MS } from './http'
 import { EmailError, type EmailSender } from './types'
 
 export function smtpSender(url: string): EmailSender {
-  const transport = nodemailer.createTransport(url)
+  // The url form sets host, port, and login. The timeouts keep a silent server from holding an alert run.
+  const transport = nodemailer.createTransport({
+    url, connectionTimeout: SEND_TIMEOUT_MS, greetingTimeout: SEND_TIMEOUT_MS, socketTimeout: SEND_TIMEOUT_MS,
+  })
   return {
     name: 'smtp',
     async send(m) {

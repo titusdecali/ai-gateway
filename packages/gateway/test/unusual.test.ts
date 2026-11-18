@@ -156,6 +156,20 @@ describe('evaluateUnusual', () => {
     expect(await evaluateUnusual(deps, FROM)).toMatchObject({ alerts: 2 })
   })
 
+  test('a new agent with a steady $10 per hour for its first 24 hours sends no alert', async () => {
+    const { deps, mail, advance } = await setup()
+    // An old row for another key makes the whole log older than 4 weeks. The new agent has no history of its own.
+    await spend(deps, T0 - 30 * DAY, 1, { namespace: 'old.ns', actor_id: 'old-bot' })
+    const first = CHECKED_END
+    for (let h = 0; h < 24; h++) await spend(deps, first + h * HOUR + 30 * 60_000, 10, { namespace: 'new.ns', actor_id: 'new-bot' })
+    advance(HOUR + 1) // the hour checked is then 22:00 to 23:00
+    for (let h = 1; h <= 24; h++) {
+      await evaluateUnusual(deps, FROM)
+      advance(HOUR)
+    }
+    expect(mail.sent).toHaveLength(0)
+  })
+
   test('setting enabled false does nothing', async () => {
     const { deps, mail } = await setup()
     await setSetting(deps.db, 'alerts.unusual', { enabled: false, multiplier: 3, floorUsd: 5 }, T0)

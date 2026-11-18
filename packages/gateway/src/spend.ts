@@ -41,7 +41,10 @@ export function nextWindowStart(now: number, w: TimeWindow): number {
 
 type Eb = ExpressionBuilder<DB, 'call_logs'>
 
-/** Rows of one scope. A namespace value matches itself and every name that starts with value + '.'. */
+/**
+ * Rows of one scope. A namespace value matches itself and every name that starts with value + '.',
+ * unless `exact` is set: then it matches that name only.
+ */
 function scopeFilter(eb: Eb, scope: Scope): Expression<SqlBool> {
   if (scope.type === 'all') return sql<SqlBool>`1 = 1`
   if (scope.value === null) throw new Error(`scope '${scope.type}' needs a value`)
@@ -88,6 +91,22 @@ export async function measureEach(
     .execute()
   const out = new Map<string, number>()
   for (const r of rows) out.set(String(r.key), Number(r.value))
+  return out
+}
+
+// A few hundred keys per query stay far under the bind-parameter limit of both databases (SQLite 32766, Postgres 65535).
+const FIRST_TIME_CHUNK = 500
+
+/** The time of the oldest log row of each key, one grouped query per chunk of keys. Keys with no rows are absent. Never sends an empty list. */
+export async function firstTimes(db: Db, type: 'namespace' | 'actor', keys: string[]): Promise<Map<string, number>> {
+  const column = SCOPE_COLUMN[type]
+  const out = new Map<string, number>()
+  for (let i = 0; i < keys.length; i += FIRST_TIME_CHUNK) {
+    const chunk = keys.slice(i, i + FIRST_TIME_CHUNK)
+    const rows = await db.selectFrom('call_logs').where(column, 'in', chunk).groupBy(column)
+      .select((eb) => [eb.ref(column).as('key'), eb.fn.min('time').as('first')]).execute()
+    for (const r of rows) if (r.first != null) out.set(String(r.key), Number(r.first))
+  }
   return out
 }
 

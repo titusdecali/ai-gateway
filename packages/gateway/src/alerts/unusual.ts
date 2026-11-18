@@ -2,7 +2,7 @@ import type { Db } from '../db/types'
 import { EmailError } from '../email/types'
 import type { Deps } from '../pipeline'
 import { getSetting } from '../settings'
-import { measureEach, topBy, windowStart, type Scope } from '../spend'
+import { firstTimes, measureEach, topBy, windowStart, type Scope } from '../spend'
 import { claim, type NewState } from './evaluate'
 import { escapeHtml, money, scopeText } from './message'
 
@@ -13,8 +13,6 @@ const HOUR_MS = 3_600_000
 const WEEK_MS = 7 * 24 * HOUR_MS
 /** The brief compares one hour with the same hour of the week over the last 4 weeks. */
 const HISTORY_WEEKS = 4
-/** The brief skips the check until 7 days of history exist. */
-const MIN_HISTORY_AGE_MS = WEEK_MS
 /** A mean and a spread from one value mean nothing, so at least two weeks are needed. */
 const MIN_HISTORY_VALUES = 2
 // The email names the biggest namespaces and actors behind the number. Five fit in a phone screen.
@@ -49,29 +47,36 @@ export async function evaluateUnusual(deps: UnusualDeps, from: string | null): P
   const cfg = await getSetting(db, 'alerts.unusual')
   if (!cfg.enabled) return result
   const now = deps.now()
-  const oldestRow = await db.selectFrom('call_logs').select((eb) => eb.fn.min('time').as('oldest')).executeTakeFirst()
-  if (oldestRow?.oldest == null) return result
-  const oldest = Number(oldestRow.oldest)
-  if (now - oldest < MIN_HISTORY_AGE_MS) return result
-
   const hourEnd = windowStart(now, 'hour')
   const hourStart = hourEnd - HOUR_MS
-  // A history hour counts when it starts at or after the hour that holds the oldest row.
-  const covered = Math.floor(oldest / HOUR_MS) * HOUR_MS
-  const weeks: number[] = []
-  for (let k = 1; k <= HISTORY_WEEKS; k++) if (hourStart - k * WEEK_MS >= covered) weeks.push(k)
-  if (weeks.length < MIN_HISTORY_VALUES) return result
 
   for (const kind of ['namespace', 'actor'] as const) {
     const current = await measureEach(db, kind, 'spend', hourStart, hourEnd)
     const candidates = [...current].filter(([, v]) => v > cfg.floorUsd).sort((a, b) => (a[0] < b[0] ? -1 : 1))
     if (candidates.length === 0) continue
-    // One grouped query per history hour, not one per key.
-    const past: Map<string, number>[] = []
-    for (const k of weeks) past.push(await measureEach(db, kind, 'spend', hourStart - k * WEEK_MS, hourEnd - k * WEEK_MS))
+    // History is judged per key. A history hour counts for a key when it starts at or after the hour of the
+    // key's first row. A new key has no weeks of its own yet, so it is skipped until it has MIN_HISTORY_VALUES.
+    const first = await firstTimes(db, kind, candidates.map(([k]) => k))
+    const weeksOf = new Map<string, number[]>()
+    const needed = new Set<number>()
+    for (const [key] of candidates) {
+      const t = first.get(key)
+      if (t === undefined) continue
+      const covered = Math.floor(t / HOUR_MS) * HOUR_MS
+      const weeks: number[] = []
+      for (let k = 1; k <= HISTORY_WEEKS; k++) if (hourStart - k * WEEK_MS >= covered) weeks.push(k)
+      if (weeks.length < MIN_HISTORY_VALUES) continue
+      weeksOf.set(key, weeks)
+      for (const k of weeks) needed.add(k)
+    }
+    // One grouped query per history hour that some key needs, not one per key.
+    const past = new Map<number, Map<string, number>>()
+    for (const k of [...needed].sort((a, b) => a - b)) past.set(k, await measureEach(db, kind, 'spend', hourStart - k * WEEK_MS, hourEnd - k * WEEK_MS))
     for (const [key, value] of candidates) {
-      // A week with no rows for this key counts as $0, because the history covers that week.
-      const history = past.map((m) => m.get(key) ?? 0)
+      const weeks = weeksOf.get(key)
+      if (!weeks) continue
+      // A week with no rows for this key counts as $0, because the key's history covers that week.
+      const history = weeks.map((k) => past.get(k)!.get(key) ?? 0)
       if (!isUnusual(value, history, cfg.multiplier, cfg.floorUsd)) continue
       await raise(deps, from, { kind, key, value, history, multiplier: cfg.multiplier, hourStart, hourEnd }, result)
     }

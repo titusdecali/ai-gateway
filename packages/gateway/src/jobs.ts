@@ -23,6 +23,11 @@ export const DAILY_INTERVAL_MS = DAY
  * frees the job after 10 minutes. A job that runs longer may run twice at once.
  */
 export const JOB_LOCK_MS = 10 * MINUTE
+/**
+ * Rows are never kept fewer days than this. A month cap needs the whole current month (up to 31 days),
+ * and unusual usage needs 4 weeks plus an hour (28 days and a bit). 32 days covers both.
+ */
+export const MIN_RETENTION_DAYS = 32
 
 export const JOBS: Job[] = [
   { name: 'catalog-sync', everyMs: CATALOG_SYNC_INTERVAL_MS, run: (d) => syncCatalog(d) },
@@ -52,6 +57,7 @@ async function purgeOldRows(deps: JobDeps) {
   let days = await getSetting(deps.db, 'logs.retention_days')
   // A bad saved value must not delete everything. Use the default instead.
   if (typeof days !== 'number' || !Number.isFinite(days) || days < 1) days = SETTING_DEFAULTS['logs.retention_days']
+  days = Math.max(days, MIN_RETENTION_DAYS)
   const cutoff = now - days * DAY
   const logs = await deps.db.deleteFrom('call_logs').where('time', '<', cutoff).executeTakeFirst()
   const events = await deps.db.deleteFrom('alert_events').where('time', '<', cutoff).executeTakeFirst()
@@ -83,6 +89,8 @@ export async function runJobs(deps: JobDeps, only?: string[], jobs: Job[] = JOBS
     if (only && !only.includes(job.name)) continue
     const now = deps.now()
     if (!(await takeLock(deps, job, now, only !== undefined))) { out[job.name] = { ran: false }; continue }
+    // The value this run wrote. Release only a lock that still has it: after a very long run, another process may hold the lock.
+    const lockedUntil = now + JOB_LOCK_MS
     try {
       await job.run(deps)
       out[job.name] = { ran: true, ok: true }
@@ -90,7 +98,8 @@ export async function runJobs(deps: JobDeps, only?: string[], jobs: Job[] = JOBS
       // The message may hold a key or an address. Keep the name only.
       out[job.name] = { ran: true, ok: false, error: e instanceof Error ? e.name : 'Error' }
     } finally {
-      await deps.db.updateTable('job_runs').set({ last_run: now, locked_until: 0 }).where('name', '=', job.name).execute()
+      await deps.db.updateTable('job_runs').set({ last_run: now }).where('name', '=', job.name).execute()
+      await deps.db.updateTable('job_runs').set({ locked_until: 0 }).where('name', '=', job.name).where('locked_until', '=', lockedUntil).execute()
     }
   }
   return out

@@ -76,7 +76,8 @@ async function tickJobs() {
   if (jobsRunning) return
   jobsRunning = true
   try {
-    await runJobs(jobDeps)
+    const results = await runJobs(jobDeps)
+    for (const [name, r] of Object.entries(results)) if (r.ok === false) console.error(`gateway: job ${name} failed: ${r.error ?? 'Error'}`)
   } catch (e) {
     // Name only: the message could hold a secret.
     console.error('Background jobs failed:', e instanceof Error ? e.name : 'unknown error')
