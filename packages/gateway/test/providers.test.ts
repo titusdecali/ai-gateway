@@ -284,9 +284,11 @@ test('a non-streamed body that never finishes is cut at totalMs as a status-0 Pr
 })
 
 test('a stream that outlives firstByteMs is not cut once it has started', async () => {
-  const fetchFn = (async () => {
+  const fetchFn = (async (_u: string, init: RequestInit) => {
     let step = 0
     const body = new ReadableStream<Uint8Array>({
+      // Like real fetch: the abort signal also breaks the body.
+      start(c) { init.signal!.addEventListener('abort', () => c.error(init.signal!.reason)) },
       async pull(c) {
         if (step === 0) c.enqueue(bytesOf('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\n'))
         else if (step === 1) { await new Promise((r) => setTimeout(r, 60)); c.enqueue(bytesOf('data: [DONE]\n\n')) }
@@ -300,4 +302,28 @@ test('a stream that outlives firstByteMs is not cut once it has started', async 
   if (r.kind !== 'stream') throw new Error('expected stream')
   expect(await new Response(r.body).text()).toBe('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n')
   expect((await r.done).end).toBe('complete')
+})
+
+test.each([
+  ['false', false],
+  ['0', 0],
+  ['an empty string', ''],
+])('a stream chunk with "error": %s passes through untouched', async (_n, value) => {
+  const line = `data: ${JSON.stringify({ error: value, choices: [{ delta: { content: 'ok' } }] })}\n\n`
+  const { stream, done } = tapSSE(chunked(line, 10))
+  expect(await new Response(stream).text()).toBe(line)
+  expect((await done).end).toBe('complete')
+})
+
+test('a stream chunk with "error": "boom" ends the stream with the safe error and keeps the text', async () => {
+  const { stream, done } = tapSSE(chunked('data: {"error":"boom"}\n\n', 10))
+  const out = await new Response(stream).text()
+  expect(out).toContain('provider_error'); expect(out).not.toContain('boom')
+  expect(await done).toMatchObject({ end: 'upstream_failed', detail: 'boom' })
+})
+
+test('a 200 answer {"error":"boom"} is a ProviderError with that detail', async () => {
+  const e = await callWith(okJson('{"error":"boom"}'))
+  expect(e).toBeInstanceOf(ProviderError)
+  expect(e.status).toBe(502); expect(e.detail).toBe('boom')
 })

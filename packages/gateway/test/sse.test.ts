@@ -40,8 +40,14 @@ test('a line split across chunks, CRLF line ends, and a last line with no newlin
 
 test('bare CR line ends are read', async () => {
   const { stream, done } = run(['data: {"usage":{"prompt_tokens":4,"completion_tokens":4}}\r\rdata: [DONE]\r\r'])
-  await text(stream)
+  expect(await text(stream)).toBe('data: {"usage":{"prompt_tokens":4,"completion_tokens":4}}\n\ndata: [DONE]\n\n')
   expect((await done).usage).toMatchObject({ inputTokens: 4, outputTokens: 4 })
+})
+
+test('a chunk that ends in a bare CR when the stream ends is read as a line end', async () => {
+  const { stream, done } = run(['data: {"usage":{"prompt_tokens":1,"completion_tokens":1}}\r'])
+  expect(await text(stream)).toBe('data: {"usage":{"prompt_tokens":1,"completion_tokens":1}}\n')
+  expect((await done).usage).toMatchObject({ inputTokens: 1, outputTokens: 1 })
 })
 
 test('an error event in the stream is replaced by the safe error and the provider text is kept for the log', async () => {
@@ -87,4 +93,27 @@ test('many lines that produce no output do not stall the reader', async () => {
   const src = source(['a\n', 'b\n', 'c\n', 'data: [DONE]\n\n'])
   const piped = pipeSSE(src.stream, { idleTimeoutMs: 5_000, usage: reader.usage, onLine: (l) => (l.startsWith('data:') ? { out: l + '\n' } : { out: '' }) })
   expect(await text(piped.stream)).toBe('data: [DONE]\n')
+})
+
+test('a very long line sent in small chunks is read in linear time', async () => {
+  const chunk = 'x'.repeat(16 * 1024)
+  const parts = ['data: ']
+  for (let n = 0; n < 4_000_000; n += chunk.length) parts.push(chunk)
+  parts.push('\n')
+  const started = performance.now()
+  const { stream, done } = run(parts)
+  const out = await text(stream)
+  expect(out).toBe(parts.join(''))
+  expect((await done).end).toBe('complete')
+  // Loose limit. A search that restarts at the buffer start each chunk is much slower.
+  expect(performance.now() - started).toBeLessThan(1000)
+})
+
+test('a line handler that throws ends the stream with the safe error and done resolves', async () => {
+  let n = 0
+  const src = source(['a\n', 'b\n', 'c\n'])
+  const piped = pipeSSE(src.stream, { idleTimeoutMs: 5_000, usage: () => { throw new Error('usage broke') }, onLine: (l) => { if (++n === 2) throw new Error('handler broke'); return { out: l + '\n' } } })
+  const out = await text(piped.stream)
+  expect(out.endsWith(SAFE_STREAM_ERROR)).toBe(true)
+  expect(await piped.done).toMatchObject({ end: 'upstream_failed', detail: 'Error: handler broke', usage: { inputTokens: 0 } })
 })

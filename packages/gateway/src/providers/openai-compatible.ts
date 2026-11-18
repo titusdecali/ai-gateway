@@ -48,6 +48,7 @@ export function openAICompatible(cfg: OpenAICompatibleConfig): ProviderAdapter {
           const status = typeof code === 'number' && code >= 400 && code <= 599 ? code : UNUSABLE_ANSWER_STATUS
           throw new ProviderError(status, (typeof message === 'string' ? message : 'provider returned an error object').slice(0, ERROR_DETAIL_MAX))
         }
+        if (typeof err === 'string' && err !== '') throw new ProviderError(UNUSABLE_ANSWER_STATUS, err.slice(0, ERROR_DETAIL_MAX))
         if (!Array.isArray(json.choices) || json.choices.length === 0) throw new ProviderError(UNUSABLE_ANSWER_STATUS, 'provider answer has no choices', true)
         const choice = (json.choices as { message?: { content?: unknown }; finish_reason?: string }[])[0]
         return {

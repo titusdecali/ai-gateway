@@ -17,11 +17,14 @@ export interface PipeOptions {
 export const SAFE_STREAM_ERROR =
   'data: {"error":{"code":"provider_error","message":"The provider failed during the stream."}}\n\ndata: [DONE]\n\n'
 
-// One line of a stream holds one event. 8 MB allows an inline image in one event and stops a
-// provider that never sends a line end from filling memory.
+// Longest line, counted in characters (about 8 MB for ASCII text). One line holds one event.
+// This size allows an inline image in one event and stops a provider that never sends a
+// line end from filling memory.
 const MAX_LINE_CHARS = 8 * 1024 * 1024
 
-const LINE_END = /\r\n|\n|\r/
+const LINE_END = /\r\n|\n|\r/g
+
+const ZERO_USAGE: Usage = { inputTokens: 0, outputTokens: 0, cachedTokens: 0, reportedCostUsd: null }
 
 const describe = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : 'stream read failed')
 
@@ -34,6 +37,8 @@ export function pipeSSE(body: ReadableStream<Uint8Array>, o: PipeOptions): { str
   const decoder = new TextDecoder()
   const encoder = new TextEncoder()
   let buffer = ''
+  // Where the next search for a line end starts. Text before it was already searched.
+  let searchFrom = 0
   let settled = false
   let idleHit = false
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -44,7 +49,9 @@ export function pipeSSE(body: ReadableStream<Uint8Array>, o: PipeOptions): { str
     if (settled) return
     settled = true
     clearTimeout(timer)
-    finish(detail === undefined ? { usage: o.usage(), end } : { usage: o.usage(), end, detail: detail.slice(0, ERROR_DETAIL_MAX) })
+    let usage = ZERO_USAGE
+    try { usage = o.usage() } catch { /* a failing usage reader must not stop `done` from resolving */ }
+    finish(detail === undefined ? { usage, end } : { usage, end, detail: detail.slice(0, ERROR_DETAIL_MAX) })
   }
   const armIdle = () => {
     clearTimeout(timer)
@@ -63,16 +70,23 @@ export function pipeSSE(body: ReadableStream<Uint8Array>, o: PipeOptions): { str
     buffer += text
     let out = ''
     for (;;) {
+      LINE_END.lastIndex = searchFrom
       const m = LINE_END.exec(buffer)
       let line: string
       // A "\r" at the very end may be the first half of "\r\n". Wait for the next chunk.
       if (m && !(m[0] === '\r' && m.index === buffer.length - 1 && !flush)) {
         line = buffer.slice(0, m.index)
         buffer = buffer.slice(m.index + m[0].length)
+        searchFrom = 0
       } else if (flush && buffer !== '') {
         line = buffer
         buffer = ''
-      } else break
+        searchFrom = 0
+      } else {
+        // Go back one character so a held "\r" can still join a "\n" in the next chunk.
+        searchFrom = Math.max(0, buffer.length - 1)
+        break
+      }
       const r = o.onLine(line)
       if ('error' in r) {
         if (out !== '') c.enqueue(encoder.encode(out))
@@ -110,12 +124,16 @@ export function pipeSSE(body: ReadableStream<Uint8Array>, o: PipeOptions): { str
         if (settled) return // cancel() ran while this read was waiting
         if (chunk.done) {
           if (idleHit) { failUpstream(c, `no data from the provider for ${o.idleTimeoutMs} ms`); return }
-          if (feed(c, decoder.decode(), true) === 'ended') return
+          let fed
+          try { fed = feed(c, decoder.decode(), true) } catch (e) { if (!settled) failUpstream(c, describe(e)); return }
+          if (fed === 'ended') return
           c.close()
           settle('complete')
           return
         }
-        if (feed(c, decoder.decode(chunk.value, { stream: true }), false) !== 'nothing') return
+        let fed
+        try { fed = feed(c, decoder.decode(chunk.value, { stream: true }), false) } catch (e) { if (!settled) failUpstream(c, describe(e)); return }
+        if (fed !== 'nothing') return
       }
     },
     async cancel(reason) {
@@ -140,7 +158,9 @@ export function openAIStreamReader(reportedCost?: (usage: Record<string, unknown
       try { obj = JSON.parse(data) } catch { return { out } }
       if (typeof obj !== 'object' || obj === null) return { out }
       const event = obj as { usage?: unknown; error?: unknown }
-      if (event.error !== undefined && event.error !== null) {
+      // A falsy `error` (false, 0, "", null) is not an error.
+      if (event.error) {
+        if (typeof event.error === 'string') return { error: event.error }
         const message = (event.error as { message?: unknown }).message
         return { error: typeof message === 'string' ? message : JSON.stringify(event.error) }
       }
