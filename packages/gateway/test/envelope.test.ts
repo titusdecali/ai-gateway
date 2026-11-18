@@ -112,3 +112,42 @@ describe('parseOpenAI', () => {
     expect(r.purpose).toBeNull()
   })
 })
+
+describe('purpose and request_id checks', () => {
+  const hdr = (extra: Record<string, string>) => (n: string) => ({ 'x-gw-namespace': 'billing.x', 'x-gw-tier': 'free', 'x-gw-request-id': 'r', ...extra })[n.toLowerCase()]
+  const oaBody = { model: 'm', messages: [{ role: 'user', content: 'hi' }] }
+  const fixOf = (fn: () => unknown) => { try { fn() } catch (e) { return e as GatewayError } return undefined }
+
+  test('purpose with a NUL is rejected on both parsers, with a fix hint', () => {
+    const a = fixOf(() => parseNative({ ...ok, purpose: 'a\u0000b' }))
+    expect(a!.code).toBe('envelope_invalid')
+    expect(a!.fix).toContain('control characters')
+    expect(code(() => parseOpenAI(oaBody, hdr({ 'x-gw-purpose': 'a\u0000b' })))).toBe('envelope_invalid')
+  })
+  test('purpose with DEL or another control character is rejected', () => {
+    expect(code(() => parseNative({ ...ok, purpose: 'a\u007fb' }))).toBe('envelope_invalid')
+    expect(code(() => parseNative({ ...ok, purpose: 'a\u001bb' }))).toBe('envelope_invalid')
+  })
+  test('purpose of 501 characters is rejected, 500 passes, on both parsers', () => {
+    expect(code(() => parseNative({ ...ok, purpose: 'x'.repeat(501) }))).toBe('envelope_invalid')
+    expect(parseNative({ ...ok, purpose: 'x'.repeat(500) }).purpose).toHaveLength(500)
+    expect(code(() => parseOpenAI(oaBody, hdr({ 'x-gw-purpose': 'x'.repeat(501) })))).toBe('envelope_invalid')
+    expect(parseOpenAI(oaBody, hdr({ 'x-gw-purpose': 'x'.repeat(500) })).purpose).toHaveLength(500)
+  })
+  test('purpose with tab, newline and carriage return passes', () => {
+    expect(parseNative({ ...ok, purpose: 'line one\nline\ttwo\r\n' }).purpose).toBe('line one\nline\ttwo\r\n')
+  })
+  test('request_id with a space, a NUL, or a non-ASCII letter is rejected on both parsers', () => {
+    for (const id of ['a b', 'a\u0000b', 'café']) {
+      const g = fixOf(() => parseNative({ ...ok, request_id: id }))
+      expect(g!.code).toBe('envelope_invalid')
+      expect(g!.fix).toContain('printable ASCII')
+      expect(code(() => parseOpenAI(oaBody, hdr({ 'x-gw-request-id': id })))).toBe('envelope_invalid')
+    }
+  })
+  test('a UUID request_id passes', () => {
+    const id = crypto.randomUUID()
+    expect(parseNative({ ...ok, request_id: id }).requestId).toBe(id)
+    expect(parseOpenAI(oaBody, hdr({ 'x-gw-request-id': id })).requestId).toBe(id)
+  })
+})

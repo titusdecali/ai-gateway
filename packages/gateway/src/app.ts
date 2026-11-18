@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { parseNative, parseOpenAI } from './envelope'
-import { errorBody, fail } from './errors'
+import { describeError, errorBody, fail } from './errors'
 import { handleCall, type Deps } from './pipeline'
 
 // Large enough for a long prompt with a few inline images.
@@ -41,7 +41,7 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
 
   // Last resort. handleCall already answers its own errors. Nothing from the error goes to the caller.
   app.onError((err, c) => {
-    console.error('gateway: unhandled error', err)
+    console.error(`gateway: unhandled error. ${describeError(err)}`)
     return c.json(
       errorBody(fail('internal_error', 'The gateway hit an internal error.', 'Try again. If it keeps failing, tell an admin and give them the request_id.')),
       500,

@@ -2,7 +2,7 @@ import { rankForTier } from './catalog/tiers'
 import { costOf, type Usage } from './cost'
 import type { CatalogModelRow, Db, ProviderKeyRow } from './db/types'
 import type { RunRequest } from './envelope'
-import { errorBody, fail, GatewayError } from './errors'
+import { describeError, errorBody, fail, GatewayError } from './errors'
 import { newLogDraft, writeLog, type LogDraft } from './logs'
 import { ProviderError, type ProviderAdapter } from './providers/types'
 import { releaseRequestId, reserveRequestId } from './request-ids'
@@ -123,8 +123,10 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
       // The provider's own text stays in the log. It is not sent to the caller.
       log.attempts.push({ model: model.id, provider: model.provider, status: e.status, error: apiKey === '' ? e.detail : e.detail.replaceAll(apiKey, '[provider key]') })
       log.status = 'failed'
-      // A failed call may be retried with the same request_id.
-      await releaseRequestId(deps.db, token.id, req.requestId)
+      // The provider answered with an HTTP status, so it did not do the work: the caller may retry
+      // with the same request_id. Status 0 is a timeout or a dropped connection. The provider may
+      // have done and billed the work, so the id stays reserved.
+      if (e.status !== 0) await releaseRequestId(deps.db, token.id, req.requestId)
       throw fail('provider_error', e.status === 0 ? 'The provider did not answer in time.' : `The provider returned HTTP ${e.status}.`, 'Try again. If it keeps failing, check the provider status page or the call log.')
     }
     log.attempts.push({ model: model.id, provider: model.provider, status: 200 })
@@ -135,12 +137,18 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
         applyUsage(log, usage, model)
         log.status = aborted ? 'aborted' : 'ok'
         await writeLog(deps.db, log, deps.now())
-      }).catch((err: unknown) => { console.error('gateway: could not write the log row for a streamed call', err) }))
+      }).catch((err: unknown) => { console.error(`gateway: could not write the log row for a streamed call. ${describeError(err)}`) }))
       return new Response(result.body, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-gw-model': model.id } })
     }
     applyUsage(log, result.usage, model)
     log.status = 'ok'
-    await writeLog(deps.db, log, deps.now())
+    // The provider has answered and may have billed the work. A failed log write must not
+    // turn that answer into an error, and there is no second write attempt.
+    try {
+      await writeLog(deps.db, log, deps.now())
+    } catch (writeErr) {
+      console.error(`gateway: could not write the log row. ${describeError(writeErr)}`)
+    }
     if (shape === 'openai') return new Response(JSON.stringify(result.json), { headers: { 'content-type': 'application/json', 'x-gw-model': model.id } })
     return json({
       request_id: req.requestId, model: model.id, provider: model.provider,
@@ -150,16 +158,16 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
   } catch (e) {
     const err = e instanceof GatewayError ? e : fail('internal_error', 'The gateway hit an internal error.', 'Try again. If it keeps failing, tell an admin and give them the request_id.')
     if (!(e instanceof GatewayError)) {
-      // Log the error object only. Never the request body, a token, or a key.
-      console.error('gateway: internal error', e)
+      // Print the error name and message only. Never the request body, a token, or a key.
+      console.error(`gateway: internal error. ${describeError(e)}`)
       log.status = 'failed'
     }
     log.error_code = err.code
     try {
       await writeLog(deps.db, log, deps.now())
     } catch (writeErr) {
-      // The caller still gets the answer when the log write fails.
-      console.error('gateway: could not write the log row', writeErr)
+      // The caller still gets the error response when the log write fails.
+      console.error(`gateway: could not write the log row. ${describeError(writeErr)}`)
     }
     return json(errorBody(err), err.status)
   }

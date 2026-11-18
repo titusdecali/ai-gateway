@@ -9,3 +9,7 @@ dist/
 .wrangler/
 .vercel/
 __pycache__/
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm

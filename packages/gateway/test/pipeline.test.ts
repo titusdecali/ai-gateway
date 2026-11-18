@@ -1,4 +1,5 @@
-import { expect, test, vi } from 'vitest'
+import { sql } from 'kysely'
+import { afterEach, expect, test, vi } from 'vitest'
 import { parseNative } from '../src/envelope'
 import { handleCall } from '../src/pipeline'
 import { createToken } from '../src/tokens'
@@ -11,6 +12,8 @@ const envelope = (over: Record<string, unknown> = {}) => ({
 })
 const run = (deps: Parameters<typeof handleCall>[0], token: string | undefined, body: unknown) =>
   handleCall(deps, token && `Bearer ${token}`, () => parseNative(body), 'native')
+// Every test that spies on console.error is restored here, even when it fails.
+afterEach(() => { vi.restoreAllMocks() })
 const logs = (deps: Parameters<typeof handleCall>[0]) => deps.db.selectFrom('call_logs').selectAll().orderBy('time').execute()
 
 test('a valid call returns the answer and writes one log row', async () => {
@@ -212,7 +215,9 @@ test('an unexpected error returns a plain 500 and writes one failed row', async 
   })
   expect(text).not.toContain('secret-detail-xyz')
   expect(spy).toHaveBeenCalledTimes(1)
-  spy.mockRestore()
+  // Only the error name and message are printed, never the error object.
+  expect(spy.mock.calls[0]!.every((a) => typeof a === 'string')).toBe(true)
+  expect(spy.mock.calls[0]!.join(' ')).toContain('secret-detail-xyz')
   const rows = await logs(deps)
   expect(rows).toHaveLength(1)
   expect(rows[0]).toMatchObject({ status: 'failed', error_code: 'internal_error', actor_id: 'u1' })
@@ -269,4 +274,63 @@ test('a provider failure releases the request_id; a success still blocks reuse',
   fail = false
   expect((await run(deps, token, e)).status).toBe(200)
   expect((await run(deps, token, e)).status).toBe(409)
+})
+
+const dropLogs = (deps: Parameters<typeof handleCall>[0]) => sql`drop table call_logs`.execute(deps.db)
+const allStrings = (calls: unknown[][]) => calls.every((c) => c.every((a) => typeof a === 'string'))
+
+test('log write fails after a successful non-stream call: caller still gets the answer, one console.error, no row', async () => {
+  const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const { deps } = await makeDeps((async () => { await dropLogs(deps); return new Response(fixture('openrouter-chat.json'), { status: 200 }) }) as unknown as typeof fetch)
+  const { token } = await seed(deps)
+  const res = await run(deps, token, envelope())
+  expect(res.status).toBe(200)
+  expect((await res.json() as any).output.text).toBe('The invoice total is $40.')
+  expect(spy).toHaveBeenCalledTimes(1)
+  expect(allStrings(spy.mock.calls)).toBe(true)
+  await expect(logs(deps)).rejects.toThrow()
+})
+
+test('log write fails after a stream call: body is delivered in full, one console.error, no unhandled rejection', async () => {
+  const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const unhandled = vi.fn()
+  process.on('unhandledRejection', unhandled)
+  try {
+    const { deps, settle } = await makeDeps(streamFetch)
+    const { token } = await seed(deps)
+    const res = await run(deps, token, streamEnvelope())
+    await dropLogs(deps)
+    expect(await res.text()).toBe(fixture('openrouter-stream.txt'))
+    await settle()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(allStrings(spy.mock.calls)).toBe(true)
+    expect(unhandled).not.toHaveBeenCalled()
+  } finally {
+    process.off('unhandledRejection', unhandled)
+  }
+})
+
+test('log write fails on a rejection: the JSON error is still returned', async () => {
+  const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const { deps } = await makeDeps(okFetch)
+  const { token } = await seed(deps)
+  await dropLogs(deps)
+  const res = await run(deps, token, envelope({ tier: 'turbo' }))
+  expect(res.status).toBe(400)
+  expect((await res.json() as any).error.code).toBe('tier_unknown')
+  expect(spy).toHaveBeenCalledTimes(1)
+  expect(allStrings(spy.mock.calls)).toBe(true)
+})
+
+test('a provider timeout (status 0) keeps the request_id reserved; a retry gets 409', async () => {
+  let n = 0
+  const { deps } = await makeDeps((async () => { n++; throw new Error('connection dropped') }) as unknown as typeof fetch)
+  const { token } = await seed(deps)
+  const e = envelope({ request_id: 'timeout-id' })
+  expect((await run(deps, token, e)).status).toBe(502)
+  const again = await run(deps, token, e)
+  expect(again.status).toBe(409)
+  expect((await again.json() as any).error.code).toBe('request_id_reused')
+  expect(n).toBe(1)
 })

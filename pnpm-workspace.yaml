@@ -1,5 +1,9 @@
 packages:
   - packages/*
+
+# Refuse packages published less than 7 days ago. Guards against freshly published malicious releases.
+minimumReleaseAge: 10080
+
 allowBuilds:
   better-sqlite3: true
   esbuild: true

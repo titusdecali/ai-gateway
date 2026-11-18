@@ -1,6 +1,9 @@
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { createApp } from '../src/app'
 import { fixture, makeDeps, seed } from './helpers'
+
+// Every test that spies on console.error is restored here, even when it fails.
+afterEach(() => { vi.restoreAllMocks() })
 
 const okFetch = (async () => new Response(fixture('openrouter-chat.json'), { status: 200 })) as unknown as typeof fetch
 const streamFetch = (async () => new Response(fixture('openrouter-stream.txt'), { status: 200 })) as unknown as typeof fetch
@@ -139,7 +142,6 @@ test('an error that escapes the routes becomes a 500 internal_error without the 
   expect(JSON.parse(text)).toEqual({ error: { code: 'internal_error', message: 'The gateway hit an internal error.', fix: 'Try again. If it keeps failing, tell an admin and give them the request_id.' } })
   expect(text).not.toContain('secret db detail')
   expect(spy).toHaveBeenCalledTimes(1)
-  spy.mockRestore()
 })
 
 test('unknown paths and methods get a 404 JSON error', async () => {

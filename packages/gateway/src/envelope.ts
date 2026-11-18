@@ -7,6 +7,12 @@ const NAMESPACE = /^[a-z0-9-]+(\.[a-z0-9-]+){0,4}$/
 const METADATA_MAX_BYTES = 2048
 // Long enough for a UUID with a prefix. Short enough to index.
 const REQUEST_ID_MAX_LENGTH = 200
+// Printable ASCII with no spaces. Keeps ids safe to log and to put in headers.
+const REQUEST_ID_FORMAT = /^[\x21-\x7E]+$/
+// Long enough for a sentence or two. Short enough for a log table column.
+const PURPOSE_MAX_LENGTH = 500
+// Control characters U+0000 to U+001F and U+007F, except tab, newline and carriage return.
+const PURPOSE_FORBIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/
 const NATIVE_KEYS = new Set(['envelope_version', 'namespace', 'tier', 'model', 'request_id', 'purpose', 'input', 'metadata'])
 // Fields callers often put at the top level by mistake, and where they belong.
 const MISPLACED_KEYS: Record<string, string> = {
@@ -68,7 +74,22 @@ function checkRequestId(id: unknown): string {
   if (typeof id !== 'string' || id.length < 1 || id.length > REQUEST_ID_MAX_LENGTH) {
     throw fail('envelope_invalid', 'The request has no valid request_id.', 'Set "request_id" (or the X-GW-Request-Id header) to a new UUID for every call.')
   }
+  if (!REQUEST_ID_FORMAT.test(id)) {
+    throw fail('envelope_invalid', 'The request_id has characters that are not allowed.', 'Use printable ASCII with no spaces, such as a UUID.')
+  }
   return id
+}
+
+function checkPurpose(p: unknown): string | null {
+  if (p === undefined || p === null) return null
+  if (typeof p !== 'string') throw fail('envelope_invalid', '"purpose" must be a string.', DOCS)
+  if (p.length > PURPOSE_MAX_LENGTH) {
+    throw fail('envelope_invalid', `"purpose" is longer than ${PURPOSE_MAX_LENGTH} characters.`, `Shorten "purpose" to ${PURPOSE_MAX_LENGTH} characters or fewer.`)
+  }
+  if (PURPOSE_FORBIDDEN.test(p)) {
+    throw fail('envelope_invalid', '"purpose" has control characters.', 'Remove control characters from "purpose". Tab, newline and carriage return are allowed.')
+  }
+  return p
 }
 
 function checkMessages(v: unknown): RunRequest['messages'] {
@@ -107,10 +128,10 @@ export function parseNative(body: unknown): RunRequest {
     }
     metadata = body.metadata
   }
-  if (body.purpose !== undefined && body.purpose !== null && typeof body.purpose !== 'string') throw fail('envelope_invalid', '"purpose" must be a string.', DOCS)
+  const purpose = checkPurpose(body.purpose)
   return {
     namespace, tier, model, requestId,
-    purpose: (body.purpose as string | undefined) ?? null,
+    purpose,
     messages: msgs,
     maxOutputTokens: optionalNumber(body.input.max_output_tokens, 'input.max_output_tokens'),
     temperature: optionalNumber(body.input.temperature, 'input.temperature'),
@@ -139,7 +160,7 @@ export function parseOpenAI(body: unknown, header: (name: string) => string | un
   for (const k of OPENAI_PASSTHROUGH) if (Object.hasOwn(body, k)) passthrough[k] = body[k]
   return {
     namespace, tier, model, requestId,
-    purpose: header('X-GW-Purpose') || null,
+    purpose: checkPurpose(header('X-GW-Purpose') || null),
     messages: checkMessages(body.messages),
     maxOutputTokens: optionalNumber(body.max_completion_tokens ?? body.max_tokens, 'max_tokens'),
     temperature: optionalNumber(body.temperature, 'temperature'),

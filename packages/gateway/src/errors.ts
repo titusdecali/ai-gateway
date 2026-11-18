@@ -26,3 +26,9 @@ export function fail(code: ErrorCode, message: string, fix: string): GatewayErro
 export function errorBody(e: GatewayError) {
   return { error: { code: e.code, message: e.message, fix: e.fix } }
 }
+
+// Prints the error name and message only. A database driver error can carry row values,
+// so the whole error object is never printed.
+export function describeError(e: unknown): string {
+  return e instanceof Error ? `${e.name}: ${e.message}` : 'a value that is not an Error was thrown'
+}
