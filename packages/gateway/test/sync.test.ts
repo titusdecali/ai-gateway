@@ -1,4 +1,6 @@
+import type { KyselyPlugin } from 'kysely'
 import { describe, expect, test } from 'vitest'
+import { setModelPrice, setModelScores } from '../src/catalog/admin'
 import { syncCatalog, type SyncDeps } from '../src/catalog/sync'
 import { SourceError, type CatalogSource, type SourceModel } from '../src/catalog/sources/types'
 import type { Db } from '../src/db/types'
@@ -350,6 +352,78 @@ describe('syncCatalog: score feed', () => {
     await deps.db.insertInto('catalog_models').values(model('openrouter/openai/gpt-5', { provider_model_id: 'openai/gpt-5', quality: 71.2, quality_source: 'feed' })).execute()
     const report = await syncCatalog(deps, {})
     expect(report.scoreFeed).toEqual({ ok: false, matched: 0, error: 'HTTP 403' })
+    expect(await row(deps.db, 'openrouter/openai/gpt-5')).toMatchObject({ quality: 71.2, quality_source: 'feed' })
+  })
+})
+
+/**
+ * Returns deps whose database runs `action` once, right after the nth SELECT on catalog_models returns.
+ * This puts an admin write between a read and the write that follows it in the sync.
+ */
+function hookAfterCatalogSelect(deps: SyncDeps, nth: number, action: () => Promise<void>): SyncDeps {
+  const catalogSelects = new Set<string>()
+  let seen = 0
+  const plugin: KyselyPlugin = {
+    transformQuery: ({ node, queryId }) => {
+      if (node.kind === 'SelectQueryNode' && JSON.stringify(node).includes('catalog_models')) catalogSelects.add(queryId.queryId)
+      return node
+    },
+    transformResult: async ({ result, queryId }) => {
+      if (catalogSelects.has(queryId.queryId) && ++seen === nth) await action()
+      return result
+    },
+  }
+  return { ...deps, db: deps.db.withPlugin(plugin) }
+}
+
+describe('syncCatalog: races and guards', () => {
+  test('an admin price saved during a sync is kept', async () => {
+    const { deps } = await makeDeps()
+    await addKey(deps, 'openrouter')
+    await deps.db.insertInto('catalog_models').values(model('openrouter/a')).execute()
+    const hooked = hookAfterCatalogSelect(deps, 1, () => setModelPrice(deps.db, 'openrouter/a', { inputPrice: 9, outputPrice: 9 }))
+    await syncCatalog(hooked, { openrouter: src('openrouter', [m('a', { inputPrice: 3, outputPrice: 15 })]) })
+    expect(await row(deps.db, 'openrouter/a')).toMatchObject({ input_price: 9, output_price: 9, price_source: 'admin' })
+  })
+
+  test('admin scores saved during a sync are kept', async () => {
+    const { deps } = await makeDeps()
+    await addKey(deps, 'openrouter')
+    await deps.db.insertInto('catalog_models').values(model('openrouter/a')).execute()
+    const hooked = hookAfterCatalogSelect(deps, 2, () => setModelScores(deps.db, 'openrouter/a', { quality: 99, speed: 11 }))
+    await syncCatalog(hooked, { openrouter: src('openrouter', [m('a')]) })
+    expect(await row(deps.db, 'openrouter/a')).toMatchObject({ quality: 99, quality_source: 'admin', speed: 11, speed_source: 'admin' })
+  })
+
+  test('a row inserted by someone else during the insert does not stop the sync', async () => {
+    const { deps } = await makeDeps()
+    await addKey(deps, 'openrouter')
+    const hooked = hookAfterCatalogSelect(deps, 1, async () => { await deps.db.insertInto('catalog_models').values(model('openrouter/a')).execute() })
+    const report = await syncCatalog(hooked, { openrouter: src('openrouter', [m('a')]) })
+    expect(await rows(deps.db)).toHaveLength(1)
+    expect(await getSetting(deps.db, 'catalog.last_sync')).toEqual(report)
+  })
+
+  test.each([[true, 'active'], [false, 'pending']])('a pending model that gets its first price (auto-approve %s) becomes %s', async (auto, expected) => {
+    const { fetchFn } = router({ [MODELS_URL]: publicList({ 'openai/gpt-5': ['0.000002', '0.000008'] }) })
+    const { deps } = await makeDeps(fetchFn)
+    await addKey(deps, 'openai')
+    if (auto) await setSetting(deps.db, 'catalog.auto_approve', { openai: true }, deps.now())
+    await deps.db.insertInto('catalog_models').values(model('openai/gpt-5', {
+      provider: 'openai', provider_model_id: 'gpt-5', input_price: 0, output_price: 0, price_source: 'none', status: 'pending',
+    })).execute()
+    await syncCatalog(deps, { openai: src('openai', [m('gpt-5', { inputPrice: null, outputPrice: null })]) })
+    expect(await row(deps.db, 'openai/gpt-5')).toMatchObject({ price_source: 'openrouter', status: expected })
+  })
+
+  test('a feed that returns no scores is a failure and keeps old feed scores', async () => {
+    const { fetchFn } = router({ [BENCH_URL]: () => new Response(JSON.stringify({ data: [] }), { status: 200 }) })
+    const { deps } = await makeDeps(fetchFn)
+    await addKey(deps, 'openrouter')
+    await setSetting(deps.db, 'scores.feed', 'openrouter-benchmarks', deps.now())
+    await deps.db.insertInto('catalog_models').values(model('openrouter/openai/gpt-5', { provider_model_id: 'openai/gpt-5', quality: 71.2, quality_source: 'feed' })).execute()
+    const report = await syncCatalog(deps, {})
+    expect(report.scoreFeed).toEqual({ ok: false, matched: 0, error: 'the feed returned no scores' })
     expect(await row(deps.db, 'openrouter/openai/gpt-5')).toMatchObject({ quality: 71.2, quality_source: 'feed' })
   })
 })

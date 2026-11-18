@@ -1,4 +1,4 @@
-import type { Db, ModelStatus } from '../db/types'
+import type { Db } from '../db/types'
 import { GLOBAL_NAMESPACE, MAX_FALLBACKS } from '../routing'
 import { setSetting, getSetting, type SettingValues } from '../settings'
 import { estimateScores } from './scores'
@@ -17,7 +17,11 @@ async function requireModel(db: Db, id: string) {
   return row
 }
 
-export async function setModelStatus(db: Db, id: string, status: ModelStatus): Promise<void> {
+/** Only the sync retires a model. A retire set here would be undone by the next sync. */
+export async function setModelStatus(db: Db, id: string, status: 'active' | 'pending'): Promise<void> {
+  if (status !== 'active' && status !== 'pending') {
+    throw new AdminInputError('A model can be set to "active" or "pending". Use "pending" to stop routing to a model.')
+  }
   const row = await requireModel(db, id)
   if (status === 'active' && row.price_source === 'none') throw new AdminInputError('Set a price for this model before you approve it.')
   await db.updateTable('catalog_models').set({ status }).where('id', '=', id).execute()
@@ -56,8 +60,10 @@ export async function setTierSetting(
     const ns = await db.selectFrom('namespaces').select('name').where('name', '=', s.namespace).executeTakeFirst()
     if (!ns) throw new AdminInputError(`Namespace "${s.namespace}" is not registered.`)
   }
-  if (s.fallbackModels.length > MAX_FALLBACKS) throw new AdminInputError(`A tier has at most ${MAX_FALLBACKS} fallback models.`)
-  const named = [...(s.pinnedModel === null ? [] : [s.pinnedModel]), ...s.fallbackModels]
+  // The pin is not repeated in the fallbacks, and no id is listed twice.
+  const fallbackModels = [...new Set(s.fallbackModels)].filter((id) => id !== s.pinnedModel)
+  if (fallbackModels.length > MAX_FALLBACKS) throw new AdminInputError(`A tier has at most ${MAX_FALLBACKS} fallback models.`)
+  const named = [...(s.pinnedModel === null ? [] : [s.pinnedModel]), ...fallbackModels]
   const found = new Map<string, { is_free: number }>()
   // An empty list would make `in ()`, which Postgres refuses.
   if (named.length > 0) {
@@ -66,13 +72,13 @@ export async function setTierSetting(
   for (const id of named) if (!found.has(id)) throw new AdminInputError(`No model with id "${id}".`)
   if (s.tier === 'free') {
     if (s.pinnedModel !== null && found.get(s.pinnedModel)!.is_free !== 1) throw new AdminInputError('Only a free model can be pinned on the free tier.')
-    if (s.fallbackModels.some((id) => found.get(id)!.is_free !== 1)) throw new AdminInputError('Only a free model can be a fallback on the free tier.')
+    if (fallbackModels.some((id) => found.get(id)!.is_free !== 1)) throw new AdminInputError('Only a free model can be a fallback on the free tier.')
   }
-  if (s.pinnedModel === null && s.fallbackModels.length === 0) {
+  if (s.pinnedModel === null && fallbackModels.length === 0) {
     await db.deleteFrom('tier_settings').where('namespace', '=', s.namespace).where('tier', '=', s.tier).execute()
     return
   }
-  const fallback = s.fallbackModels.length > 0 ? JSON.stringify(s.fallbackModels) : null
+  const fallback = fallbackModels.length > 0 ? JSON.stringify(fallbackModels) : null
   await db.insertInto('tier_settings')
     .values({ namespace: s.namespace, tier: s.tier, pinned_model: s.pinnedModel, fallback_models: fallback, updated_at: now })
     .onConflict((oc) => oc.columns(['namespace', 'tier']).doUpdateSet({ pinned_model: s.pinnedModel, fallback_models: fallback, updated_at: now }))

@@ -18,10 +18,17 @@ try {
 const isPostgres = !config.databaseUrl.startsWith('sqlite:')
 const db = isPostgres ? openPostgres(config.databaseUrl) : openSqlite(config.databaseUrl.replace(/^sqlite:/, ''))
 await migrate(db, isPostgres ? 'postgres' : 'sqlite')
-const report = await syncCatalog({ db, masterKey, fetch: globalThis.fetch, now: () => Date.now() })
-for (const [provider, r] of Object.entries(report.providers)) {
-  console.log(r.ok ? `${provider}: ${r.added} added, ${r.updated} updated, ${r.retired} retired` : `${provider}: failed (${r.error})`)
+try {
+  const report = await syncCatalog({ db, masterKey, fetch: globalThis.fetch, now: () => Date.now() })
+  for (const [provider, r] of Object.entries(report.providers)) {
+    console.log(r.ok ? `${provider}: ${r.added} added, ${r.updated} updated, ${r.retired} retired` : `${provider}: failed (${r.error})`)
+    if (!r.ok) process.exitCode = 1
+  }
+  if (report.scoreFeed) {
+    console.log(report.scoreFeed.ok ? `score feed: ${report.scoreFeed.matched} models matched` : `score feed: failed (${report.scoreFeed.error})`)
+    if (!report.scoreFeed.ok) process.exitCode = 1
+  }
+  if (Object.keys(report.providers).length === 0) console.log('No provider has a usable key. Nothing was synced.')
+} finally {
+  await db.destroy()
 }
-if (report.scoreFeed) console.log(report.scoreFeed.ok ? `score feed: ${report.scoreFeed.matched} models matched` : `score feed: failed (${report.scoreFeed.error})`)
-if (Object.keys(report.providers).length === 0) console.log('No provider has a usable key. Nothing was synced.')
-await db.destroy()

@@ -27,6 +27,14 @@ describe('setModelStatus', () => {
     await setModelStatus(db, 'openrouter/a', 'active')
     expect((await get('openrouter/a')).status).toBe('active')
   })
+  test('retired is refused, because only the sync retires a model', async () => {
+    const { db, get } = await withModels(model('openrouter/a'))
+    await rejectsWith(
+      setModelStatus(db, 'openrouter/a', 'retired' as never),
+      'A model can be set to "active" or "pending". Use "pending" to stop routing to a model.',
+    )
+    expect((await get('openrouter/a')).status).toBe('active')
+  })
   test('unknown id', async () => {
     const { db } = await withModels()
     await rejectsWith(setModelStatus(db, 'x', 'active'), 'No model with id "x".')
@@ -91,7 +99,7 @@ describe('setModelPrice', () => {
 describe('setTierSetting', () => {
   const rowsOf = (db: Awaited<ReturnType<typeof makeTestDb>>) => db.selectFrom('tier_settings').selectAll().execute()
   const base = { namespace: '*', tier: 'smartest', pinnedModel: 'openrouter/x/a', fallbackModels: ['openrouter/x/b'] }
-  const two = () => withModels(model('openrouter/x/a'), model('openrouter/x/b'), model('openrouter/x/c'))
+  const two = () => withModels(model('openrouter/x/a'), model('openrouter/x/b'), model('openrouter/x/c'), model('openrouter/x/d'))
 
   test('saves one row, and a second call replaces it', async () => {
     const { db } = await two()
@@ -134,9 +142,14 @@ describe('setTierSetting', () => {
   test('more than 2 fallback models', async () => {
     const { db } = await two()
     await rejectsWith(
-      setTierSetting(db, { ...base, fallbackModels: ['openrouter/x/a', 'openrouter/x/b', 'openrouter/x/c'] }, NOW),
+      setTierSetting(db, { ...base, fallbackModels: ['openrouter/x/b', 'openrouter/x/c', 'openrouter/x/d'] }, NOW),
       'A tier has at most 2 fallback models.',
     )
+  })
+  test('the pinned id and repeated ids are removed from the fallbacks', async () => {
+    const { db } = await withModels(model('openrouter/x/a'), model('openrouter/x/b'))
+    await setTierSetting(db, { ...base, pinnedModel: 'openrouter/x/a', fallbackModels: ['openrouter/x/a', 'openrouter/x/b', 'openrouter/x/b'] }, NOW)
+    expect((await rowsOf(db))[0]).toMatchObject({ pinned_model: 'openrouter/x/a', fallback_models: '["openrouter/x/b"]' })
   })
   test('no pin and no fallbacks deletes the row', async () => {
     const { db } = await two()

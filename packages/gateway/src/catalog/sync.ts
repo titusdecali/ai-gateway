@@ -11,8 +11,9 @@ import { SourceError, type CatalogSource, type SourceModel } from './sources/typ
 // The brief, section 4.1: every 6 hours by default.
 export const CATALOG_SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000
 
-// Rows per INSERT. A catalog row has 17 columns. 100 rows stay far below the parameter limit of
-// SQLite (32,766) and Postgres (65,535).
+// Rows per INSERT. A catalog row has 16 columns. 100 rows stay far below the parameter limit of
+// SQLite (32,766) and Postgres (65,535). Cloudflare D1 allows 100 bound parameters per statement,
+// so the D1 driver in Plan 7 needs a smaller batch.
 const INSERT_BATCH = 100
 
 export type SyncDeps = Pick<Deps, 'db' | 'masterKey' | 'fetch' | 'now'>
@@ -99,13 +100,21 @@ export async function syncCatalog(deps: SyncDeps, sources: Record<string, Catalo
       const modalities = JSON.stringify(m.modalities)
       if (row.modalities !== modalities) next.modalities = modalities
       if (row.status === 'retired') next.status = fresh
+      // A model that had no price and now has one is approved like a new model.
+      else if (row.status === 'pending' && row.price_source === 'none' && found !== null) next.status = fresh
       if (Object.keys(next).length > 0) {
-        await deps.db.updateTable('catalog_models').set(next).where('id', '=', row.id).execute()
+        // The price columns are guarded again in SQL: an admin may save a price after this row was read.
+        const { input_price, output_price, cached_input_price, price_source, is_free, ...rest } = next
+        const priced = { input_price, output_price, cached_input_price, price_source, is_free }
+        const hasPrice = input_price !== undefined
+        if (Object.keys(rest).length > 0) await deps.db.updateTable('catalog_models').set(rest).where('id', '=', row.id).execute()
+        if (hasPrice) await deps.db.updateTable('catalog_models').set(priced).where('id', '=', row.id).where('price_source', '!=', 'admin').execute()
         entry.updated++
       }
     }
     for (let i = 0; i < inserts.length; i += INSERT_BATCH) {
-      await deps.db.insertInto('catalog_models').values(inserts.slice(i, i + INSERT_BATCH)).execute()
+      // A row with the same id may have been added since the read above. Keep it.
+      await deps.db.insertInto('catalog_models').values(inserts.slice(i, i + INSERT_BATCH)).onConflict((oc) => oc.column('id').doNothing()).execute()
     }
     entry.added = inserts.length
     const listed = new Set(models.map((m) => m.providerModelId))
@@ -126,8 +135,10 @@ export async function syncCatalog(deps: SyncDeps, sources: Record<string, Catalo
     if (!key) report.scoreFeed = { ok: false, matched: 0, error: 'the feed needs an OpenRouter key' }
     else {
       try {
-        feedScores = await feed.fetch(await decryptSecret(deps.masterKey, key), deps.fetch)
-        report.scoreFeed = { ok: true, matched: 0 }
+        const scores = await feed.fetch(await decryptSecret(deps.masterKey, key), deps.fetch)
+        // An empty feed would send every feed score back to an estimate. Treat it as a failure.
+        if (scores.size === 0) report.scoreFeed = { ok: false, matched: 0, error: 'the feed returned no scores' }
+        else { feedScores = scores; report.scoreFeed = { ok: true, matched: 0 } }
       } catch (e) {
         report.scoreFeed = { ok: false, matched: 0, error: safe(e) }
       }
@@ -136,6 +147,7 @@ export async function syncCatalog(deps: SyncDeps, sources: Record<string, Catalo
   for (const row of await deps.db.selectFrom('catalog_models').selectAll().where('status', '!=', 'retired').execute()) {
     const estimate = estimateScores(row)
     const next: Partial<CatalogModelRow> = {}
+    const nextSpeed: Partial<CatalogModelRow> = {}
     if (row.quality_source !== 'admin') {
       const fromFeed = feedScores?.get(feedKeyFor(row))
       if (fromFeed !== undefined) {
@@ -148,9 +160,11 @@ export async function syncCatalog(deps: SyncDeps, sources: Record<string, Catalo
       }
     }
     if (row.speed_source !== 'admin' && (row.speed !== estimate.speed || row.speed_source !== 'estimated')) {
-      Object.assign(next, { speed: estimate.speed, speed_source: 'estimated' })
+      Object.assign(nextSpeed, { speed: estimate.speed, speed_source: 'estimated' })
     }
-    if (Object.keys(next).length > 0) await deps.db.updateTable('catalog_models').set(next).where('id', '=', row.id).execute()
+    // Two updates, each guarded in SQL: an admin may save a score after this row was read.
+    if (Object.keys(next).length > 0) await deps.db.updateTable('catalog_models').set(next).where('id', '=', row.id).where('quality_source', '!=', 'admin').execute()
+    if (Object.keys(nextSpeed).length > 0) await deps.db.updateTable('catalog_models').set(nextSpeed).where('id', '=', row.id).where('speed_source', '!=', 'admin').execute()
   }
 
   await setSetting(deps.db, 'catalog.last_sync', report, now)
