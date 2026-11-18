@@ -1,3 +1,4 @@
+import { blockedByCaps, checkBudgets, loadCapRules } from './budgets'
 import { costOf, type Usage } from './cost'
 import type { CatalogModelRow, Db } from './db/types'
 import type { RunRequest } from './envelope'
@@ -92,9 +93,15 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
       throw fail('token_scope_denied', `This token is limited to tiers and may not pin model "${req.model}".`, `Use one of the allowed tiers: ${token.allowedTiers.join(', ')}. To pin a model, ask an admin to add it to the token's allowed models.`)
     }
 
-    // 4. Which model.
+    // 3b. Budget caps. A rejected call is logged and does not use up its request_id.
+    // One query reads the cap rules. Token caps cost a query only when the token has them.
+    const capRules = await loadCapRules(deps.db)
+    await checkBudgets(deps.db, token, req, log.time, capRules)
+
+    // 4. Which model. Models whose provider or model cap is reached are left out.
     const keys = await usableKeys(deps.db, log.time)
-    const candidates = await routeFor(deps.db, deps.providers, token, req, keys)
+    const blocked = await blockedByCaps(deps.db, log.time, capRules)
+    const candidates = await routeFor(deps.db, deps.providers, token, req, keys, blocked)
 
     const first = candidates[0]
     if (!first) {

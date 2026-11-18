@@ -1,0 +1,144 @@
+import type { AlertRuleRow, Db } from './db/types'
+import { fail, type GatewayError } from './errors'
+import { measure, measureEach, nextWindowStart, tokenSpend, windowStart, type TimeWindow } from './spend'
+import type { AuthedToken } from './tokens'
+
+// Caps are checked in the call path before routing. Spend is read from call_logs only (spend.ts).
+// A call that is still running is not counted, so spend can pass a cap by the cost of calls in flight.
+
+/** One cap that was reached. The error text is built from this. It holds no amounts. */
+export interface BudgetHit { window: TimeWindow; scopeText: string; resetAt: number }
+
+/** Models cut from routing because a provider cap or a model cap is reached. */
+export interface Blocked {
+  providers: Set<string>
+  models: Set<string>
+  /** The first cap reached for each blocked name, as 'provider:<name>' or 'model:<id>'. */
+  hits: Map<string, BudgetHit>
+}
+
+export function budgetError(hit: BudgetHit): GatewayError {
+  return fail(
+    'budget_exceeded',
+    `The ${hit.window} budget for ${hit.scopeText} is used up.`,
+    `It resets at ${new Date(hit.resetAt).toISOString()} UTC. An admin can raise the cap.`,
+  )
+}
+
+/** The first blocked name's cap, as an error. Used when routing is left with no candidate. */
+export function blockedError(blocked: Blocked): GatewayError {
+  const hit = blocked.hits.values().next().value
+  // A Blocked with names always has a hit. This guards a hand-built value.
+  return hit ? budgetError(hit) : fail('internal_error', 'The gateway hit an internal error.', 'Try again.')
+}
+
+export const noneBlocked = (b: Blocked | undefined): boolean => !b || (b.providers.size === 0 && b.models.size === 0)
+
+/** Every enabled cap rule. One small query. Pass the result to the two functions below to avoid a second query. */
+export async function loadCapRules(db: Db): Promise<AlertRuleRow[]> {
+  return db.selectFrom('alert_rules').selectAll()
+    .where('kind', '=', 'cap').where('enabled', '=', 1)
+    .orderBy('created_at').orderBy('id').execute()
+}
+
+const hitFor = (rule: Pick<AlertRuleRow, 'time_window'>, now: number, scopeText: string): BudgetHit =>
+  ({ window: rule.time_window, scopeText, resetAt: nextWindowStart(now, rule.time_window) })
+
+/** The owner of a call: the agent's owner, or for a human token the person themselves. */
+function ownerOf(token: AuthedToken): string | null {
+  return token.ownerId ?? (token.actorType === 'human' ? token.actorId : null)
+}
+
+/**
+ * Rejects the call with budget_exceeded when a token cap or a cap rule that covers it is reached.
+ * Rules for a provider or a model are not checked here. The model is not known yet; see blockedByCaps.
+ */
+export async function checkBudgets(
+  db: Db, token: AuthedToken, req: { namespace: string }, now: number, rules?: AlertRuleRow[],
+): Promise<void> {
+  // Token caps. Reached means spend >= cap.
+  if (token.dailyCapUsd !== null && await tokenSpend(db, token.id, windowStart(now, 'day')) >= token.dailyCapUsd) {
+    throw budgetError({ window: 'day', scopeText: 'this token', resetAt: nextWindowStart(now, 'day') })
+  }
+  if (token.monthlyCapUsd !== null && await tokenSpend(db, token.id, windowStart(now, 'month')) >= token.monthlyCapUsd) {
+    throw budgetError({ window: 'month', scopeText: 'this token', resetAt: nextWindowStart(now, 'month') })
+  }
+
+  const owner = ownerOf(token)
+  for (const rule of rules ?? await loadCapRules(db)) {
+    const text = coverText(rule, token, req.namespace, owner)
+    if (text === null) continue
+    const from = windowStart(now, rule.time_window)
+    const to = nextWindowStart(now, rule.time_window)
+    const used = await usedBy(db, rule, text.value, from, to)
+    if (used >= rule.threshold) throw budgetError(hitFor(rule, now, text.text))
+  }
+}
+
+/**
+ * What a cap rule means for this call: the value to measure and the words for the error.
+ * Null when the rule does not cover this call, and for provider and model rules.
+ */
+function coverText(rule: AlertRuleRow, token: AuthedToken, namespace: string, owner: string | null): { value: string | null; text: string } | null {
+  const v = rule.scope_value
+  switch (rule.scope_type) {
+    case 'all':
+      return { value: null, text: 'the whole business' }
+    case 'namespace': {
+      if (v === null) return null
+      const name = v === '*' ? namespace : v
+      // "billing" covers "billing" and "billing.*", not "billing2".
+      if (namespace !== name && !namespace.startsWith(`${name}.`)) return null
+      return { value: name, text: `namespace "${name}"` }
+    }
+    case 'actor':
+      if (v === null || (v !== '*' && v !== token.actorId)) return null
+      return { value: token.actorId, text: `actor "${token.actorId}"` }
+    case 'owner':
+      if (v === null || owner === null || (v !== '*' && v !== owner)) return null
+      return { value: owner, text: `owner "${owner}"` }
+    default:
+      return null
+  }
+}
+
+async function usedBy(db: Db, rule: AlertRuleRow, value: string | null, from: number, to: number): Promise<number> {
+  if (rule.scope_type === 'owner' && value !== null) {
+    // A human's own calls have no owner_id, so they are counted by actor id. An agent's calls carry its owner.
+    const [agents, own] = await Promise.all([
+      measure(db, { type: 'owner', value }, rule.metric, from, to),
+      measure(db, { type: 'actor', value }, rule.metric, from, to),
+    ])
+    return agents + own
+  }
+  return measure(db, { type: rule.scope_type, value }, rule.metric, from, to)
+}
+
+/**
+ * The providers and models whose cap is reached now. Routing leaves their models out.
+ * A rule with value '*' is checked for each provider or model on its own.
+ * Costs no query when `rules` is passed and holds no provider or model rule.
+ */
+export async function blockedByCaps(db: Db, now: number, rules?: AlertRuleRow[]): Promise<Blocked> {
+  const blocked: Blocked = { providers: new Set(), models: new Set(), hits: new Map() }
+  for (const rule of rules ?? await loadCapRules(db)) {
+    if (rule.scope_type !== 'provider' && rule.scope_type !== 'model') continue
+    const type = rule.scope_type
+    const from = windowStart(now, rule.time_window)
+    const to = nextWindowStart(now, rule.time_window)
+    let over: string[]
+    if (rule.scope_value === '*') {
+      over = [...(await measureEach(db, type, rule.metric, from, to))].filter(([, n]) => n >= rule.threshold).map(([k]) => k)
+    } else if (rule.scope_value !== null) {
+      over = (await measure(db, { type, value: rule.scope_value }, rule.metric, from, to)) >= rule.threshold ? [rule.scope_value] : []
+    } else {
+      over = []
+    }
+    for (const name of over) {
+      (type === 'provider' ? blocked.providers : blocked.models).add(name)
+      const key = `${type}:${name}`
+      if (!blocked.hits.has(key)) blocked.hits.set(key, hitFor(rule, now, `${type} "${name}"`))
+    }
+  }
+  return blocked
+}

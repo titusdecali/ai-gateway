@@ -1,4 +1,5 @@
 import { DEFAULT_THRESHOLDS, rankForTier, type Thresholds, type Tier } from './catalog/tiers'
+import { blockedError, noneBlocked, type Blocked } from './budgets'
 import type { CatalogModelRow, Db, ProviderKeyRow } from './db/types'
 import type { RunRequest } from './envelope'
 import { fail } from './errors'
@@ -31,12 +32,16 @@ export async function usableKeys(db: Db, now: number): Promise<Map<string, Provi
   return byProvider
 }
 
-/** Active models with a known price, a usable key, an adapter, and permission from the token. */
-export async function usableModels(db: Db, providers: Record<string, ProviderAdapter>, token: Pick<AuthedToken, 'allowedModels'>, keys: Map<string, ProviderKeyRow>): Promise<CatalogModelRow[]> {
+/**
+ * Active models with a known price, a usable key, an adapter, and permission from the token.
+ * Models of a provider or with an id in `blocked` (a cap is reached) are left out.
+ */
+export async function usableModels(db: Db, providers: Record<string, ProviderAdapter>, token: Pick<AuthedToken, 'allowedModels'>, keys: Map<string, ProviderKeyRow>, blocked?: Pick<Blocked, 'providers' | 'models'>): Promise<CatalogModelRow[]> {
   const active = await db.selectFrom('catalog_models').selectAll()
     .where('status', '=', 'active').where('price_source', '!=', 'none').execute()
   return active.filter((m) =>
     keys.has(m.provider) && Object.hasOwn(providers, m.provider) &&
+    !blocked?.providers.has(m.provider) && !blocked?.models.has(m.id) &&
     (token.allowedModels === null || token.allowedModels.includes(m.id)))
 }
 
@@ -83,13 +88,24 @@ export async function tierPlan(db: Db, usable: CatalogModelRow[], tier: Tier, na
   return [...new Map(order.map((m) => [m.id, m])).values()].slice(0, 1 + MAX_FALLBACKS)
 }
 
-/** The models to try for one request. A request that names a model gets that model only, with no fallback. */
-export async function routeFor(db: Db, providers: Record<string, ProviderAdapter>, token: AuthedToken, req: Pick<RunRequest, 'tier' | 'model' | 'namespace'>, keys: Map<string, ProviderKeyRow>): Promise<CatalogModelRow[]> {
-  const usable = await usableModels(db, providers, token, keys)
+/**
+ * The models to try for one request. A request that names a model gets that model only, with no fallback.
+ * When caps in `blocked` leave no model but the models would be usable without them, the error is budget_exceeded.
+ */
+export async function routeFor(db: Db, providers: Record<string, ProviderAdapter>, token: AuthedToken, req: Pick<RunRequest, 'tier' | 'model' | 'namespace'>, keys: Map<string, ProviderKeyRow>, blocked?: Blocked): Promise<CatalogModelRow[]> {
+  const usable = await usableModels(db, providers, token, keys, blocked)
+  let plan: CatalogModelRow[]
   if (req.model !== null) {
     const pinned = usable.find((m) => m.id === req.model)
-    if (!pinned) throw fail('model_not_allowed', `Model "${req.model}" is not available to this token.`, 'Call GET /v1/models to list the models this token may use.')
-    return [pinned]
+    plan = pinned ? [pinned] : []
+  } else {
+    plan = await tierPlan(db, usable, req.tier!, req.namespace)
   }
-  return tierPlan(db, usable, req.tier!, req.namespace)
+  if (plan.length > 0) return plan
+  // Nothing is left. Find out whether a cap is the reason.
+  if (blocked && !noneBlocked(blocked) && (await routeFor(db, providers, token, req, keys).then((p) => p.length > 0, () => false))) {
+    throw blockedError(blocked)
+  }
+  if (req.model !== null) throw fail('model_not_allowed', `Model "${req.model}" is not available to this token.`, 'Call GET /v1/models to list the models this token may use.')
+  return plan
 }
