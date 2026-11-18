@@ -31,22 +31,33 @@ const testRoutes = (deps: Deps) => (a: AdminApp) => {
 /** A tiny browser: keeps the session cookie between requests and adds the CSRF header to writes. */
 export function client(deps: Deps, opts: { csrf?: boolean; origin?: string; adminRoutes?: ((app: AdminApp) => void)[] } = {}) {
   const app = createApp(deps, { adminRoutes: [testRoutes(deps), ...(opts.adminRoutes ?? [])] })
-  let cookie = ''
+  // A small cookie jar: name -> value. The session cookie and the single sign-on cookie both live here.
+  const jar = new Map<string, string>()
+  const cookieHeader = () => [...jar].map(([k, v]) => `${k}=${v}`).join('; ')
   const send = async (method: string, path: string, body?: unknown) => {
     const headers: Record<string, string> = {}
-    if (cookie) headers.cookie = cookie
+    if (jar.size > 0) headers.cookie = cookieHeader()
     if (body !== undefined) headers['content-type'] = 'application/json'
     if (method !== 'GET' && opts.csrf !== false) headers['x-gw-csrf'] = '1'
     if (opts.origin) headers.origin = opts.origin
     const res = await app.request(`/admin/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
-    const set = res.headers.get('set-cookie')
-    if (set) cookie = set.startsWith('gw_session=;') ? '' : set.split(';')[0]!
+    for (const set of res.headers.getSetCookie()) {
+      const pair = set.split(';')[0]!
+      const at = pair.indexOf('=')
+      const name = pair.slice(0, at)
+      const value = pair.slice(at + 1)
+      if (value === '') jar.delete(name); else jar.set(name, value)
+    }
     return res
   }
   return {
     get: (p: string) => send('GET', p), post: (p: string, b?: unknown) => send('POST', p, b ?? {}),
     put: (p: string, b: unknown) => send('PUT', p, b), patch: (p: string, b: unknown) => send('PATCH', p, b), del: (p: string) => send('DELETE', p),
-    cookie: () => cookie, setCookie: (v: string) => { cookie = v },
+    /** The session cookie as `gw_session=<value>`, or '' when signed out. */
+    cookie: () => (jar.has('gw_session') ? `gw_session=${jar.get('gw_session')}` : ''),
+    /** Replaces the jar with one cookie given as `name=value`. An empty string clears it. */
+    setCookie: (v: string) => { jar.clear(); if (v) jar.set(v.slice(0, v.indexOf('=')), v.slice(v.indexOf('=') + 1)) },
+    clearCookie: (name: string) => { jar.delete(name) },
   }
 }
 export type Client = ReturnType<typeof client>

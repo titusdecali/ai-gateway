@@ -1,3 +1,4 @@
+import { PostgresAdapter } from 'kysely'
 import { sql } from 'kysely'
 import { AdminInputError } from '../catalog/admin'
 import { TIERS } from '../catalog/tiers'
@@ -16,6 +17,9 @@ const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS
 // Namespace pages show the calls and spend of this long a window.
 const NAMESPACE_STATS_DAYS = 30
+/** True when the database is Postgres. Used where the two databases need different SQL. */
+const isPostgres = (db: Db) => db.getExecutor().adapter instanceof PostgresAdapter
+
 export const DEFAULT_PAGE_SIZE = 50
 export const MAX_PAGE_SIZE = 200
 
@@ -204,15 +208,23 @@ export async function updateUser(db: Db, id: string, patch: { name?: string; rol
   if (Object.keys(set).length === 0) throw new AdminInputError('Send name, role, disabled, or a mix.')
   const isActiveAdmin = user.role === 'admin' && user.disabled_at === null
   const staysActiveAdmin = (set.role ?? user.role) === 'admin' && (set.disabled_at === undefined ? user.disabled_at === null : set.disabled_at === null)
-  let q = db.updateTable('users').set(set).where('id', '=', id)
-  // One statement checks and writes, so two admins cannot remove each other at the same moment.
-  if (isActiveAdmin && !staysActiveAdmin) {
-    q = q.where((eb) => eb.exists(eb.selectFrom('users').select('id').where('role', '=', 'admin').where('disabled_at', 'is', null).where('id', '!=', id)))
-  }
-  const res = await q.executeTakeFirst()
-  if (Number(res.numUpdatedRows) === 0) {
-    throw fail('conflict', 'This is the last active admin. The gateway needs one.', 'Make another user an admin first.')
-  }
+  await db.transaction().execute(async (trx) => {
+    // Postgres runs writes side by side. Locking the active admin rows first makes two requests that
+    // each remove the other admin wait for each other. SQLite runs one write at a time and has no such lock.
+    if (isPostgres(db)) await trx.selectFrom('users').select('id').where('role', '=', 'admin').where('disabled_at', 'is', null).forUpdate().execute()
+    let q = trx.updateTable('users').set(set).where('id', '=', id)
+    if (isActiveAdmin && !staysActiveAdmin) {
+      q = q.where((eb) => eb.exists(eb.selectFrom('users').select('id').where('role', '=', 'admin').where('disabled_at', 'is', null).where('id', '!=', id)))
+    }
+    const res = await q.executeTakeFirst()
+    if (Number(res.numUpdatedRows) === 0) {
+      throw fail('conflict', 'This is the last active admin. The gateway needs one.', 'Make another user an admin first.')
+    }
+    // A user who is turned off, or whose role changed, signs in again. Old sessions must not carry the old rights.
+    if (set.disabled_at !== undefined || (set.role !== undefined && set.role !== user.role)) {
+      await trx.deleteFrom('sessions').where('user_id', '=', id).execute()
+    }
+  })
   return publicUserRow(await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirstOrThrow())
 }
 

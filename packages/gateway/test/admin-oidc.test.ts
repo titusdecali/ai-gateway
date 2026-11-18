@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
+import { checkIdClaims, googleIssuerOk, microsoftClaims, microsoftIssuerOk, oktaIssuerOk } from '../src/admin/oidc'
 import type { OidcClaims, OidcClient } from '../src/admin/oidc-types'
 import { SESSION_TTL_MS } from '../src/admin/session'
 import { readConfig } from '../src/config'
@@ -60,7 +61,10 @@ test('start: redirects to the provider and stores only the hash of the state', a
   expect(rows).toHaveLength(1)
   expect(JSON.stringify(rows[0])).not.toContain(state)
   expect(rows[0]!.expires_at - rows[0]!.created_at).toBe(TEN_MINUTES)
-  expect(JSON.parse(rows[0]!.data!)).toEqual({ provider: 'google', codeVerifier: verifier, nonce })
+  expect(JSON.parse(rows[0]!.data!)).toMatchObject({ provider: 'google', codeVerifier: verifier, nonce })
+  // The browser cookie's value is not stored, only its hash.
+  expect(JSON.parse(rows[0]!.data!).browserHash).toMatch(/^[0-9a-f]{64}$/)
+  expect(res.headers.get('set-cookie')).toMatch(/^gw_oidc=[A-Za-z0-9_-]{43};.*HttpOnly/)
   expect(rows[0]!.code_hash).toBe(await hashToken(`oidc:google:${state}`))
 })
 
@@ -87,7 +91,7 @@ test('success: checks the verifier and nonce, creates a session, and redirects t
   expect(res.status).toBe(302)
   expect(target(res)).toBe('/admin')
   expect(fake.calls).toEqual([{ code: 'the-code', verifier, nonce }])
-  const cookie = res.headers.get('set-cookie')!
+  const cookie = res.headers.getSetCookie().find((x) => x.startsWith('gw_session='))!
   expect(cookie).toMatch(/^gw_session=[A-Za-z0-9_-]{43};/)
   expect(cookie).toContain('HttpOnly')
   expect(cookie).toContain(`Max-Age=${SESSION_TTL_MS / 1000}`)
@@ -106,7 +110,7 @@ test('unknown state', async () => {
   const { c, fake } = await setup()
   const res = await callback(c, 'never-issued')
   expect(target(res)).toBe('/admin?signin_error=state_invalid')
-  expect(res.headers.get('set-cookie')).toBeNull()
+  expect(res.headers.getSetCookie().some((x) => x.startsWith('gw_session='))).toBe(false)
   expect(fake.calls).toHaveLength(0)
 })
 
@@ -145,7 +149,7 @@ test('unverified email', async () => {
   const { state } = await start(c)
   const res = await callback(c, state)
   expect(target(res)).toBe('/admin?signin_error=email_not_verified')
-  expect(res.headers.get('set-cookie')).toBeNull()
+  expect(res.headers.getSetCookie().some((x) => x.startsWith('gw_session='))).toBe(false)
 })
 
 test('no email in the claims', async () => {
@@ -161,7 +165,7 @@ test('unknown email is refused and no user is created', async () => {
   const { state } = await start(c)
   const res = await callback(c, state)
   expect(target(res)).toBe('/admin?signin_error=not_invited')
-  expect(res.headers.get('set-cookie')).toBeNull()
+  expect(res.headers.getSetCookie().some((x) => x.startsWith('gw_session='))).toBe(false)
   expect(await deps.db.selectFrom('users').select('id').execute()).toHaveLength(1)
 })
 
@@ -235,4 +239,69 @@ test.each([
 ])('config: %s=%s is refused', (name, value) => {
   const vars = name.includes('OKTA') ? okta : microsoft
   expect(msg({ ...base, ...vars, [name]: value })).toContain(name)
+})
+
+test('a callback in a browser that did not start the sign-in is refused', async () => {
+  const { deps, c, fake } = await setup()
+  const { state } = await start(c)
+  // Another browser has the callback link but not the cookie.
+  const other = client(deps)
+  expect(target(await callback(other, state))).toBe('/admin?signin_error=state_invalid')
+  expect(fake.calls).toHaveLength(0)
+  expect((await other.get('/me')).status).toBe(401)
+  // The state was spent by that try, so the first browser cannot finish either.
+  expect(target(await callback(c, state))).toBe('/admin?signin_error=state_invalid')
+})
+
+test('a callback with the cookie of another sign-in is refused', async () => {
+  const { deps, c, fake } = await setup()
+  const first = await start(c)
+  const other = client(deps)
+  await start(other)
+  expect(target(await callback(other, first.state))).toBe('/admin?signin_error=state_invalid')
+  expect(fake.calls).toHaveLength(0)
+})
+
+test('at most 20 sign-in starts a minute', async () => {
+  const { deps, advance } = await setup()
+  for (let i = 0; i < 20; i++) expect((await client(deps).get('/signin/oidc/google')).headers.get('location')).not.toContain('signin_error')
+  expect(target(await client(deps).get('/signin/oidc/google'))).toBe('/admin?signin_error=provider_error')
+  advance(60_001)
+  expect((await client(deps).get('/signin/oidc/google')).headers.get('location')).not.toContain('signin_error')
+})
+
+describe('ID token checks', () => {
+  const now = 1_800_000_000_000
+  const good = { iss: 'https://accounts.google.com', aud: 'client-1', exp: now / 1000 + 60, nonce: 'n1', email: 'ada@example.com' }
+  const expect1 = { clientId: 'client-1', nonce: 'n1', issuerOk: googleIssuerOk }
+  test('a good token passes', () => {
+    expect(checkIdClaims(good, expect1, now)).toBe(good)
+    expect(checkIdClaims({ ...good, aud: ['client-1', 'other'], azp: 'client-1' }, expect1, now).email).toBe('ada@example.com')
+  })
+  test.each([
+    ['wrong audience', { ...good, aud: 'someone-else' }, 'audience'],
+    ['several audiences and another authorized party', { ...good, aud: ['client-1', 'other'], azp: 'other' }, 'authorized party'],
+    ['wrong nonce', { ...good, nonce: 'n2' }, 'nonce'],
+    ['wrong issuer', { ...good, iss: 'https://accounts.example.com' }, 'issuer'],
+    ['no issuer', { ...good, iss: undefined }, 'issuer'],
+    ['expired', { ...good, exp: now / 1000 - 1 }, 'expired'],
+    ['no expiry', { ...good, exp: undefined }, 'expired'],
+  ])('%s is refused', (_name, claims, word) => {
+    expect(() => checkIdClaims(claims as Record<string, unknown>, expect1, now)).toThrow(word)
+  })
+  test('issuer rules per provider', () => {
+    expect(oktaIssuerOk('acme.okta.com')('https://acme.okta.com')).toBe(true)
+    expect(oktaIssuerOk('acme.okta.com')('https://evil.okta.com')).toBe(false)
+    const tenant = '11111111-2222-3333-4444-555555555555'
+    expect(microsoftIssuerOk(tenant)(`https://login.microsoftonline.com/${tenant}/v2.0`)).toBe(true)
+    expect(microsoftIssuerOk(tenant)('https://login.microsoftonline.com/99999999-2222-3333-4444-555555555555/v2.0')).toBe(false)
+    expect(microsoftIssuerOk('contoso.com')(`https://login.microsoftonline.com/${tenant}/v2.0`)).toBe(true)
+    expect(microsoftIssuerOk('contoso.com')('https://evil.example/v2.0')).toBe(false)
+  })
+  test('a Microsoft email counts as verified only with the xms_edov claim', () => {
+    expect(microsoftClaims({ email: 'ada@example.com', xms_edov: true, name: 'Ada' })).toEqual({ email: 'ada@example.com', emailVerified: true, name: 'Ada' })
+    expect(microsoftClaims({ email: 'ada@example.com', name: 'Ada' }).emailVerified).toBe(false)
+    expect(microsoftClaims({ email: 'ada@example.com', xms_edov: false }).emailVerified).toBe(false)
+    expect(microsoftClaims({ xms_edov: true })).toEqual({ email: null, emailVerified: false, name: null })
+  })
 })

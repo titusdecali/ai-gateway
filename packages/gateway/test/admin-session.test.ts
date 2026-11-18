@@ -249,3 +249,62 @@ test('setup: a new code replaces the old one, and an expired code fails', async 
   expect((await client(deps).post('/setup', { code: second!, email: 'a@example.com', name: 'A' })).status).toBe(403)
   expect(await deps.db.selectFrom('login_codes').select('code_hash').where('purpose', '=', 'setup').execute()).toHaveLength(1)
 })
+
+test('the setup code is dead after 10 wrong tries', async () => {
+  const { deps } = await makeDeps()
+  const code = await ensureSetupCode(deps)
+  for (let i = 0; i < 10; i++) expect((await client(deps).post('/setup', { code: 'AAAA-AAAA', email: 'a@example.com', name: 'A' })).status).toBe(403)
+  expect((await client(deps).post('/setup', { code: code!, email: 'a@example.com', name: 'A' })).status).toBe(403)
+  expect(await deps.db.selectFrom('users').selectAll().execute()).toEqual([])
+  // A restart makes a new code and clears the count.
+  const fresh = await ensureSetupCode(deps)
+  expect((await client(deps).post('/setup', { code: fresh!, email: 'a@example.com', name: 'A' })).status).toBe(200)
+})
+
+test('wrong codes for an unknown email add no rows', async () => {
+  const { deps } = await setup()
+  for (let i = 0; i < 3; i++) expect((await client(deps).post('/signin/code', { email: 'nobody@example.com', code: 'AAAA-AAAA' })).status).toBe(403)
+  expect(await deps.db.selectFrom('login_codes').selectAll().execute()).toEqual([])
+})
+
+test('the sign-in answer does not wait for the email to be sent', async () => {
+  const { deps, settle } = await setup()
+  let release!: () => void
+  const gate = new Promise<void>((r) => { release = r })
+  let sent = 0
+  deps.email = { name: 'slow', send: async () => { await gate; sent++ } }
+  const res = await client(deps).post('/signin/email', { email: 'ada@example.com' })
+  expect(res.status).toBe(200)
+  expect(sent).toBe(0)
+  release()
+  await settle()
+  expect(sent).toBe(1)
+})
+
+test('turning a user off or changing their role ends their sessions', async () => {
+  const { deps } = await setup()
+  await addUser(deps, 'eve', 'engineer')
+  await addUser(deps, 'vic', 'viewer')
+  const admin = await signedIn(deps)
+  const eve = await signedIn(deps, 'eve@example.com')
+  const vic = await signedIn(deps, 'vic@example.com')
+  expect((await admin.patch('/users/eve', { disabled: true })).status).toBe(200)
+  expect((await admin.patch('/users/eve', { disabled: false })).status).toBe(200)
+  expect((await eve.get('/me')).status).toBe(401)
+  expect((await admin.patch('/users/vic', { role: 'engineer' })).status).toBe(200)
+  expect((await vic.get('/me')).status).toBe(401)
+  // A name change keeps the session.
+  expect((await admin.patch('/users/u1', { name: 'Ada L' })).status).toBe(200)
+  expect((await admin.get('/me')).status).toBe(200)
+})
+
+test('two admins who demote each other at the same moment: exactly one request wins', async () => {
+  const { deps } = await setup()
+  await addUser(deps, 'bea', 'admin')
+  const a = await signedIn(deps)
+  const b = await signedIn(deps, 'bea@example.com')
+  const [r1, r2] = await Promise.all([a.patch('/users/bea', { role: 'viewer' }), b.patch('/users/u1', { role: 'viewer' })])
+  expect([r1.status, r2.status].sort()).not.toEqual([200, 200])
+  const admins = await deps.db.selectFrom('users').select('id').where('role', '=', 'admin').where('disabled_at', 'is', null).execute()
+  expect(admins.length).toBeGreaterThanOrEqual(1)
+})

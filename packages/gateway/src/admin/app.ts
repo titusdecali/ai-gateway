@@ -1,3 +1,4 @@
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
@@ -13,6 +14,9 @@ const MAX_ADMIN_BODY_BYTES = 1024 * 1024
 const email = z.string().min(3).max(200).regex(/^[^@\s,;<>"()]+@[^@\s,;<>"()]+\.[^@\s,;<>"()]+$/, 'not an email address')
 const noControlChars = /^[^\x00-\x1f\x7f]*$/
 const personName = z.string().min(1).max(100).regex(noControlChars, 'must not hold control characters')
+
+// Ties a single sign-on to the browser that started it.
+const OIDC_COOKIE = 'gw_oidc'
 
 /** Routes that later tasks add are registered through this, so each one gets the guards above them. */
 export type AdminApp = Hono<AdminEnv>
@@ -85,8 +89,12 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
 
   app.get('/signin/oidc/:provider', async (c) => {
     const provider = oidcFor(c.req.param('provider'))
-    const { state, codeVerifier, nonce } = await createOidcState(deps, c.req.param('provider'))
-    return c.redirect(provider.authUrl(state, codeVerifier, nonce).toString(), 302)
+    const made = await createOidcState(deps, c.req.param('provider'))
+    if (!made) return oidcFailed(c, 'provider_error')
+    setCookie(c, OIDC_COOKIE, made.browser, {
+      httpOnly: true, sameSite: 'Lax', secure: (deps.publicUrl ?? c.req.url).startsWith('https://'), path: '/admin/api/signin/oidc', maxAge: 600,
+    })
+    return c.redirect(provider.authUrl(made.state, made.codeVerifier, made.nonce).toString(), 302)
   })
 
   app.get('/signin/oidc/:provider/callback', async (c) => {
@@ -96,7 +104,9 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
     const code = c.req.query('code')
     if (!state) return oidcFailed(c, 'state_invalid')
     // The state is spent first, so a failed attempt cannot be retried with the same state.
-    const stored = await useOidcState(deps, name, state)
+    const browser = getCookie(c, OIDC_COOKIE)
+    deleteCookie(c, OIDC_COOKIE, { path: '/admin/api/signin/oidc' })
+    const stored = await useOidcState(deps, name, state, browser)
     if (!stored) return oidcFailed(c, 'state_invalid')
     if (!code || c.req.query('error')) return oidcFailed(c, 'provider_error')
     let claims

@@ -16,6 +16,12 @@ export const MAX_CODES_PER_HOUR = 5
 // 8 characters from 31 gives about 8.5e11 codes. Five tries make a guess hopeless.
 export const MAX_WRONG_TRIES = 5
 const HOUR_MS = 60 * 60 * 1000
+// Far more sign-in starts than a business needs in a minute.
+export const MAX_OIDC_STARTS_PER_MINUTE = 20
+// The setup code makes the first admin, so guessing must be hopeless. Ten tries is plenty for typing mistakes.
+export const MAX_WRONG_SETUP_TRIES = 10
+/** Wrong setup tries are stored under this value in the email column. No real address looks like it. */
+const SETUP_TRIES_KEY = 'setup'
 
 type CodeDeps = Pick<Deps, 'db' | 'now'>
 
@@ -37,6 +43,7 @@ export async function ensureSetupCode(deps: CodeDeps): Promise<string | null> {
   const code = randomCode()
   const now = deps.now()
   await deps.db.deleteFrom('login_codes').where('purpose', '=', 'setup').execute()
+  await deps.db.deleteFrom('login_codes').where('purpose', '=', 'wrong_try').where('email', '=', SETUP_TRIES_KEY).execute()
   await deps.db.insertInto('login_codes').values({ code_hash: await setupHash(code), email: '', purpose: 'setup', data: null, created_at: now, expires_at: now + SETUP_CODE_TTL_MS, used_at: null }).execute()
   return `${code.slice(0, 4)}-${code.slice(4)}`
 }
@@ -44,10 +51,16 @@ export async function ensureSetupCode(deps: CodeDeps): Promise<string | null> {
 /** True when the code is the live setup code. It is marked used, so it works once. */
 export async function useSetupCode(deps: CodeDeps, typed: string): Promise<boolean> {
   const now = deps.now()
+  // After too many wrong tries the code is dead. A restart of the server makes a new one.
+  const wrong = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
+    .where('email', '=', SETUP_TRIES_KEY).where('purpose', '=', 'wrong_try').executeTakeFirst()
+  if (Number(wrong?.n ?? 0) >= MAX_WRONG_SETUP_TRIES) return false
   const r = await deps.db.updateTable('login_codes').set({ used_at: now })
     .where('code_hash', '=', await setupHash(normalizeCode(typed))).where('purpose', '=', 'setup')
     .where('used_at', 'is', null).where('expires_at', '>', now).executeTakeFirst()
-  return Number(r.numUpdatedRows) > 0
+  if (Number(r.numUpdatedRows) > 0) return true
+  await deps.db.insertInto('login_codes').values({ code_hash: await hashToken(`wrong:${crypto.randomUUID()}`), email: SETUP_TRIES_KEY, purpose: 'wrong_try', data: null, created_at: now, expires_at: now + SETUP_CODE_TTL_MS, used_at: null }).execute()
+  return false
 }
 
 /**
@@ -55,7 +68,7 @@ export async function useSetupCode(deps: CodeDeps, typed: string): Promise<boole
  * known. With no email sender set up, the code is printed to the server log, so the first admin
  * can still get in.
  */
-export async function sendSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom'>, typedEmail: string): Promise<void> {
+export async function sendSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom' | 'defer'>, typedEmail: string): Promise<void> {
   const email = normalizeEmail(typedEmail)
   const now = deps.now()
   const user = await deps.db.selectFrom('users').select(['id', 'email', 'disabled_at']).where('email', '=', email).executeTakeFirst()
@@ -72,16 +85,15 @@ export async function sendSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | '
     return
   }
   const minutes = SIGNIN_CODE_TTL_MS / 60_000
-  try {
-    await deps.email.send({
+  // The send runs in the background. A known and an unknown email then take the same time to answer.
+  deps.defer(deps.email.send({
       from: deps.emailFrom, to: [email], subject: `[AI Gateway] Your sign-in code: ${shown}`,
       text: `Your AI Gateway sign-in code is ${shown}\n\nIt works once and for ${minutes} minutes. If you did not ask for it, ignore this email.`,
       html: `<p>Your AI Gateway sign-in code is <strong>${escapeHtml(shown)}</strong></p><p>It works once and for ${minutes} minutes. If you did not ask for it, ignore this email.</p>`,
-    })
-  } catch {
-    // The caller gets the same answer either way. The failure is not a reason to reveal anything.
+  }).catch(() => {
+    // The caller got its answer already. The failure is not a reason to reveal anything.
     console.error('gateway: could not send a sign-in code email.')
-  }
+  }))
 }
 
 /**
@@ -99,7 +111,9 @@ export async function useSigninCode(deps: CodeDeps, typedEmail: string, typedCod
     .where('code_hash', '=', await signinHash(email, normalizeCode(typedCode))).where('purpose', '=', 'signin')
     .where('used_at', 'is', null).where('expires_at', '>', now).executeTakeFirst()
   if (Number(r.numUpdatedRows) === 0) {
-    await deps.db.insertInto('login_codes').values({ code_hash: await hashToken(`wrong:${crypto.randomUUID()}`), email, purpose: 'wrong_try', data: null, created_at: now, expires_at: now + SIGNIN_CODE_TTL_MS, used_at: null }).execute()
+    // Tries are stored for real users only, so guesses at made-up addresses cannot fill the table.
+    const known = await deps.db.selectFrom('users').select('id').where('email', '=', email).executeTakeFirst()
+    if (known) await deps.db.insertInto('login_codes').values({ code_hash: await hashToken(`wrong:${crypto.randomUUID()}`), email, purpose: 'wrong_try', data: null, created_at: now, expires_at: now + SIGNIN_CODE_TTL_MS, used_at: null }).execute()
     return null
   }
   const user = await deps.db.selectFrom('users').select(['id', 'disabled_at']).where('email', '=', email).executeTakeFirst()
@@ -113,19 +127,24 @@ export const OIDC_STATE_TTL_MS = 10 * 60 * 1000
 const oidcStateHash = (provider: string, state: string) => hashToken(`oidc:${provider}:${state}`)
 
 /** Stores a new state and returns what the provider URL needs. */
-export async function createOidcState(deps: CodeDeps, provider: string): Promise<{ state: string; codeVerifier: string; nonce: string }> {
-  const made = { state: randomValue(), codeVerifier: randomValue(), nonce: randomValue() }
+export async function createOidcState(deps: CodeDeps, provider: string): Promise<{ state: string; codeVerifier: string; nonce: string; browser: string } | null> {
   const now = deps.now()
+  // Each start stores a row, and anyone can start one. The limit keeps the table small.
+  const recent = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
+    .where('purpose', '=', 'oidc_state').where('created_at', '>', now - 60_000).executeTakeFirst()
+  if (Number(recent?.n ?? 0) >= MAX_OIDC_STARTS_PER_MINUTE) return null
+  // `browser` goes into a cookie. Its hash is stored, so only the browser that started can finish.
+  const made = { state: randomValue(), codeVerifier: randomValue(), nonce: randomValue(), browser: randomValue() }
   await deps.db.insertInto('login_codes').values({
     code_hash: await oidcStateHash(provider, made.state), email: '', purpose: 'oidc_state',
-    data: JSON.stringify({ provider, codeVerifier: made.codeVerifier, nonce: made.nonce }),
+    data: JSON.stringify({ provider, codeVerifier: made.codeVerifier, nonce: made.nonce, browserHash: await hashToken(`oidc-browser:${made.browser}`) }),
     created_at: now, expires_at: now + OIDC_STATE_TTL_MS, used_at: null,
   }).execute()
   return made
 }
 
 /** Marks the state used and returns its stored values. Null when it is unknown, expired, or already used. */
-export async function useOidcState(deps: CodeDeps, provider: string, state: string): Promise<{ codeVerifier: string; nonce: string } | null> {
+export async function useOidcState(deps: CodeDeps, provider: string, state: string, browser: string | undefined): Promise<{ codeVerifier: string; nonce: string } | null> {
   const now = deps.now()
   const hash = await oidcStateHash(provider, state)
   const r = await deps.db.updateTable('login_codes').set({ used_at: now })
@@ -134,7 +153,9 @@ export async function useOidcState(deps: CodeDeps, provider: string, state: stri
   if (Number(r.numUpdatedRows) === 0) return null
   const row = await deps.db.selectFrom('login_codes').select('data').where('code_hash', '=', hash).executeTakeFirst()
   try {
-    const d = JSON.parse(row?.data ?? '') as { codeVerifier?: unknown; nonce?: unknown }
+    const d = JSON.parse(row?.data ?? '') as { codeVerifier?: unknown; nonce?: unknown; browserHash?: unknown }
+    // A callback opened in another browser has no cookie, or another one. That browser is refused.
+    if (!browser || d.browserHash !== await hashToken(`oidc-browser:${browser}`)) return null
     return typeof d.codeVerifier === 'string' && typeof d.nonce === 'string' ? { codeVerifier: d.codeVerifier, nonce: d.nonce } : null
   } catch { return null }
 }

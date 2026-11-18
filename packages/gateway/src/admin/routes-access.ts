@@ -42,6 +42,8 @@ export const accessRoutes = (deps: Deps) => (app: AdminApp): void => {
   const page = (c: Context) => readPage(c.req.query('limit'), c.req.query('cursor'))
 
   // ---- provider keys. The secret is read once, encrypted, and never returned.
+  // The provider names a key can be added for. The dashboard's provider picker reads this.
+  app.get('/providers', admin, (c) => c.json({ providers: Object.keys(deps.providers) }))
   app.get('/keys', admin, async (c) => c.json(await listKeys(deps.db, page(c))))
   app.post('/keys', admin, async (c) => {
     const body = await readBody(c, z.strictObject({
