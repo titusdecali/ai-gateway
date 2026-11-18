@@ -84,8 +84,9 @@ export async function createKey(deps: Deps, input: { provider: string; label: st
   }
   const same = await deps.db.selectFrom('provider_keys').select('id').where('provider', '=', input.provider).where('label', '=', input.label).executeTakeFirst()
   if (same) throw fail('conflict', `A ${input.provider} key with the label "${input.label}" exists.`, 'Pick another label.')
-  const enc = await encryptSecret(deps.masterKey, input.secret)
   const id = crypto.randomUUID()
+  // The row id and provider are bound to the secret, so it cannot be copied into another row.
+  const enc = await encryptSecret(deps.masterKey, input.secret, { id, provider: input.provider })
   const now = deps.now()
   await deps.db.insertInto('provider_keys').values({ id, provider: input.provider, label: input.label, ...enc, status: 'active', drain_until: null, created_at: now }).execute()
   return publicKey({ id, provider: input.provider, label: input.label, last4: enc.last4, status: 'active', drain_until: null, created_at: now })
@@ -292,7 +293,7 @@ export async function createAdminToken(deps: Deps, input: TokenRequest) {
     const user = await deps.db.selectFrom('users').select('id').where('id', '=', rest.actorId).executeTakeFirst()
     if (!user) throw new AdminInputError(`The user "${rest.actorId}" does not exist. A human token needs a user id as its actor.`)
   }
-  return makeToken(deps, { ...rest, expiresAt: expiresInHours === undefined ? null : deps.now() + expiresInHours * HOUR_MS })
+  return makeToken(deps, { ...rest, expiresAt: expiresInHours === undefined ? null : deps.now() + Math.round(expiresInHours * HOUR_MS) })
 }
 
 /** Is `requested` allowed by the grant's patterns? A "name.*" request needs a grant that covers all of name.* */
@@ -328,7 +329,9 @@ export async function createOwnToken(deps: Deps, user: UserRow, input: Omit<Toke
     throw fail('forbidden', `A token may last at most ${grant.max_ttl_hours} hours for you.`, `Ask for ${grant.max_ttl_hours} hours or fewer.`)
   }
   const { expiresInHours, ...rest } = input
-  return makeToken(deps, { ...rest, actorType: 'human', actorId: user.id, ownerId: null, expiresAt: deps.now() + (expiresInHours ?? grant.max_ttl_hours) * HOUR_MS })
+  // Round: a lifetime such as 7 minutes is a fraction of an hour, and the column holds whole milliseconds.
+  const lifetimeMs = Math.round((expiresInHours ?? grant.max_ttl_hours) * HOUR_MS)
+  return makeToken(deps, { ...rest, actorType: 'human', actorId: user.id, ownerId: null, expiresAt: deps.now() + lifetimeMs })
 }
 
 /** An admin may revoke any token. Anyone else, only a token they hold or own. Revoking twice keeps the first time. */

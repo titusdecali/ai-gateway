@@ -2,7 +2,9 @@
 // Uses only fetch, crypto.randomUUID, TextDecoder, and streams, so it runs on
 // Node 22, Bun, Deno, and Cloudflare Workers.
 
-export type Tier = 'fast' | 'balanced' | 'smart' | (string & {})
+/** The tier names the gateway accepts. */
+export const TIERS = ['free', 'cheapest', 'fast-cheap', 'fast-smart', 'smartest'] as const
+export type Tier = (typeof TIERS)[number]
 
 export interface Message { role: string; content: unknown }
 

@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { authenticate, createToken } from '../src/tokens'
+import { decryptSecret } from '../src/vault'
 import { addUser, client, signedIn, type Client } from './admin-helpers'
 import { makeDeps, seed } from './helpers'
 
@@ -86,6 +87,10 @@ test('a created key is stored encrypted, and no response or log line holds the s
   const row = await deps.db.selectFrom('provider_keys').selectAll().where('id', '=', created.id).executeTakeFirstOrThrow()
   expect(JSON.stringify(row)).not.toContain(SECRET)
   expect(row.ciphertext.length).toBeGreaterThan(20)
+  // Written in version 2, so the secret is bound to this row id and provider.
+  expect(row.ciphertext.startsWith('v2:')).toBe(true)
+  expect(await decryptSecret(deps.masterKey, row)).toBe(SECRET)
+  await expect(decryptSecret(deps.masterKey, { ...row, id: 'another-row' })).rejects.toThrow()
   const list = await (await as.admin.get('/keys')).text()
   expect(list).not.toContain(SECRET)
   expect(list).not.toContain('ciphertext')
@@ -307,6 +312,18 @@ test('POST /tokens/mine gives a token inside the grant, and the lifetime default
   expect(await authenticate(deps.db, `Bearer ${made.token}`, deps.now())).toMatchObject({ actorId: 'e1' })
   const short = await json(await as.engineer.post('/tokens/mine', { label: 'short', allowedNamespaces: ['support'], allowedTiers: ['free'], expiresInHours: 2 }))
   expect(short.expires_at).toBe(deps.now() + 2 * 3_600_000)
+})
+
+test('POST /tokens/mine and POST /tokens store a whole-millisecond expiry for a lifetime that does not divide into hours', async () => {
+  const { deps, as } = await setup()
+  await grantFor(as)
+  // 7 minutes is 0.11666... hours. 7 / 60 * 3_600_000 is not a whole number in floating point.
+  const hours = 7 / 60
+  const mine = await json(await as.engineer.post('/tokens/mine', { label: 'm', allowedNamespaces: ['support'], allowedTiers: ['free'], expiresInHours: hours }))
+  expect(Number.isInteger(mine.expires_at)).toBe(true)
+  expect(mine.expires_at).toBe(deps.now() + 7 * 60_000)
+  const adminMade = await json(await as.admin.post('/tokens', { label: 'a', actorType: 'agent', actorId: 'ci-bot', ownerId: 'e1', allowedNamespaces: ['support'], allowedTiers: ['free'], expiresInHours: hours }))
+  expect(adminMade.expires_at).toBe(deps.now() + 7 * 60_000)
 })
 
 test('POST /tokens/mine refuses scopes outside the grant', async () => {

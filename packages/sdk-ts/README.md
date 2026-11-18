@@ -19,7 +19,7 @@ const gw = createGateway({ baseUrl: 'https://gateway.example.com', token: 'gw_..
 try {
   const answer = await gw.run({
     namespace: 'billing.invoice-summary',
-    tier: 'fast', // or model: 'openai/gpt-x'. Set one, not both.
+    tier: 'fast-cheap', // free, cheapest, fast-cheap, fast-smart, or smartest. Or model: 'openai/gpt-x'. Set one, not both.
     messages: [{ role: 'user', content: 'Summarize this invoice.' }],
     purpose: 'nightly summary', // optional
   })
@@ -55,7 +55,7 @@ After the loop ends, `usage` holds the token counts.
 ```ts
 const stream = gw.stream({
   namespace: 'billing.invoice-summary',
-  tier: 'fast',
+  tier: 'fast-cheap',
   messages: [{ role: 'user', content: 'Write a short note.' }],
 })
 for await (const piece of stream) process.stdout.write(piece)
@@ -76,7 +76,7 @@ Your own headers are kept.
 import OpenAI from 'openai'
 
 const client = new OpenAI(
-  gw.openaiOptions({ namespace: 'billing.invoice-summary', tier: 'fast', purpose: 'demo' }),
+  gw.openaiOptions({ namespace: 'billing.invoice-summary', tier: 'fast-cheap', purpose: 'demo' }),
 )
 
 const res = await client.chat.completions.create({

@@ -2,14 +2,15 @@ import { syncCatalog } from '../src/catalog/sync'
 import { readConfig } from '../src/config'
 import { migrate } from '../src/db/migrate'
 import { openPostgres, openSqlite } from '../src/db/open'
-import { envMasterKey } from '../src/vault'
+import type { MasterKey } from '../src/vault'
+import { masterKeyFromSpec } from '../src/vault-kms'
 
 // Runs one catalog sync and prints the report. Plan 3 schedules the same function every 6 hours.
 const config = readConfig(process.env)
 if (!config.ok) { console.error(config.message); process.exit(1) }
-let masterKey: Awaited<ReturnType<typeof envMasterKey>>
+let masterKey: MasterKey
 try {
-  masterKey = await envMasterKey(config.masterKey)
+  masterKey = await masterKeyFromSpec(config.masterKey, { env: process.env, fetch: globalThis.fetch })
 } catch (e) {
   // The vault message never contains the key.
   console.error(e instanceof Error ? e.message : 'GW_MASTER_KEY is not valid.')

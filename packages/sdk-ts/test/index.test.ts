@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createGateway, GatewayError } from '../src/index'
+import { createGateway, GatewayError, TIERS } from '../src/index'
 
 type Call = { url: string; method: string; headers: Headers; body: unknown }
 
@@ -31,12 +31,18 @@ const sse = (text: string, status = 200) => () =>
 
 const chunk = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`
 
+describe('TIERS', () => {
+  it('lists the real tier names', () => {
+    expect(TIERS).toEqual(['free', 'cheapest', 'fast-cheap', 'fast-smart', 'smartest'])
+  })
+})
+
 describe('run', () => {
   it('sends the envelope and headers', async () => {
     const f = fake(json(RUN_ANSWER))
     const gw = createGateway({ baseUrl: 'https://gw.example.com/', token: 'gw_abc', fetch: f.fetch })
     const out = await gw.run({
-      namespace: 'billing.summary', tier: 'fast', messages: [{ role: 'user', content: 'Hi' }],
+      namespace: 'billing.summary', tier: 'fast-cheap', messages: [{ role: 'user', content: 'Hi' }],
       purpose: 'test', maxOutputTokens: 50, temperature: 0.2, metadata: { a: 1 }, requestId: 'req-1',
     })
     const c = f.calls[0]!
@@ -45,7 +51,7 @@ describe('run', () => {
     expect(c.headers.get('authorization')).toBe('Bearer gw_abc')
     expect(c.headers.get('content-type')).toBe('application/json')
     expect(c.body).toEqual({
-      envelope_version: '1', namespace: 'billing.summary', tier: 'fast', request_id: 'req-1', purpose: 'test',
+      envelope_version: '1', namespace: 'billing.summary', tier: 'fast-cheap', request_id: 'req-1', purpose: 'test',
       input: { messages: [{ role: 'user', content: 'Hi' }], max_output_tokens: 50, temperature: 0.2, stream: false },
       metadata: { a: 1 },
     })
@@ -70,7 +76,7 @@ describe('run', () => {
   it('makes a new request id for each call', async () => {
     const f = fake(json(RUN_ANSWER))
     const gw = createGateway({ baseUrl: 'https://gw', token: 'gw_abc', fetch: f.fetch })
-    const req = { namespace: 'a', tier: 'fast' as const, messages: [{ role: 'user', content: 'Hi' }] }
+    const req = { namespace: 'a', tier: 'fast-cheap' as const, messages: [{ role: 'user', content: 'Hi' }] }
     await gw.run(req)
     await gw.run(req)
     const ids = f.calls.map((c) => (c.body as { request_id: string }).request_id)
@@ -82,7 +88,7 @@ describe('run', () => {
     const f = fake(json(RUN_ANSWER), json({ object: 'list', data: [] }), json({ namespace: null, tiers: [] }))
     let n = 0
     const gw = createGateway({ baseUrl: 'https://gw', token: async () => `gw_t${++n}`, fetch: f.fetch })
-    await gw.run({ namespace: 'a', tier: 'fast', messages: [{ role: 'user', content: 'Hi' }] })
+    await gw.run({ namespace: 'a', tier: 'fast-cheap', messages: [{ role: 'user', content: 'Hi' }] })
     await gw.models()
     await gw.tiers()
     expect(f.calls.map((c) => c.headers.get('authorization'))).toEqual(['Bearer gw_t1', 'Bearer gw_t2', 'Bearer gw_t3'])
@@ -91,7 +97,7 @@ describe('run', () => {
   it('throws GatewayError from the error shape', async () => {
     const body = { error: { code: 'budget_exceeded', message: 'Cap reached.', fix: 'Ask an admin.' } }
     const gw = createGateway({ baseUrl: 'https://gw', token: 'gw_abc', fetch: fake(json(body, 429)).fetch })
-    const err = await gw.run({ namespace: 'a', tier: 'fast', messages: [{ role: 'user', content: 'Hi' }] }).catch((e: unknown) => e)
+    const err = await gw.run({ namespace: 'a', tier: 'fast-cheap', messages: [{ role: 'user', content: 'Hi' }] }).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(GatewayError)
     expect(err).toMatchObject({ code: 'budget_exceeded', message: 'Cap reached.', fix: 'Ask an admin.', status: 429, name: 'GatewayError' })
   })
@@ -113,7 +119,7 @@ describe('stream', () => {
     const body = chunk('Hel') + chunk('lo') + `data: ${JSON.stringify({ choices: [], usage })}\n\n` + 'data: [DONE]\n\n'
     const f = fake(sse(body))
     const gw = createGateway({ baseUrl: 'https://gw', token: 'gw_abc', fetch: f.fetch })
-    const s = gw.stream({ namespace: 'a', tier: 'fast', messages })
+    const s = gw.stream({ namespace: 'a', tier: 'fast-cheap', messages })
     expect(s.usage).toBeNull()
     const pieces: string[] = []
     for await (const p of s) pieces.push(p)
@@ -131,7 +137,7 @@ describe('stream', () => {
     })
     const gw = createGateway({ baseUrl: 'https://gw', token: 'gw_abc', fetch: fake(() => new Response(body, { headers: { 'x-gw-model': 'm' } })).fetch })
     const pieces: string[] = []
-    for await (const p of gw.stream({ namespace: 'a', tier: 'fast', messages })) pieces.push(p)
+    for await (const p of gw.stream({ namespace: 'a', tier: 'fast-cheap', messages })) pieces.push(p)
     expect(pieces).toEqual(['Hi', '!'])
   })
 
@@ -140,7 +146,7 @@ describe('stream', () => {
       'data: {"error":{"code":"provider_error","message":"The provider failed during the stream."}}\n\ndata: [DONE]\n\n'
     const gw = createGateway({ baseUrl: 'https://gw', token: 'gw_abc', fetch: fake(sse(body)).fetch })
     const pieces: string[] = []
-    const err = await (async () => { for await (const p of gw.stream({ namespace: 'a', tier: 'fast', messages })) pieces.push(p) })().catch((e: unknown) => e)
+    const err = await (async () => { for await (const p of gw.stream({ namespace: 'a', tier: 'fast-cheap', messages })) pieces.push(p) })().catch((e: unknown) => e)
     expect(pieces).toEqual(['Part'])
     expect(err).toBeInstanceOf(GatewayError)
     expect(err).toMatchObject({ code: 'provider_error', message: 'The provider failed during the stream.' })
@@ -149,7 +155,7 @@ describe('stream', () => {
   it('throws GatewayError when the call is refused before the stream starts', async () => {
     const body = { error: { code: 'token_expired', message: 'Expired.', fix: 'Get a new token.' } }
     const gw = createGateway({ baseUrl: 'https://gw', token: 'gw_abc', fetch: fake(json(body, 401)).fetch })
-    const err = await (async () => { for await (const _ of gw.stream({ namespace: 'a', tier: 'fast', messages })) { /* none */ } })().catch((e: unknown) => e)
+    const err = await (async () => { for await (const _ of gw.stream({ namespace: 'a', tier: 'fast-cheap', messages })) { /* none */ } })().catch((e: unknown) => e)
     expect(err).toMatchObject({ code: 'token_expired', status: 401 })
   })
 })
@@ -157,10 +163,10 @@ describe('stream', () => {
 describe('openaiOptions', () => {
   it('gives base URL, key, and headers', () => {
     const gw = createGateway({ baseUrl: 'https://gw.example.com/', token: 'gw_abc' })
-    const o = gw.openaiOptions({ namespace: 'billing.summary', tier: 'fast', purpose: 'demo' })
+    const o = gw.openaiOptions({ namespace: 'billing.summary', tier: 'fast-cheap', purpose: 'demo' })
     expect(o.baseURL).toBe('https://gw.example.com/v1')
     expect(o.apiKey).toBe('gw_abc')
-    expect(o.defaultHeaders).toEqual({ 'X-GW-Namespace': 'billing.summary', 'X-GW-Tier': 'fast', 'X-GW-Purpose': 'demo' })
+    expect(o.defaultHeaders).toEqual({ 'X-GW-Namespace': 'billing.summary', 'X-GW-Tier': 'fast-cheap', 'X-GW-Purpose': 'demo' })
     expect(typeof o.fetch).toBe('function')
     expect(Object.keys(gw.openaiOptions({ namespace: 'a' }).defaultHeaders)).toEqual(['X-GW-Namespace'])
   })
@@ -168,7 +174,7 @@ describe('openaiOptions', () => {
   it('adds a new request id to each request and keeps caller headers', async () => {
     const f = fake(json({}))
     const gw = createGateway({ baseUrl: 'https://gw', token: 'gw_abc', fetch: f.fetch })
-    const o = gw.openaiOptions({ namespace: 'a', tier: 'fast' })
+    const o = gw.openaiOptions({ namespace: 'a', tier: 'fast-cheap' })
     await o.fetch('https://gw/v1/chat/completions', { method: 'POST', headers: { 'X-GW-Namespace': 'a', 'X-Custom': 'yes' }, body: '{}' })
     await o.fetch('https://gw/v1/chat/completions', { method: 'POST', headers: { 'X-Custom': 'yes' }, body: '{}' })
     const [a, b] = f.calls.map((c) => c.headers)
@@ -200,9 +206,9 @@ describe('models and tiers', () => {
   })
 
   it('lists tiers, with an optional namespace in the query', async () => {
-    const f = fake(json({ namespace: 'a.b', tiers: [{ tier: 'fast', model: 'm', fallbacks: [] }] }))
+    const f = fake(json({ namespace: 'a.b', tiers: [{ tier: 'fast-cheap', model: 'm', fallbacks: [] }] }))
     const gw = createGateway({ baseUrl: 'https://gw', token: 'gw_abc', fetch: f.fetch })
-    expect(await gw.tiers('a.b')).toEqual([{ tier: 'fast', model: 'm', fallbacks: [] }])
+    expect(await gw.tiers('a.b')).toEqual([{ tier: 'fast-cheap', model: 'm', fallbacks: [] }])
     await gw.tiers()
     expect(f.calls.map((c) => c.url)).toEqual(['https://gw/v1/tiers?namespace=a.b', 'https://gw/v1/tiers'])
   })
