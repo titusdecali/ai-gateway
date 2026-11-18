@@ -1,4 +1,5 @@
 import { openRouterCost } from '../cost'
+import { anthropic } from './anthropic'
 import { openAICompatible } from './openai-compatible'
 import type { ProviderAdapter } from './types'
 
@@ -11,4 +12,6 @@ export const PROVIDERS: Record<string, ProviderAdapter> = {
   zenmux: openAICompatible({ id: 'zenmux', baseUrl: 'https://zenmux.ai/api/v1', maxTokensField: 'max_completion_tokens', streamUsageOption: true }),
   // Google's docs do not say which output limit field its OpenAI-format endpoint accepts. max_tokens is the older name.
   google: openAICompatible({ id: 'google', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', maxTokensField: 'max_tokens', streamUsageOption: true }),
+  // Anthropic has its own request format. See providers/anthropic.ts.
+  anthropic,
 }

@@ -1,0 +1,4 @@
+{ "id": "msg_01", "type": "message", "role": "assistant", "model": "claude-haiku-5-5",
+  "content": [{ "type": "text", "text": "The invoice " }, { "type": "text", "text": "total is $40." }],
+  "stop_reason": "end_turn", "stop_sequence": null,
+  "usage": { "input_tokens": 100, "output_tokens": 30, "cache_read_input_tokens": 20, "cache_creation_input_tokens": 5 } }
