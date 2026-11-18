@@ -1,5 +1,6 @@
 import { DEFAULT_THRESHOLDS, type Thresholds } from './catalog/tiers'
 import type { Db } from './db/types'
+import type { JudgeSettings } from './rules/types'
 
 export interface SyncProviderReport { ok: boolean; added: number; updated: number; retired: number; error?: string }
 export interface SyncReport {
@@ -19,6 +20,9 @@ export interface SettingValues {
   'alerts.unusual': { enabled: boolean; multiplier: number; floorUsd: number }
   /** Call logs older than this many days are deleted by the daily job. */
   'logs.retention_days': number
+  /** The rule block is off until an admin turns it on. */
+  'rules.enabled': boolean
+  'rules.judge': JudgeSettings
 }
 
 export const SETTING_DEFAULTS: SettingValues = {
@@ -29,6 +33,9 @@ export const SETTING_DEFAULTS: SettingValues = {
   'alerts.unusual': { enabled: true, multiplier: 3, floorUsd: 5 },
   // 400 days covers a full year plus a month to compare against.
   'logs.retention_days': 400,
+  'rules.enabled': false,
+  // No judge model is picked for the admin. The unsure band and the 2-second limit come from the design, section 5.2.
+  'rules.judge': { adapter: 'chat', model: null, secondModel: null, low: 0.35, high: 0.65, timeoutMs: 2000, onFailure: 'flag' },
 }
 
 /** Returns the saved value, or the default when nothing is saved or the saved text is not JSON. */

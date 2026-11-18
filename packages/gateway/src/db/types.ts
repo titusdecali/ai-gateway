@@ -1,4 +1,5 @@
 import type { Kysely } from 'kysely'
+import type { RuleAction, RuleKind } from '../rules/types'
 
 export type Role = 'admin' | 'engineer' | 'viewer'
 export type ActorType = 'human' | 'agent'
@@ -52,6 +53,8 @@ export interface CallLogRow {
   provider: string | null; provider_key_label: string | null; model: string | null
   attempts: string            // JSON array of { model, provider, status, error? }
   attempt_count: number
+  rule_id: string | null       // the rule that blocked the call
+  rule_hits: string | null     // JSON array of RuleHit, null when no rule matched
   input_tokens: number; output_tokens: number; cached_tokens: number
   cost_usd: number; cost_source: 'provider_reported' | 'computed' | null
   error_code: string | null; metadata: string | null
@@ -98,6 +101,15 @@ export interface AlertEventRow {
 
 export interface JobRunRow { name: string; last_run: number; locked_until: number }
 
+export interface RuleRow {
+  id: string; name: string; enabled: number; position: number
+  scope_namespace: string | null   // null = every call; else a namespace prefix
+  kind: RuleKind
+  settings: string                 // JSON, shape depends on kind
+  action: RuleAction
+  created_at: number
+}
+
 export interface DB {
   users: UserRow
   provider_keys: ProviderKeyRow
@@ -112,6 +124,7 @@ export interface DB {
   alert_state: AlertStateRow
   alert_events: AlertEventRow
   job_runs: JobRunRow
+  rules: RuleRow
 }
 
 export type Db = Kysely<DB>

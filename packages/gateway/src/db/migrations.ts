@@ -81,4 +81,17 @@ export const MIGRATIONS: { id: string; statements: string[] }[] = [
       `CREATE INDEX call_logs_token_time ON call_logs (token_id, time)`,
     ],
   },
+  {
+    id: '0004_rules',
+    statements: [
+      // The rule block. `settings` is JSON whose shape depends on `kind`.
+      `CREATE TABLE rules (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, enabled INTEGER NOT NULL, position INTEGER NOT NULL,
+        scope_namespace TEXT, kind TEXT NOT NULL, settings TEXT NOT NULL, action TEXT NOT NULL,
+        created_at INTEGER NOT NULL)`,
+      // rule_id: the rule that blocked the call. rule_hits: JSON array of every rule that matched.
+      `ALTER TABLE call_logs ADD COLUMN rule_id TEXT`,
+      `ALTER TABLE call_logs ADD COLUMN rule_hits TEXT`,
+    ],
+  },
 ]
