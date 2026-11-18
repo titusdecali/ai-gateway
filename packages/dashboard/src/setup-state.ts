@@ -1,0 +1,100 @@
+import { api, type CatalogModel, type GatewayState, type GatewayToken, type LogRow, type Namespace, type Page, type ProviderKey } from './api'
+
+// The setup wizard's steps, worked out from the gateway's real state. Nothing about the wizard is
+// stored in the browser: leave the page and come back, and the same steps show as done.
+
+export type StepId = 'claim' | 'key' | 'models' | 'namespace' | 'call'
+export type StepStatus = 'done' | 'current' | 'locked'
+
+export interface SetupStep { id: StepId; title: string; status: StepStatus; summary: string }
+
+export interface SetupInput {
+  state: GatewayState
+  keys: ProviderKey[]
+  models: CatalogModel[]
+  namespaces: Namespace[]
+  tokens: GatewayToken[]
+  /** Calls that came back with an answer. */
+  answeredCalls: LogRow[]
+}
+
+export interface SetupProgress { steps: SetupStep[]; current: StepId | null; done: number }
+
+export const STEP_TITLES: Record<StepId, string> = {
+  claim: 'Claim this gateway',
+  key: 'Add a provider key',
+  models: 'Find and approve models',
+  namespace: 'Create a namespace',
+  call: 'Make a token and send a test call',
+}
+
+const ORDER: StepId[] = ['claim', 'key', 'models', 'namespace', 'call']
+
+/** Display names for the provider ids the gateway knows. An unknown id shows as itself. */
+export const PROVIDER_NAMES: Record<string, string> = {
+  openrouter: 'OpenRouter', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google', zenmux: 'ZenMux', fake: 'Fake provider (dev only)',
+}
+export const providerName = (id: string) => PROVIDER_NAMES[id] ?? id
+
+const usableKey = (k: ProviderKey) => k.status === 'active' || k.status === 'draining'
+
+function list(names: string[], max = 3): string {
+  if (names.length <= max) return names.join(', ')
+  return `${names.slice(0, max).join(', ')} and ${names.length - max} more`
+}
+
+export function keySummary(k: ProviderKey): string {
+  return k.last4 ? `${providerName(k.provider)} key "${k.label}", ending in ${k.last4}` : `${providerName(k.provider)} key "${k.label}"`
+}
+
+/** Which steps are done, which one is next, and a one-line result for each done step. */
+export function setupProgress(input: SetupInput): SetupProgress {
+  const keys = input.keys.filter(usableKey)
+  const active = input.models.filter((m) => m.status === 'active')
+  const live = input.models.filter((m) => m.status !== 'retired')
+  const done: Record<StepId, boolean> = {
+    claim: !input.state.needsSetup,
+    key: keys.length > 0,
+    models: active.length > 0,
+    namespace: input.namespaces.length > 0,
+    call: input.answeredCalls.length > 0,
+  }
+  const user = input.state.user
+  const lastCall = input.answeredCalls[0]
+  const summaries: Record<StepId, string> = {
+    claim: user ? `Signed in as ${user.name} (${user.email}).` : 'The first admin exists.',
+    key: keys.length === 0 ? '' : keys.length === 1 ? `${keySummary(keys[0]!)}.` : `${keySummary(keys[0]!)}, and ${keys.length - 1} more.`,
+    models: `${active.length} of ${live.length} ${live.length === 1 ? 'model' : 'models'} approved.`,
+    namespace: input.namespaces.length === 1 ? `The namespace ${input.namespaces[0]!.name} exists.` : `The namespaces ${list(input.namespaces.map((n) => n.name))} exist.`,
+    call: lastCall ? `A call in ${lastCall.namespace ?? 'a namespace'} came back from ${lastCall.model ?? 'a model'}.` : '',
+  }
+  const current = ORDER.find((id) => !done[id]) ?? null
+  return {
+    current,
+    done: ORDER.filter((id) => done[id]).length,
+    steps: ORDER.map((id) => ({
+      id, title: STEP_TITLES[id],
+      status: done[id] ? 'done' : id === current ? 'current' : 'locked',
+      summary: done[id] ? summaries[id] : '',
+    })),
+  }
+}
+
+// A first-run gateway holds a handful of each; one page of 200 is plenty for the wizard.
+const WIZARD_PAGE = 200
+// The log filter allows at most 400 days. A test call older than that does not count.
+const CALL_LOOKBACK_MS = 399 * 24 * 60 * 60 * 1000
+
+/** Reads everything the wizard needs. Before the first admin exists, only the state can be read. */
+export async function loadSetupInput(state: GatewayState, now = Date.now()): Promise<SetupInput> {
+  const empty: SetupInput = { state, keys: [], models: [], namespaces: [], tokens: [], answeredCalls: [] }
+  if (state.needsSetup || !state.signedIn || state.user?.role !== 'admin') return empty
+  const [keys, models, namespaces, tokens, logs] = await Promise.all([
+    api<Page<ProviderKey>>('/keys', { query: { limit: WIZARD_PAGE } }),
+    api<{ models: CatalogModel[] }>('/models'),
+    api<Page<Namespace>>('/namespaces', { query: { limit: WIZARD_PAGE } }),
+    api<Page<GatewayToken>>('/tokens', { query: { limit: WIZARD_PAGE } }),
+    api<{ rows: LogRow[] }>('/logs', { query: { status: 'ok', limit: 1, from: now - CALL_LOOKBACK_MS } }),
+  ])
+  return { state, keys: keys.items, models: models.models, namespaces: namespaces.items, tokens: tokens.items, answeredCalls: logs.rows }
+}

@@ -1,0 +1,14 @@
+/* Shared by the setup wizard's step components. */
+.step-form { display: grid; gap: 16px; max-width: 560px; }
+.step-form.wide { max-width: none; }
+.step-form .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.step-form .actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.step-form .actions .btn { height: var(--field-height); }
+.input.code { font-family: var(--font-mono); font-size: 13px; }
+.form-error { color: var(--negative); font-size: var(--fs-small); line-height: 18px; }
+.form-error span { color: var(--text); }
+.result { display: flex; align-items: baseline; gap: 10px; }
+.result .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--text); transform: translateY(-1px); }
+@media (max-width: 640px) {
+  .step-form .pair { grid-template-columns: minmax(0, 1fr); }
+}

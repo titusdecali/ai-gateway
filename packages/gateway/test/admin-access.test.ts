@@ -27,6 +27,7 @@ const code = async (res: Response) => (await json(res)).error?.code as string | 
 
 type Route = [method: 'get' | 'post' | 'put' | 'patch' | 'del', path: string, body: unknown, min: 'admin' | 'engineer']
 const ROUTES: Route[] = [
+  ['get', '/providers', undefined, 'admin'],
   ['get', '/keys', undefined, 'admin'],
   ['post', '/keys', { provider: 'openai', label: 'x', secret: 'sk-role-check-0000' }, 'admin'],
   ['post', '/keys/k1/drain', { hours: 1 }, 'admin'],
@@ -410,4 +411,21 @@ test('authenticate treats a stored scope that is not valid JSON as token_invalid
     await d.db.updateTable('gateway_tokens').set({ [column]: '{not json' }).where('id', '=', id).execute()
     await expect(authenticate(d.db, `Bearer ${token}`, d.now())).rejects.toMatchObject({ code: 'token_invalid' })
   }
+})
+
+// ---------------------------------------------------------------- providers
+
+test('GET /providers lists the providers this gateway can hold a key for', async () => {
+  const { as, deps } = await setup()
+  const res = await as.admin.get('/providers')
+  expect(res.status).toBe(200)
+  expect((await json(res)).providers).toEqual(Object.keys(deps.providers))
+})
+
+test('a key can be added for a provider the gateway was started with, such as the dev fake provider', async () => {
+  const { as, deps } = await setup()
+  deps.providers = { ...deps.providers, fake: deps.providers.openai! }
+  const res = await as.admin.post('/keys', { provider: 'fake', label: 'local', secret: 'fake-key-for-local-testing' })
+  expect(res.status).toBe(201)
+  expect(await code(await as.admin.post('/keys', { provider: 'nope', label: 'x', secret: 'sk-unknown-0000' }))).toBe('invalid_input')
 })

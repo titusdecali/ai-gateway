@@ -1,0 +1,189 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { api, ApiError, API_BASE } from '../api'
+import GwButton from '../components/GwButton.vue'
+import GwField from '../components/GwField.vue'
+import GwShell from '../components/GwShell.vue'
+import { refreshState, session } from '../session'
+import { providerName } from '../setup-state'
+
+// Sign-in. The screen's question: "How do I get in?"
+// Email, then a one-time code. A button for each sign-in provider the gateway has set up.
+// The code lives in this component only, and is cleared once it is used.
+
+const route = useRoute()
+const router = useRouter()
+
+const stage = ref<'email' | 'code'>('email')
+const email = ref('')
+const code = ref('')
+const busy = ref(false)
+const emailError = ref<ApiError | null>(null)
+const codeError = ref<ApiError | null>(null)
+const loadError = ref<ApiError | null>(null)
+const resent = ref(false)
+const codeInput = ref<HTMLInputElement | null>(null)
+
+const state = computed(() => session.state)
+const delivery = computed(() => state.value?.signIn.emailDelivery ?? false)
+const oidc = computed(() => state.value?.signIn.oidc ?? [])
+// How the code arrives is the answer to this screen's question, so it is the line under the title.
+const deliveryLine = computed(() => (delivery.value
+  ? 'Enter the email address an admin added for you. We email you a one-time code.'
+  : 'Enter the email address an admin added for you. Email is not set up on this gateway, so the code is printed in the server log.'))
+
+// The gateway sends a fixed code here after a failed provider sign-in. Each gets a plain sentence.
+const SIGNIN_ERRORS: Record<string, string> = {
+  not_invited: 'This account has no access to this gateway. Ask an admin to invite your email address.',
+  email_not_verified: 'Your sign-in provider has not confirmed your email address. Confirm it there, then try again.',
+  state_invalid: 'The sign-in took too long, or was opened twice. Start again.',
+  provider_error: 'The sign-in provider did not finish the sign-in. Try again, or sign in with an email code.',
+}
+const providerError = computed(() => {
+  const v = route.query.signin_error
+  if (typeof v !== 'string' || v === '') return null
+  return SIGNIN_ERRORS[v] ?? 'The sign-in did not finish. Try again.'
+})
+
+const oidcHref = (name: string) => `${API_BASE}/signin/oidc/${encodeURIComponent(name)}`
+
+async function load() {
+  loadError.value = null
+  try {
+    await refreshState()
+  } catch (e) {
+    loadError.value = e instanceof ApiError ? e : null
+  }
+}
+
+async function onSendCode() {
+  emailError.value = null
+  if (!email.value.trim()) {
+    emailError.value = new ApiError(0, 'missing', 'Enter your email address.', '')
+    return
+  }
+  busy.value = true
+  try {
+    await api('/signin/email', { body: { email: email.value.trim() }, handle401: true })
+    stage.value = 'code'
+    await nextTick()
+    codeInput.value?.focus()
+  } catch (e) {
+    if (e instanceof ApiError) emailError.value = e
+  } finally {
+    busy.value = false
+  }
+}
+
+async function onResend() {
+  resent.value = false
+  await onSendCode()
+  if (!emailError.value) resent.value = true
+}
+
+async function onSignIn() {
+  codeError.value = null
+  if (!code.value.trim()) {
+    codeError.value = new ApiError(0, 'missing', 'Enter the code.', '')
+    return
+  }
+  busy.value = true
+  try {
+    await api('/signin/code', { body: { email: email.value.trim(), code: code.value.trim() }, handle401: true })
+    code.value = ''
+    await refreshState()
+    const next = typeof route.query.next === 'string' && route.query.next.startsWith('/') ? route.query.next : '/'
+    await router.replace(next)
+  } catch (e) {
+    if (e instanceof ApiError) codeError.value = e
+  } finally {
+    busy.value = false
+  }
+}
+
+function onOtherEmail() {
+  stage.value = 'email'
+  code.value = ''
+  codeError.value = null
+  resent.value = false
+}
+
+function onRetry() {
+  void load()
+}
+
+onMounted(() => { if (!session.state) void load() })
+</script>
+
+<template>
+  <GwShell plain>
+    <section class="signin">
+      <h1>Sign in</h1>
+      <p class="sub">{{ stage === 'email' ? deliveryLine : 'Enter the one-time code to finish signing in.' }}</p>
+
+      <div v-if="loadError" class="notice" role="alert">
+        <p>{{ loadError.message }} {{ loadError.fix }}</p>
+        <GwButton variant="outline" @click="onRetry">Retry</GwButton>
+      </div>
+
+      <p v-if="providerError" class="notice" role="alert">{{ providerError }}</p>
+
+      <div v-if="oidc.length > 0 && stage === 'email'" class="providers">
+        <a v-for="name in oidc" :key="name" class="btn outline" :href="oidcHref(name)">Continue with {{ providerName(name) }}</a>
+        <p class="or">or with an email code</p>
+      </div>
+
+      <form v-if="stage === 'email'" class="form" novalidate @submit.prevent="onSendCode">
+        <GwField v-slot="{ id, describedBy, invalid }" label="Email" :error="emailError">
+          <input
+            :id="id" v-model="email" class="input" type="email" name="email" autocomplete="email" inputmode="email"
+            required :aria-describedby="describedBy" :aria-invalid="invalid"
+          >
+        </GwField>
+        <GwButton variant="primary" type="submit" :busy="busy">Send code</GwButton>
+      </form>
+
+      <form v-else class="form" novalidate @submit.prevent="onSignIn">
+        <div class="sent" aria-live="polite">
+          <p v-if="delivery">We sent a sign-in code to <strong>{{ email }}</strong>. It works for 10 minutes.</p>
+          <p v-else>
+            Email is not set up on this gateway, so the code for <strong>{{ email }}</strong> is printed in the server log.
+            Look for the line that starts with “AI Gateway sign-in code”. It works for 10 minutes.
+          </p>
+          <p v-if="resent" class="muted">A new code was sent. Use the newest one.</p>
+        </div>
+        <GwField v-slot="{ id, describedBy, invalid }" label="Sign-in code" :error="codeError">
+          <input
+            :id="id" ref="codeInput" v-model="code" class="input code" type="text" name="one-time-code" autocomplete="one-time-code"
+            autocapitalize="characters" spellcheck="false" required :aria-describedby="describedBy" :aria-invalid="invalid"
+          >
+        </GwField>
+        <GwButton variant="primary" type="submit" :busy="busy">Sign in</GwButton>
+        <div class="links">
+          <button type="button" class="btn ghost" @click="onOtherEmail">Use another email</button>
+          <button type="button" class="btn ghost" :disabled="busy" @click="onResend">Send a new code</button>
+        </div>
+      </form>
+    </section>
+  </GwShell>
+</template>
+
+<style scoped>
+.signin { width: min(400px, 100%); margin: 72px auto 0; }
+h1 { font-size: var(--fs-title); line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
+.sub { margin-top: 4px; color: var(--muted); }
+.notice { display: grid; gap: 12px; margin-top: 24px; padding: 12px 14px; border-radius: var(--radius-control); background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
+.providers { display: grid; gap: 8px; margin-top: 32px; }
+.providers .btn { height: var(--field-height); }
+.or { margin-top: 16px; color: var(--muted); }
+.form { display: grid; gap: 16px; margin-top: 32px; }
+.providers + .form { margin-top: 12px; }
+.form > .btn { height: var(--field-height); }
+.sent { display: grid; gap: 8px; }
+.code { font-family: var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.links { display: flex; justify-content: space-between; gap: 8px; margin: -4px -14px 0; }
+@media (max-width: 640px) {
+  .signin { margin-top: 32px; }
+}
+</style>

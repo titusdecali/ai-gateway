@@ -1,0 +1,86 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { api, ApiError, type ProviderKey } from '../../api'
+import GwButton from '../../components/GwButton.vue'
+import GwField from '../../components/GwField.vue'
+import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
+import { keySummary, providerName } from '../../setup-state'
+
+// Step 2: the first provider key. The key is sent once, encrypted by the gateway, and never shown
+// again: after saving, only the label and the last 4 characters show. The secret lives in this
+// component's state only and is cleared after saving and when the step closes.
+const emit = defineEmits<{ done: [] }>()
+
+const providers = ref<string[]>([])
+const provider = ref<string | null>(null)
+const label = ref('')
+const secret = ref('')
+const busy = ref(false)
+const error = ref<ApiError | null>(null)
+const saved = ref<ProviderKey | null>(null)
+
+const options = computed<GwOption[]>(() => providers.value.map((p) => ({ value: p, label: providerName(p) })))
+
+async function loadProviders() {
+  try {
+    providers.value = (await api<{ providers: string[] }>('/providers')).providers
+  } catch (e) {
+    if (e instanceof ApiError) error.value = e
+  }
+}
+
+const missing = ref<Record<'provider' | 'label' | 'secret', string | null>>({ provider: null, label: null, secret: null })
+
+function checkFilled(): boolean {
+  missing.value = {
+    provider: provider.value ? null : 'Choose the provider this key is for.',
+    label: label.value.trim() ? null : 'Give the key a label.',
+    secret: secret.value.trim() ? null : 'Paste the API key from the provider.',
+  }
+  return !missing.value.provider && !missing.value.label && !missing.value.secret
+}
+
+async function onSave() {
+  if (!checkFilled()) return
+  busy.value = true
+  error.value = null
+  try {
+    saved.value = await api<ProviderKey>('/keys', { body: { provider: provider.value, label: label.value.trim(), secret: secret.value } })
+    secret.value = ''
+    emit('done')
+  } catch (e) {
+    if (e instanceof ApiError) error.value = e
+  } finally {
+    busy.value = false
+  }
+}
+
+onMounted(loadProviders)
+onBeforeUnmount(() => { secret.value = '' })
+</script>
+
+<template>
+  <div v-if="saved" class="result" role="status">
+    <span class="dot ok" aria-hidden="true" />
+    <p>Saved the {{ keySummary(saved) }}. The gateway stores it encrypted and never shows it again.</p>
+  </div>
+  <form v-else class="step-form" novalidate @submit.prevent="onSave">
+    <div class="pair">
+      <GwField v-slot="{ id, describedBy }" label="Provider" hint="The service that bills you for the calls." :error="missing.provider">
+        <GwSelect :id="id" v-model="provider" :options="options" placeholder="Choose a provider" :aria-describedby="describedBy" />
+      </GwField>
+      <GwField v-slot="{ id, describedBy }" label="Label" hint="A name to tell your keys apart." :error="missing.label">
+        <input :id="id" v-model="label" class="input" type="text" autocomplete="off" maxlength="100" required :aria-describedby="describedBy">
+      </GwField>
+    </div>
+    <GwField v-slot="{ id, describedBy, invalid }" label="API key" hint="Sent once, then stored encrypted." :error="missing.secret ?? error">
+      <input
+        :id="id" v-model="secret" class="input code" type="password" autocomplete="off" spellcheck="false" required
+        :aria-describedby="describedBy" :aria-invalid="invalid"
+      >
+    </GwField>
+    <div class="actions">
+      <GwButton variant="primary" type="submit" :busy="busy">Save key</GwButton>
+    </div>
+  </form>
+</template>

@@ -1,0 +1,199 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { ApiError } from '../api'
+import GwButton from '../components/GwButton.vue'
+import GwShell from '../components/GwShell.vue'
+import { count } from '../format'
+import { currentState, session } from '../session'
+import { loadSetupInput, setupProgress, type SetupInput, type StepId } from '../setup-state'
+import StepCall from './setup/StepCall.vue'
+import StepClaim from './setup/StepClaim.vue'
+import StepKey from './setup/StepKey.vue'
+import StepModels from './setup/StepModels.vue'
+import StepNamespace from './setup/StepNamespace.vue'
+import './setup/setup.css'
+
+// The first-run setup wizard. The screen's question: "What do I do first?"
+// Five steps on one screen. Each step unlocks the next and shows its result. The steps are worked
+// out from the gateway's real state (setup-state.ts), so the wizard can be left and resumed.
+//
+// Layout at 1440: the plain shell's 1040px column holds the steps card (728) and the facts card
+// (300, set on the ground with no card) with the 12px gap: 728 + 12 + 300 = 1040. Under 861px the facts card goes under the steps.
+
+const input = ref<SetupInput | null>(null)
+const loading = ref(true)
+const loadError = ref<ApiError | null>(null)
+// The step finished last on this visit stays open, so its result stays in view until the next
+// step is done. The claim step is the exception: its result is the signed-in name in its summary.
+const lastDone = ref<StepId | null>(null)
+
+const progress = computed(() => (input.value ? setupProgress(input.value) : null))
+const state = computed(() => session.state)
+const isAdmin = computed(() => state.value?.user?.role === 'admin')
+const blockedRole = computed(() => state.value && !state.value.needsSetup && state.value.signedIn && !isAdmin.value)
+const host = typeof location === 'undefined' ? '' : location.host
+
+const LOCKED_TEXT: Record<StepId, string> = {
+  claim: '',
+  key: 'Opens once the gateway is claimed.',
+  models: 'Opens once a provider key is saved.',
+  namespace: 'Opens once a model is approved.',
+  call: 'Opens once a namespace exists.',
+}
+
+const finding = computed(() => {
+  const p = progress.value
+  if (!p) return 'Five steps, from the setup code to a first call.'
+  if (p.current === null) return 'The gateway is set up. Calls with your token are logged and counted.'
+  const next = p.steps.find((s) => s.id === p.current)!
+  return `${p.done} of 5 steps done. Next: ${next.title.toLowerCase()}.`
+})
+
+const activeModels = computed(() => input.value?.models.filter((m) => m.status === 'active').length ?? 0)
+const keyCount = computed(() => input.value?.keys.filter((k) => k.status !== 'retired').length ?? 0)
+const tokenCount = computed(() => input.value?.tokens.filter((t) => t.revoked_at === null).length ?? 0)
+const listedModels = computed(() => input.value?.models.filter((m) => m.status !== 'retired').length ?? 0)
+
+function isOpen(id: StepId): boolean {
+  return progress.value?.current === id || lastDone.value === id
+}
+
+async function load() {
+  loadError.value = null
+  try {
+    input.value = await loadSetupInput(await currentState())
+  } catch (e) {
+    loadError.value = e instanceof ApiError ? e : new ApiError(0, 'unknown', 'The setup state could not be read.', 'Reload the page.')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function onStepDone(id: StepId) {
+  lastDone.value = id === 'claim' ? null : id
+  await load()
+}
+
+function onClaimDone() { void onStepDone('claim') }
+function onKeyDone() { void onStepDone('key') }
+function onModelsChanged() { lastDone.value = 'models'; void load() }
+function onNamespaceDone() { void onStepDone('namespace') }
+function onCallDone() { void onStepDone('call') }
+function onRetry() { void load() }
+
+onMounted(load)
+</script>
+
+<template>
+  <GwShell plain>
+    <div class="title-row">
+      <div>
+        <h1>Set up this gateway</h1>
+        <p class="sub" aria-live="polite">{{ finding }}</p>
+      </div>
+    </div>
+
+    <div v-if="blockedRole" class="panel only-admins">
+      <p>An admin sets this gateway up. Your role is {{ state?.user?.role }}, so there is nothing to do here.</p>
+    </div>
+
+    <div v-else class="setup">
+      <section class="panel steps-card" aria-label="Setup steps">
+        <div v-if="loadError" class="load-error" role="alert">
+          <p>{{ loadError.message }} <span class="muted">{{ loadError.fix }}</span></p>
+          <GwButton variant="outline" @click="onRetry">Retry</GwButton>
+        </div>
+        <ol class="steps">
+          <li
+            v-for="s in progress?.steps ?? []" :key="s.id" class="step" :data-status="s.status"
+            :aria-current="s.status === 'current' ? 'step' : undefined"
+          >
+            <div class="step-head">
+              <span class="step-mark" aria-hidden="true" />
+              <h2>{{ s.title }}</h2>
+              <span class="step-state">{{ s.status === 'done' ? 'Done' : s.status === 'current' ? 'Next' : '' }}</span>
+            </div>
+            <p v-if="s.status === 'done' && !isOpen(s.id)" class="step-summary">{{ s.summary }}</p>
+            <p v-else-if="s.status === 'locked'" class="step-summary">{{ LOCKED_TEXT[s.id] }}</p>
+            <div v-if="isOpen(s.id) && input" class="step-body">
+              <StepClaim v-if="s.id === 'claim'" @done="onClaimDone" />
+              <StepKey v-else-if="s.id === 'key'" @done="onKeyDone" />
+              <StepModels v-else-if="s.id === 'models'" :keys="input.keys" :models="input.models" @changed="onModelsChanged" />
+              <StepNamespace v-else-if="s.id === 'namespace'" @done="onNamespaceDone" />
+              <StepCall
+                v-else-if="s.id === 'call' && state?.user"
+                :namespaces="input.namespaces" :user="state.user" :tokens="input.tokens" @done="onCallDone"
+              />
+            </div>
+          </li>
+          <template v-if="loading && !progress">
+            <li v-for="i in 5" :key="i" class="step" data-status="locked">
+              <div class="step-head"><span class="step-mark" aria-hidden="true" /><span class="skeleton title-bar" /></div>
+            </li>
+          </template>
+        </ol>
+      </section>
+
+      <aside class="facts">
+        <template v-if="!state || state.needsSetup">
+          <h2>Where is the setup code?</h2>
+          <p>The gateway prints it in the server log when it starts, on a line that begins with <span class="mono nowrap">Setup code:</span></p>
+          <p class="muted">Restarting the gateway prints a new code, and the old one stops working.</p>
+        </template>
+        <template v-else>
+          <h2>This gateway</h2>
+          <dl class="kv">
+            <div><dt>Address</dt><dd>{{ host }}</dd></div>
+            <div><dt>Provider keys</dt><dd class="num">{{ count(keyCount) }}</dd></div>
+            <div><dt>Models approved</dt><dd class="num">{{ count(activeModels) }} <span class="muted">of {{ count(listedModels) }}</span></dd></div>
+            <div><dt>Namespaces</dt><dd class="num">{{ count(input?.namespaces.length ?? 0) }}</dd></div>
+            <div><dt>Tokens</dt><dd class="num">{{ count(tokenCount) }}</dd></div>
+            <div><dt>Test call</dt><dd>{{ input?.answeredCalls.length ? 'Answered' : 'Not yet' }}</dd></div>
+          </dl>
+          <p class="muted">Each step reads the gateway itself. Leave at any time and pick up where you stopped.</p>
+        </template>
+      </aside>
+    </div>
+  </GwShell>
+</template>
+
+<style scoped>
+.title-row { margin: 16px 0 24px; }
+.title-row h1 { font-size: var(--fs-title); line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
+.title-row .sub { margin-top: 4px; color: var(--muted); }
+.setup { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--gap); align-items: start; }
+.steps-card { padding: 8px var(--card-pad); }
+.steps { margin: 0; padding: 0; list-style: none; }
+.step { padding: 20px 0; }
+.step + .step { border-top: 1px solid var(--rule); }
+.step-head { display: flex; align-items: center; gap: 12px; }
+.step-head h2 { flex: 1; font-size: var(--fs-section); line-height: 24px; font-weight: 500; }
+.step-mark { width: 10px; height: 10px; flex: none; border-radius: 50%; border: 1.5px solid var(--control); }
+[data-status="done"] .step-mark { background: var(--text); border-color: var(--text); }
+[data-status="current"] .step-mark { border-color: var(--text); }
+[data-status="locked"] h2 { color: var(--muted); }
+.step-state { color: var(--muted); font-size: var(--fs-small); }
+[data-status="current"] .step-state { color: var(--text); font-weight: 500; }
+.step-summary { margin: 4px 0 0 22px; color: var(--muted); }
+[data-status="done"] .step-summary { color: var(--text); }
+.step-body { margin: 16px 0 4px 22px; }
+.title-bar { display: inline-block; width: 200px; height: 14px; }
+.load-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; }
+.facts { display: grid; gap: 12px; padding: 22px 4px 0; }
+.facts .nowrap { white-space: nowrap; }
+.facts h2 { font-size: var(--fs-section); line-height: 24px; font-weight: 500; }
+.kv { display: grid; margin: 0; }
+.kv div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.kv div + div { border-top: 1px solid var(--rule); }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.only-admins { max-width: 640px; }
+@media (max-width: 860px) {
+  .setup { grid-template-columns: minmax(0, 1fr); }
+  .facts { padding: 12px 0 0; }
+}
+@media (max-width: 640px) {
+  .steps-card { padding: 4px 16px; }
+  .step-body { margin-left: 0; }
+}
+</style>
