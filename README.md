@@ -55,8 +55,6 @@ You need Docker with the Compose plugin and one provider key (for example from O
 
 If a step does not give the expected result, the page for that part says what to do. Start with [docs/hosts/docker.md](docs/hosts/docker.md).
 
-What was run to check these steps: steps 1 to 3 as written, then the same work as the wizard does, through the admin API (setup code, provider key, catalog sync, model approval, namespace, token, one call, the log row), then a stop and start that kept the data. This was on a real `docker compose` project, with a local stand-in server in place of a real provider. The browser wizard itself was not run for this check. The API steps are in [docs/configuration.md](docs/configuration.md).
-
 Want an agent to do the setup? Paste [SETUP_PROMPT.md](SETUP_PROMPT.md) into your coding agent. It stops and hands you every secret.
 
 ## How it fits together
@@ -102,6 +100,7 @@ Read this before you hand out tokens.
 |---|---|
 | The gateway test suite (SQLite and Postgres 16), and the dashboard, CLI, TypeScript helper, and Python helper unit tests | Run, passing |
 | `docker compose up` (gateway, Postgres, Mailpit), the setup wizard in a headless browser from setup code to a logged test call | Run on a build machine, with a local fake provider |
+| This quick start, step by step | Steps 1 to 3 as written on a real `docker compose` project. The wizard's work (setup code, provider key, catalog sync, model approval, namespace, token, one call, the log row) through the admin API. A stop and start that kept the data. A local stand-in server took the place of a real provider, and the browser wizard itself was not run. |
 | An alert email through SMTP to Mailpit | Run |
 | The Vercel bundle under Node against a local Postgres | Run. The Vercel build, rewrite rule, and cron call were not tried on Vercel. |
 | The Worker under `wrangler dev --local` with a local D1 | Run. A real Cloudflare deploy was not run. |

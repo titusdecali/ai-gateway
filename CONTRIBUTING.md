@@ -12,6 +12,18 @@ pnpm install
 
 Packages: `packages/gateway` (the service), `packages/dashboard`, `packages/cli`, `packages/sdk-ts`, `packages/sdk-py`, and `deploy`.
 
+## Development
+
+Three commands from the repository root cover every package:
+
+```
+pnpm test        # gateway, dashboard, CLI, TypeScript helper, then the Python helper
+pnpm typecheck   # each package's own type check
+pnpm build       # dashboard, gateway bundle, CLI
+```
+
+CI runs the same commands on every push and pull request (`.github/workflows/ci.yml`). It runs the gateway tests on SQLite and again on Postgres 16, and the Python helper tests on Python 3.10 and 3.12. It needs no secrets.
+
 ## Run the tests
 
 All packages:

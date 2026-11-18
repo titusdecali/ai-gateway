@@ -1,1 +1,14 @@
-{"name":"ai-gateway","private":true,"type":"module","packageManager":"pnpm@11.1.2","engines":{"node":">=22"},"scripts":{"test":"pnpm -r test","build":"pnpm --filter @ai-gateway/dashboard build","dev:dashboard":"pnpm --filter @ai-gateway/dashboard dev"}}
+{
+  "name": "ai-gateway",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.1.2",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "pnpm -r test && pnpm test:py",
+    "test:py": "cd packages/sdk-py && python3 -m unittest discover -s tests",
+    "typecheck": "pnpm -r typecheck",
+    "build": "pnpm -r build",
+    "dev:dashboard": "pnpm --filter @ai-gateway/dashboard dev"
+  }
+}
