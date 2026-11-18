@@ -1,0 +1,7 @@
+{
+  "id": "gen-1",
+  "object": "chat.completion",
+  "model": "anthropic/claude-haiku-5.5",
+  "choices": [{ "index": 0, "message": { "role": "assistant", "content": "The invoice total is $40." }, "finish_reason": "stop" }],
+  "usage": { "prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150, "prompt_tokens_details": { "cached_tokens": 20 }, "cost": 0.00021 }
+}

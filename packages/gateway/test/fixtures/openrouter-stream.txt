@@ -1,0 +1,10 @@
+: OPENROUTER PROCESSING
+
+data: {"id":"gen-2","model":"anthropic/claude-haiku-5.5","choices":[{"index":0,"delta":{"role":"assistant","content":"The invoice"}}]}
+
+data: {"id":"gen-2","model":"anthropic/claude-haiku-5.5","choices":[{"index":0,"delta":{"content":" total is $40."},"finish_reason":"stop"}]}
+
+data: {"id":"gen-2","model":"anthropic/claude-haiku-5.5","choices":[],"usage":{"prompt_tokens":120,"completion_tokens":30,"total_tokens":150,"cost":0.00021}}
+
+data: [DONE]
+

@@ -1,0 +1,29 @@
+import type { Usage } from '../cost'
+
+export interface ProviderRequest {
+  model: string
+  messages: { role: string; content: unknown }[]
+  maxOutputTokens: number | null
+  temperature: number | null
+  stream: boolean
+  passthrough: Record<string, unknown>
+  timeoutMs: number
+}
+
+export type ProviderResult =
+  | { kind: 'json'; json: Record<string, unknown>; text: string; finishReason: string | null; usage: Usage }
+  | { kind: 'stream'; body: ReadableStream<Uint8Array>; done: Promise<{ usage: Usage; aborted: boolean }> }
+
+export interface ProviderAdapter {
+  id: string
+  call(req: ProviderRequest, apiKey: string, fetchFn: typeof fetch): Promise<ProviderResult>
+}
+
+export class ProviderError extends Error {
+  /** True for 5xx, 429, and timeouts: the cases where the gateway tries the next model. */
+  readonly retryable: boolean
+  constructor(readonly status: number, readonly detail: string) {
+    super(`provider returned ${status || 'no response'}`)
+    this.retryable = status === 0 || status === 429 || status >= 500
+  }
+}
