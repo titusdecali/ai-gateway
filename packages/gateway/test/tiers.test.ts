@@ -5,7 +5,7 @@ import type { CatalogModelRow } from '../src/db/types'
 const m = (id: string, inP: number, outP: number, quality: number, speed: number): CatalogModelRow => ({
   id, provider: 'openrouter', provider_model_id: id, context_window: 100000,
   input_price: inP, output_price: outP, cached_input_price: null, modalities: '["text"]',
-  is_free: inP === 0 && outP === 0 ? 1 : 0, first_seen: 0, status: 'active', quality, speed, score_source: 'estimated',
+  is_free: inP === 0 && outP === 0 ? 1 : 0, first_seen: 0, status: 'active', quality, speed, quality_source: 'estimated', speed_source: 'estimated', price_source: 'provider',
 })
 const models = [
   m('free-weak', 0, 0, 40, 80),

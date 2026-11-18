@@ -2,7 +2,7 @@ import type { CallLogRow, Db } from './db/types'
 
 export interface Attempt { model: string; provider: string; status: number; error?: string }
 
-export type LogDraft = Omit<CallLogRow, 'latency_ms' | 'attempts' | 'metadata'> & {
+export type LogDraft = Omit<CallLogRow, 'latency_ms' | 'attempts' | 'attempt_count' | 'metadata'> & {
   attempts: Attempt[]
   metadata: Record<string, unknown> | null
 }
@@ -23,6 +23,7 @@ export async function writeLog(db: Db, draft: LogDraft, now: number): Promise<vo
     ...draft,
     latency_ms: now - draft.time,
     attempts: JSON.stringify(draft.attempts),
+    attempt_count: draft.attempts.length,
     metadata: draft.metadata ? JSON.stringify(draft.metadata) : null,
   }).execute()
 }

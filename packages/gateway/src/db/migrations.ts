@@ -42,4 +42,21 @@ export const MIGRATIONS: { id: string; statements: string[] }[] = [
       `CREATE INDEX call_logs_actor_time ON call_logs (actor_id, time)`,
     ],
   },
+  {
+    id: '0002_routing',
+    statements: [
+      // Quality and speed each have their own source, because a feed can fill one and not the other.
+      `ALTER TABLE catalog_models RENAME COLUMN score_source TO quality_source`,
+      `ALTER TABLE catalog_models ADD COLUMN speed_source TEXT NOT NULL DEFAULT 'estimated'`,
+      `UPDATE catalog_models SET speed_source = quality_source`,
+      // 'none' means no price is known. Such a model is never routed.
+      `ALTER TABLE catalog_models ADD COLUMN price_source TEXT NOT NULL DEFAULT 'provider'`,
+      `ALTER TABLE call_logs ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0`,
+      `CREATE TABLE tier_settings (
+        namespace TEXT NOT NULL, tier TEXT NOT NULL,
+        pinned_model TEXT, fallback_models TEXT, updated_at INTEGER NOT NULL,
+        PRIMARY KEY (namespace, tier))`,
+      `CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
+    ],
+  },
 ]

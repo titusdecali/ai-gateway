@@ -32,3 +32,11 @@ test('forDialect maps column types for postgres only', () => {
   expect(forDialect(s, 'sqlite')).toBe(s)
   expect(forDialect(s, 'postgres')).toBe('CREATE TABLE t (a BIGINT NOT NULL, b DOUBLE PRECISION, c TEXT)')
 })
+
+test('migration 0002 adds the routing tables and columns', async () => {
+  const db = await makeTestDb()
+  await db.insertInto('tier_settings').values({ namespace: '*', tier: 'cheapest', pinned_model: null, fallback_models: null, updated_at: 1 }).execute()
+  await db.insertInto('catalog_models').values(model('openrouter/a/b')).execute()
+  const m = await db.selectFrom('catalog_models').select(['quality_source', 'speed_source', 'price_source']).executeTakeFirstOrThrow()
+  expect(m).toEqual({ quality_source: 'estimated', speed_source: 'estimated', price_source: 'provider' })
+})

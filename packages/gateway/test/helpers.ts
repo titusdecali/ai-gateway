@@ -58,7 +58,7 @@ export async function makeDeps(fetchImpl?: typeof fetch) {
 export const model = (id: string, over: Partial<CatalogModelRow> = {}): CatalogModelRow => ({
   id, provider: 'openrouter', provider_model_id: id.replace(/^openrouter\//, ''), context_window: 200000,
   input_price: 1, output_price: 5, cached_input_price: 0.1, modalities: '["text"]', is_free: 0,
-  first_seen: 0, status: 'active', quality: 70, speed: 80, score_source: 'estimated', ...over,
+  first_seen: 0, status: 'active', quality: 70, speed: 80, quality_source: 'estimated', speed_source: 'estimated', price_source: 'provider', ...over,
 })
 
 /** One admin user, one namespace, one OpenRouter key, two models, one human token for billing.*. */

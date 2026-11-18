@@ -23,7 +23,7 @@ await db.insertInto('provider_keys').values({ id: 'dev-key', provider: 'fake', l
 await db.insertInto('catalog_models').values({
   id: 'fake/echo', provider: 'fake', provider_model_id: 'echo', context_window: 8000,
   input_price: 1, output_price: 2, cached_input_price: null, modalities: '["text"]', is_free: 0,
-  first_seen: now, status: 'active', quality: 50, speed: 90, score_source: 'estimated',
+  first_seen: now, status: 'active', quality: 50, speed: 90, quality_source: 'estimated', speed_source: 'estimated', price_source: 'provider',
 }).onConflict((oc) => oc.doNothing()).execute()
 const human = await createToken(db, { label: 'dev human', actorType: 'human', actorId: 'dev-user', allowedNamespaces: ['*'] }, now)
 const agent = await createToken(db, { label: 'dev agent', actorType: 'agent', actorId: 'dev-agent', ownerId: 'dev-user', allowedNamespaces: ['*'] }, now)

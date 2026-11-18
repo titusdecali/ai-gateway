@@ -28,6 +28,9 @@ export interface TokenRow {
   expires_at: number | null; revoked_at: number | null; created_at: number
 }
 
+export type ScoreSource = 'admin' | 'feed' | 'estimated'
+export type PriceSource = 'provider' | 'openrouter' | 'admin' | 'none'
+
 export interface CatalogModelRow {
   id: string                  // "<provider>/<provider_model_id>"
   provider: string; provider_model_id: string
@@ -36,7 +39,8 @@ export interface CatalogModelRow {
   modalities: string          // JSON array
   is_free: number; first_seen: number; status: ModelStatus
   quality: number; speed: number
-  score_source: 'admin' | 'feed' | 'estimated'
+  quality_source: ScoreSource; speed_source: ScoreSource
+  price_source: PriceSource
 }
 
 export interface RequestIdRow { token_id: string; request_id: string; time: number }
@@ -47,10 +51,20 @@ export interface CallLogRow {
   actor_type: ActorType | null; actor_id: string | null; owner_id: string | null; token_id: string | null
   provider: string | null; provider_key_label: string | null; model: string | null
   attempts: string            // JSON array of { model, provider, status, error? }
+  attempt_count: number
   input_tokens: number; output_tokens: number; cached_tokens: number
   cost_usd: number; cost_source: 'provider_reported' | 'computed' | null
   error_code: string | null; metadata: string | null
 }
+
+export interface TierSettingRow {
+  namespace: string           // a namespace name, or '*' for every namespace
+  tier: string
+  pinned_model: string | null
+  fallback_models: string | null   // JSON array of catalog ids, in order
+  updated_at: number
+}
+export interface SettingRow { key: string; value: string; updated_at: number }
 
 export interface DB {
   users: UserRow
@@ -60,6 +74,8 @@ export interface DB {
   catalog_models: CatalogModelRow
   request_ids: RequestIdRow
   call_logs: CallLogRow
+  tier_settings: TierSettingRow
+  settings: SettingRow
 }
 
 export type Db = Kysely<DB>
