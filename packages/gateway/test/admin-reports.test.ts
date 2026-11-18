@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest'
-import { reportRoutes } from '../src/admin/routes-reports'
+import { overview, parseFilter } from '../src/admin/reports'
+import { csvCell, reportRoutes } from '../src/admin/routes-reports'
 import type { CallLogRow } from '../src/db/types'
 import { addUser, client, signedIn } from './admin-helpers'
+import { measure } from '../src/spend'
 import { makeDeps, seed } from './helpers'
 
 const HOUR = 3_600_000
@@ -146,16 +148,16 @@ test('overview: totals, hour buckets, other group, top lists', async () => {
   await add({ namespace: 'ns0', time: t0 - HOUR + 5, cost_usd: 0.5, status: 'failed', attempt_count: 2, actor_id: 'u2' })
   await add({ namespace: 'ns0', time: t0 + 2000, cost_usd: 0, status: 'rejected', provider: null, model: null, actor_id: null })
   const body = await (await c.get(`/overview?from=${t0 - 2 * HOUR}&to=${t0 + HOUR}`)).json() as any
-  expect(body.totals).toEqual({ spend: 55.5, calls: 12, errors: 2, fallbacks: 1 })
+  expect(body.totals).toEqual({ spend: 55.5, calls: 11, errors: 2, fallbacks: 1, rejected: 1, spendWithoutRuleChecks: 55.5 })
   const hour = (n: number) => t0 + n * HOUR
   const s = (bucket: number, namespace: string) => body.series.find((x: any) => x.bucket === bucket && x.namespace === namespace)
-  expect(s(hour(0), 'ns0')).toEqual({ bucket: hour(0), namespace: 'ns0', spend: 10, calls: 2 })
+  expect(s(hour(0), 'ns0')).toEqual({ bucket: hour(0), namespace: 'ns0', spend: 10, calls: 1 })
   expect(s(hour(-1), 'ns0')).toEqual({ bucket: hour(-1), namespace: 'ns0', spend: 0.5, calls: 1 })
   expect(s(hour(0), 'other')).toEqual({ bucket: hour(0), namespace: 'other', spend: 3, calls: 2 })
   expect(s(hour(0), 'ns8')).toBeUndefined()
   expect(new Set(body.series.map((x: any) => x.namespace)).size).toBe(9)
   expect(body.topNamespaces).toHaveLength(10)
-  expect(body.topNamespaces[0]).toEqual({ namespace: 'ns0', spend: 10.5, calls: 3 })
+  expect(body.topNamespaces[0]).toEqual({ namespace: 'ns0', spend: 10.5, calls: 2 })
   expect(body.topActors[0]).toEqual({ actor: 'u1', spend: 55, calls: 10 })
   expect(body.topActors.map((a: any) => a.actor)).not.toContain(null)
   expect(body.topModels[0]).toEqual({ model: 'm-small', spend: 45, calls: 9 })
@@ -185,7 +187,7 @@ test('overview: day buckets for spans over 2 days', async () => {
 test('overview: empty database gives zeros', async () => {
   const { c } = await setup()
   const body = await (await c.get('/overview')).json() as any
-  expect(body.totals).toEqual({ spend: 0, calls: 0, errors: 0, fallbacks: 0 })
+  expect(body.totals).toEqual({ spend: 0, calls: 0, errors: 0, fallbacks: 0, rejected: 0, spendWithoutRuleChecks: 0 })
   expect(body.series).toEqual([])
   expect(body.agentsByOwner).toEqual([])
   expect(body.ruleChecks).toEqual({ spend: 0, calls: 0 })
@@ -202,10 +204,19 @@ test('overview: agentsByOwner', async () => {
   await add({ actor_type: 'human', actor_id: 'u1', owner_id: null, cost_usd: 100 })
   const body = await (await c.get('/overview')).json() as any
   expect(body.agentsByOwner).toEqual([
-    { owner: 'u2', email: 'bob@example.com', spend: 9, calls: 1, agents: 1 },
-    { owner: 'u1', email: 'ada@example.com', spend: 4, calls: 3, agents: 2 },
-    { owner: 'gone', email: null, spend: 0.5, calls: 1, agents: 1 },
+    { owner: 'u1', email: 'ada@example.com', spend: 104, calls: 4, agents: 2, ownCalls: 1, ownSpend: 100 },
+    { owner: 'u2', email: 'bob@example.com', spend: 9, calls: 1, agents: 1, ownCalls: 0, ownSpend: 0 },
+    { owner: 'gone', email: null, spend: 0.5, calls: 1, agents: 1, ownCalls: 0, ownSpend: 0 },
   ])
+})
+
+test('overview: agentsByOwner counts rule checks and skips rejected calls', async () => {
+  const { c, add } = await setup()
+  await add({ actor_type: 'agent', actor_id: 'agentA', owner_id: 'u1', cost_usd: 2 })
+  await add({ actor_type: 'agent', actor_id: 'agentA', owner_id: 'u1', cost_usd: 0, status: 'rejected' })
+  await add({ actor_type: 'agent', actor_id: 'agentA', owner_id: 'u1', cost_usd: 0.25, namespace: 'gateway.rules' })
+  const body = await (await c.get('/overview')).json() as any
+  expect(body.agentsByOwner).toEqual([{ owner: 'u1', email: 'ada@example.com', spend: 2.25, calls: 2, agents: 1, ownCalls: 0, ownSpend: 0 }])
 })
 
 test('overview: provider rates', async () => {
@@ -218,9 +229,66 @@ test('overview: provider rates', async () => {
   await add({ provider: null, status: 'rejected' })
   const body = await (await c.get('/overview')).json() as any
   expect(body.providers).toEqual([
-    { provider: 'anthropic', calls: 1, errors: 0, fallbacks: 0, errorRate: 0, fallbackRate: 0 },
-    { provider: 'openrouter', calls: 4, errors: 1, fallbacks: 3, errorRate: 0.25, fallbackRate: 0.75 },
+    { provider: 'anthropic', calls: 1, errors: 0, fallbacks: 0, errorRate: 0, fallbackRate: 0, failedAttempts: 0, attemptFailureRate: 0 },
+    { provider: 'openrouter', calls: 4, errors: 1, fallbacks: 3, errorRate: 0.25, fallbackRate: 0.75, failedAttempts: 0, attemptFailureRate: 0 },
   ])
+  expect(body.attemptsSampled).toBe(false)
+})
+
+test('overview: failed attempts per provider come from the attempts column', async () => {
+  const { c, add } = await setup()
+  await add({
+    provider: 'B', attempt_count: 2,
+    attempts: JSON.stringify([{ model: 'a', provider: 'A', status: 503, error: 'down' }, { model: 'b', provider: 'B', status: 200 }]),
+  })
+  const body = await (await c.get('/overview')).json() as any
+  expect(body.providers).toEqual([
+    { provider: 'A', calls: 0, errors: 0, fallbacks: 0, errorRate: 0, fallbackRate: 0, failedAttempts: 1, attemptFailureRate: 1 },
+    { provider: 'B', calls: 1, errors: 0, fallbacks: 1, errorRate: 0, fallbackRate: 1, failedAttempts: 0, attemptFailureRate: 0 },
+  ])
+  expect(body.attemptsSampled).toBe(false)
+})
+
+test('overview: attempts scan stops at the cap, newest rows first, and says so', async () => {
+  const { deps, add, now } = await setup()
+  const fail = (provider: string) => JSON.stringify([{ model: 'm', provider, status: 500, error: 'x' }])
+  await add({ time: now - 3000, attempts: fail('old') })
+  await add({ time: now - 2000, attempts: fail('mid') })
+  await add({ time: now - 1000, attempts: fail('new') })
+  const f = parseFilter({}, now)
+  const capped = await overview(deps.db, f, { attemptScanCap: 2 })
+  expect(capped.attemptsSampled).toBe(true)
+  expect(capped.providers.filter((p) => p.failedAttempts > 0).map((p) => p.provider).sort()).toEqual(['mid', 'new'])
+  const exact = await overview(deps.db, f, { attemptScanCap: 3 })
+  expect(exact.attemptsSampled).toBe(false)
+  expect(exact.providers.filter((p) => p.failedAttempts > 0)).toHaveLength(3)
+})
+
+test('overview: totals match measure() for all, one actor and one owner', async () => {
+  const { c, add, deps, now } = await setup()
+  await add({ actor_id: 'u1', cost_usd: 1 })
+  await add({ actor_id: 'u2', cost_usd: 2, status: 'failed' })
+  await add({ actor_id: 'u2', cost_usd: 0, status: 'rejected' })
+  await add({ actor_id: 'u2', cost_usd: 0.5, status: 'aborted' })
+  await add({ actor_id: 'u2', namespace: 'gateway.rules', cost_usd: 0.25 })
+  await add({ actor_type: 'agent', actor_id: 'agentA', owner_id: 'o1', cost_usd: 3 })
+  await add({ actor_type: 'agent', actor_id: 'agentA', owner_id: 'o1', cost_usd: 0, status: 'rejected' })
+  await add({ actor_type: 'agent', actor_id: 'agentA', owner_id: 'o1', namespace: 'gateway.rules', cost_usd: 0.125 })
+  await add({ actor_id: 'o1', owner_id: null, cost_usd: 4 })
+  await add({ actor_id: 'o9', owner_id: null, cost_usd: 8 })
+  const from = now - DAY, to = now + 1
+  const cases: [string, Parameters<typeof measure>[1]][] = [
+    ['', { type: 'all', value: null }],
+    ['&actor=u2', { type: 'actor', value: 'u2' }],
+    ['&owner=o1', { type: 'owner', value: 'o1' }],
+  ]
+  for (const [query, scope] of cases) {
+    const body = await (await c.get(`/overview?from=${from}&to=${to}${query}`)).json() as any
+    expect(body.totals.spend, query).toBe(await measure(deps.db, scope, 'spend', from, to))
+    expect(body.totals.calls, query).toBe(await measure(deps.db, scope, 'calls', from, to))
+  }
+  const all = await (await c.get(`/overview?from=${from}&to=${to}`)).json() as any
+  expect(all.totals).toMatchObject({ rejected: 2, spendWithoutRuleChecks: 18.5 })
 })
 
 test('rule-check rows are kept apart', async () => {
@@ -229,10 +297,10 @@ test('rule-check rows are kept apart', async () => {
   const rule = await add({ namespace: 'gateway.rules', cost_usd: 0.25, actor_id: 'u9', model: 'rule-model' })
   await add({ namespace: 'gateway.rules', cost_usd: 0.25 })
   const body = await (await c.get('/overview')).json() as any
-  expect(body.totals).toMatchObject({ spend: 2, calls: 1 })
+  expect(body.totals).toMatchObject({ spend: 2.5, calls: 3, spendWithoutRuleChecks: 2 })
   expect(body.ruleChecks).toEqual({ spend: 0.5, calls: 2 })
   expect(body.topNamespaces.map((x: any) => x.namespace)).toEqual(['billing.invoice'])
-  expect(body.topActors.map((x: any) => x.actor)).not.toContain('u9')
+  expect(body.topActors.find((x: any) => x.actor === 'u9')).toEqual({ actor: 'u9', spend: 0.25, calls: 1 })
   expect(body.topModels.map((x: any) => x.model)).not.toContain('rule-model')
   expect(await ids('/logs')).toEqual([real.id])
   expect(await ids('/logs?namespace=gateway')).toEqual([])
@@ -266,15 +334,25 @@ test('CSV: header, quoting, formula guard', async () => {
   expect(res.headers.get('content-disposition')).toContain('attachment')
   const text = await res.text()
   const lines = text.split('\r\n')
-  expect(lines[0]).toBe(text.split('\r\n')[0])
+  expect(lines[0]).toBe(
+    'id,time,status,request_id,namespace,tier,purpose,actor_type,actor_id,owner_id,token_id,provider,provider_key_label,model,latency_ms,attempt_count,rule_id,rule_hits,input_tokens,output_tokens,cached_tokens,cost_usd,cost_source,error_code',
+  )
   expect(lines[0]!.split(',')).toEqual(expect.arrayContaining(['id', 'time', 'namespace', 'purpose', 'cost_usd']))
   expect(lines[0]!.split(',')).not.toContain('metadata')
   expect(lines[0]!.split(',')).not.toContain('attempts')
-  expect(text).toContain('"say ""hi"", ok\nnext"')
+  expect(text).toContain(',"say ""hi"", ok\nnext",')
   expect(text).toContain("'=SUM(A1)")
   expect(text).toContain("'+1")
   expect(text).toContain("'-2")
   expect(text).toContain("'@x")
+})
+
+test('csvCell: exact output', () => {
+  expect(csvCell('say "hi", ok\nnext')).toBe('"say ""hi"", ok\nnext"')
+  expect(csvCell('\tx')).toBe("'\tx")
+  expect(csvCell('\rx')).toBe('"\'\rx"')
+  expect(csvCell(-5)).toBe('-5')
+  expect(csvCell(null)).toBe('')
 })
 
 test('CSV: filters apply and the row cap holds', async () => {
@@ -283,10 +361,13 @@ test('CSV: filters apply and the row cap holds', async () => {
   const c = await signedIn(deps, 'ada@example.com', { adminRoutes: [reportRoutes(deps, { csvRowCap: 2 })] })
   const full = (await (await c.get('/logs.csv')).text()).trimEnd().split('\r\n')
   expect(full).toHaveLength(1 + 2)
+  expect((await c.get('/logs.csv')).headers.get('x-gw-truncated')).toBe('1')
+  expect((await c.get('/logs.csv?namespace=drop')).headers.get('x-gw-truncated')).toBeNull() // 2 rows, cap 2
   const filtered = (await (await c.get('/logs.csv?namespace=keep')).text()).trimEnd().split('\r\n')
   expect(filtered).toHaveLength(1 + 2)
   const uncapped = (await (await (await signedIn(deps)).get('/logs.csv?namespace=keep')).text()).trimEnd().split('\r\n')
   expect(uncapped).toHaveLength(1 + 3)
+  expect((await (await signedIn(deps)).get('/logs.csv')).headers.get('x-gw-truncated')).toBeNull()
 })
 
 test('CSV: more rows than one page chunk all come out once', async () => {

@@ -181,7 +181,7 @@ export function configRoutes(deps: Deps, sources?: Record<string, CatalogSource>
       scoreFeed: await getSetting(deps.db, 'scores.feed'),
     }))
 
-    app.post('/sync', admin, async (c) => c.json(await syncCatalog(deps, sources)))
+    app.post('/sync', admin, async (c) => c.json(await syncCatalog(deps, sources ?? deps.catalogSources)))
 
     app.put('/sync/auto-approve', admin, async (c) => {
       const body = await readBody(c, z.strictObject({ provider: z.string(), enabled: z.boolean() }))

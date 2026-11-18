@@ -1,3 +1,4 @@
+import { sql } from 'kysely'
 import { AdminInputError } from './catalog/admin'
 import { TIERS } from './catalog/tiers'
 import type { ActorType, Db } from './db/types'
@@ -107,8 +108,17 @@ const INVALID_FIX = 'Send "Authorization: Bearer gw_...". Get a token with `gw t
 export async function authenticate(db: Db, authorization: string | undefined, now: number): Promise<AuthedToken> {
   const m = /^bearer (gw_[A-Za-z0-9_-]+)$/i.exec(authorization ?? '')
   if (!m) throw fail('token_invalid', 'No valid gateway token in the Authorization header.', INVALID_FIX)
-  const row = await db.selectFrom('gateway_tokens').selectAll().where('token_hash', '=', await hashToken(m[1]!)).executeTakeFirst()
+  // The user who answers for a token: the person for a human token, the owner for an agent token.
+  // owner_id is set only on agent tokens, so one join finds that user for both kinds.
+  const row = await db.selectFrom('gateway_tokens as t')
+    .leftJoin('users as u', (join) => join.on(sql<boolean>`u.id = COALESCE(t.owner_id, t.actor_id)`))
+    .selectAll('t').select(['u.id as user_id', 'u.disabled_at as user_disabled_at'])
+    .where('t.token_hash', '=', await hashToken(m[1]!)).executeTakeFirst()
   if (!row || row.revoked_at !== null) throw fail('token_invalid', 'This gateway token is not known or was revoked.', INVALID_FIX)
+  // A token works only while that user exists and is not turned off.
+  if (row.user_id === null || row.user_disabled_at !== null) {
+    throw fail('token_invalid', 'This gateway token belongs to a user who is turned off or no longer exists.', 'Ask an admin.')
+  }
   if (row.expires_at !== null && now >= row.expires_at) {
     throw fail('token_expired', 'This gateway token has expired.', 'Run `gw token` for a new one, or ask an admin.')
   }

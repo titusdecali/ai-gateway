@@ -29,6 +29,8 @@ export interface Deps {
   emailFrom: string | null
   /** OIDC sign-in providers that are set up, by name. Absent or empty when none is. */
   oidc?: Record<string, import('./admin/oidc-types').OidcClient>
+  /** Model-list sources for "Sync now". Absent means the real providers. The dev fake provider adds one. */
+  catalogSources?: Record<string, import('./catalog/sources/types').CatalogSource>
 }
 
 // Non-streamed call: the whole answer. A long answer from a large model can take over a minute.

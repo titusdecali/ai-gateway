@@ -4,6 +4,9 @@ import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
 import { buildOidcClients } from './admin/oidc'
+import { SOURCES } from './catalog/sources'
+import { parseOpenRouterModels } from './catalog/sources/openrouter'
+import { getJson, type CatalogSource } from './catalog/sources/types'
 import { ensureSetupCode } from './admin/signin'
 import type { Dashboard } from './admin/static'
 import { createApp } from './app'
@@ -41,6 +44,11 @@ if (devFake) console.warn('Dev fake provider is ON. Do not use this in productio
 const providers = devFake
   ? { ...PROVIDERS, fake: openAICompatible({ id: 'fake', baseUrl: `http://localhost:${FAKE_PROVIDER_PORT}/v1`, maxTokensField: 'max_completion_tokens', streamUsageOption: false, reportedCost: openRouterCost }) }
   : PROVIDERS
+// The fake provider's model list is in OpenRouter's shape. With it, "Sync now" finds the fake models.
+const fakeSource: CatalogSource = {
+  provider: 'fake',
+  async list(_apiKey, fetchFn) { return parseOpenRouterModels(await getJson(fetchFn, `http://localhost:${FAKE_PROVIDER_PORT}/v1/models`, {})) },
+}
 
 // Sender order: Resend, Postmark, SMTP, SES. pickHttpSender never returns SMTP, so SMTP is placed here.
 function pickSender(env: EmailEnv, fetchFn: typeof fetch): EmailSender | null {
@@ -67,6 +75,7 @@ const deps: Deps = {
   emailFrom: config.emailFrom,
   // readConfig requires PUBLIC_URL whenever a provider is set.
   oidc: config.publicUrl ? buildOidcClients(config.oidc, config.publicUrl) : {},
+  ...(devFake ? { catalogSources: { ...SOURCES, fake: fakeSource } } : {}),
   defer: (p) => { p.catch((e) => console.error('Deferred work failed:', e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error')) },
 }
 

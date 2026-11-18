@@ -2,6 +2,7 @@ import { sql, type Expression, type ExpressionBuilder, type SqlBool } from 'kyse
 import type { CallLogRow, CallStatus, DB, Db } from '../db/types'
 import { fail } from '../errors'
 import { RULES_NAMESPACE } from '../rules/run'
+import { COUNTED_STATUSES } from '../spend'
 
 // Every query here reads call_logs only. Aggregates use COALESCE and Number(), so SQLite and Postgres give the same answer.
 
@@ -25,6 +26,8 @@ const MAX_PROVIDERS = 50
 /** The filter bar looks back this far, and lists at most this many values per field. */
 const FILTER_LOOKBACK_MS = 90 * DAY_MS
 const FILTER_LIST_CAP = 500
+/** The failed-attempts count reads at most this many rows, newest first. Their JSON is parsed in code. */
+export const ATTEMPT_SCAN_CAP = 50_000
 
 const STATUSES: readonly CallStatus[] = ['ok', 'rejected', 'failed', 'aborted']
 
@@ -70,8 +73,12 @@ export function parseFilter(query: Record<string, string>, now: number): ReportF
 }
 
 type Eb = ExpressionBuilder<DB, 'call_logs'>
-/** auto: hide rule-check rows unless the filter names their namespace. only: just those rows, whatever namespace filter is set. */
-type RuleRows = 'auto' | 'only'
+/**
+ * auto: hide rule-check rows unless the filter names their namespace.
+ * include: keep them, because spend limits count them.
+ * only: just those rows, whatever namespace filter is set.
+ */
+type RuleRows = 'auto' | 'include' | 'only'
 
 /** One '!' escapes '%', '_' and '!' itself, so q is matched as plain text. */
 const escapeLike = (v: string) => v.replace(/[!%_]/g, (ch) => `!${ch}`)
@@ -82,7 +89,7 @@ function where(eb: Eb, f: ReportFilter, rules: RuleRows = 'auto'): Expression<Sq
   if (rules === 'only') {
     all.push(eb('namespace', '=', RULES_NAMESPACE))
   } else {
-    if (!namesRules) all.push(eb.or([eb('namespace', 'is', null), eb('namespace', '<>', RULES_NAMESPACE)]))
+    if (rules === 'auto' && !namesRules) all.push(eb.or([eb('namespace', 'is', null), eb('namespace', '<>', RULES_NAMESPACE)]))
     if (f.namespace !== undefined) {
       // substr instead of LIKE, so '_' and '%' in a name need no escaping.
       const prefix = `${f.namespace}.`
@@ -152,26 +159,34 @@ export const getLog = (db: Db, id: string) => db.selectFrom('call_logs').selectA
 const num = (v: unknown) => Number(v ?? 0)
 const spendSum = (eb: Eb) => eb.fn.coalesce(eb.fn.sum('cost_usd'), sql.lit(0))
 const countWhen = (cond: ReturnType<typeof sql>) => sql<number>`COALESCE(SUM(CASE WHEN ${cond} THEN 1 ELSE 0 END), 0)`
+// Same status list as spend.ts, so a dashboard call count equals an alert call count.
+const isCounted = sql`status IN (${sql.join(COUNTED_STATUSES.map((v) => sql.lit(v)))})`
+const callCount = () => countWhen(isCounted)
 const isError = sql`status IN ('failed', 'rejected')`
 const isFallback = sql`attempt_count > 1`
 
 export interface Overview {
-  totals: { spend: number; calls: number; errors: number; fallbacks: number }
+  totals: { spend: number; calls: number; errors: number; fallbacks: number; rejected: number; spendWithoutRuleChecks: number }
   series: { bucket: number; namespace: string; spend: number; calls: number }[]
   topNamespaces: { namespace: string; spend: number; calls: number }[]
   topActors: { actor: string; spend: number; calls: number }[]
   topModels: { model: string; spend: number; calls: number }[]
-  agentsByOwner: { owner: string; email: string | null; spend: number; calls: number; agents: number }[]
-  providers: { provider: string; calls: number; errors: number; fallbacks: number; errorRate: number; fallbackRate: number }[]
+  agentsByOwner: { owner: string; email: string | null; spend: number; calls: number; agents: number; ownCalls: number; ownSpend: number }[]
+  providers: {
+    provider: string; calls: number; errors: number; fallbacks: number; errorRate: number; fallbackRate: number
+    failedAttempts: number; attemptFailureRate: number
+  }[]
+  /** True when more rows had attempts than the scan cap, so failedAttempts counts only the newest rows. */
+  attemptsSampled: boolean
   ruleChecks: { spend: number; calls: number }
   localUsage: never[]
 }
 
-async function topBy(db: Db, f: ReportFilter, column: 'namespace' | 'actor_id' | 'model', limit: number) {
+async function topBy(db: Db, f: ReportFilter, column: 'namespace' | 'actor_id' | 'model', limit: number, rules: RuleRows = 'auto') {
   const rows = await db.selectFrom('call_logs')
-    .where((eb) => where(eb, f)).where(column, 'is not', null)
+    .where((eb) => where(eb, f, rules)).where(column, 'is not', null)
     .groupBy(column)
-    .select((eb) => [eb.ref(column).as('key'), spendSum(eb).as('spend'), eb.fn.countAll().as('calls')])
+    .select((eb) => [eb.ref(column).as('key'), spendSum(eb).as('spend'), callCount().as('calls')])
     .orderBy('spend', 'desc').orderBy('calls', 'desc').orderBy('key', 'asc')
     .limit(limit).execute()
   return rows.map((r) => ({ key: String(r.key), spend: num(r.spend), calls: num(r.calls) }))
@@ -186,13 +201,13 @@ async function series(db: Db, f: ReportFilter, topNames: string[]): Promise<Over
   const named = await db.selectFrom('call_logs')
     .where((eb) => where(eb, f)).where('namespace', 'in', topNames)
     .groupBy([bucket, 'namespace'])
-    .select((eb) => [bucket.as('bucket'), 'namespace', spendSum(eb).as('spend'), eb.fn.countAll().as('calls')])
+    .select((eb) => [bucket.as('bucket'), 'namespace', spendSum(eb).as('spend'), callCount().as('calls')])
     .execute()
   const other = await db.selectFrom('call_logs')
     .where((eb) => where(eb, f))
     .where((eb) => eb.or([eb('namespace', 'is', null), eb('namespace', 'not in', topNames)]))
     .groupBy(bucket)
-    .select((eb) => [bucket.as('bucket'), spendSum(eb).as('spend'), eb.fn.countAll().as('calls')])
+    .select((eb) => [bucket.as('bucket'), spendSum(eb).as('spend'), callCount().as('calls')])
     .execute()
   const out = [
     ...named.map((r) => ({ bucket: num(r.bucket), namespace: String(r.namespace), spend: num(r.spend), calls: num(r.calls) })),
@@ -203,48 +218,112 @@ async function series(db: Db, f: ReportFilter, topNames: string[]): Promise<Over
 
 async function agentsByOwner(db: Db, f: ReportFilter): Promise<Overview['agentsByOwner']> {
   const rows = await db.selectFrom('call_logs')
-    .where((eb) => where(eb, f)).where('actor_type', '=', 'agent').where('owner_id', 'is not', null)
+    .where((eb) => where(eb, f, 'include')).where('actor_type', '=', 'agent').where('owner_id', 'is not', null)
     .groupBy('owner_id')
-    .select((eb) => ['owner_id', spendSum(eb).as('spend'), eb.fn.countAll().as('calls'), eb.fn.count('actor_id').distinct().as('agents')])
+    .select((eb) => ['owner_id', spendSum(eb).as('spend'), callCount().as('calls'), eb.fn.count('actor_id').distinct().as('agents')])
     .orderBy('spend', 'desc').orderBy('owner_id', 'asc')
     .limit(MAX_OWNERS).execute()
   if (rows.length === 0) return []
-  const users = await db.selectFrom('users').select(['id', 'email']).where('id', 'in', rows.map((r) => String(r.owner_id))).execute()
+  const ids = rows.map((r) => String(r.owner_id))
+  // The owner's own calls: no owner_id, the owner's user id as actor_id. Same rows as the owner scope in spend.ts.
+  const [users, own] = await Promise.all([
+    db.selectFrom('users').select(['id', 'email']).where('id', 'in', ids).execute(),
+    db.selectFrom('call_logs')
+      .where((eb) => where(eb, f, 'include')).where('owner_id', 'is', null).where('actor_id', 'in', ids)
+      .groupBy('actor_id')
+      .select((eb) => ['actor_id', spendSum(eb).as('spend'), callCount().as('calls')])
+      .execute(),
+  ])
   const email = new Map(users.map((u) => [u.id, u.email]))
-  return rows.map((r) => ({ owner: String(r.owner_id), email: email.get(String(r.owner_id)) ?? null, spend: num(r.spend), calls: num(r.calls), agents: num(r.agents) }))
-}
-
-async function providers(db: Db, f: ReportFilter): Promise<Overview['providers']> {
-  const rows = await db.selectFrom('call_logs')
-    .where((eb) => where(eb, f)).where('provider', 'is not', null)
-    .groupBy('provider')
-    .select((eb) => ['provider', eb.fn.countAll().as('calls'), countWhen(isError).as('errors'), countWhen(isFallback).as('fallbacks')])
-    .orderBy('provider', 'asc').limit(MAX_PROVIDERS).execute()
+  const ownBy = new Map(own.map((r) => [String(r.actor_id), r]))
   return rows.map((r) => {
-    const calls = num(r.calls), errors = num(r.errors), fallbacks = num(r.fallbacks)
-    return { provider: String(r.provider), calls, errors, fallbacks, errorRate: calls ? errors / calls : 0, fallbackRate: calls ? fallbacks / calls : 0 }
-  })
+    const id = String(r.owner_id)
+    const o = ownBy.get(id)
+    const ownSpend = num(o?.spend), ownCalls = num(o?.calls)
+    return { owner: id, email: email.get(id) ?? null, spend: num(r.spend) + ownSpend, calls: num(r.calls) + ownCalls, agents: num(r.agents), ownCalls, ownSpend }
+  }).sort((a, b) => b.spend - a.spend || a.owner.localeCompare(b.owner))
 }
 
-export async function overview(db: Db, f: ReportFilter): Promise<Overview> {
+/** Failed attempts per provider, read from the attempts JSON of the newest rows. An attempt failed when its status is not 200 or it has an error. */
+async function attemptStats(db: Db, f: ReportFilter, cap: number) {
+  const rows = await db.selectFrom('call_logs').select('attempts')
+    .where((eb) => where(eb, f)).where('attempts', 'is not', null).where('attempts', '<>', '[]')
+    .orderBy('time', 'desc').orderBy('id', 'desc')
+    .limit(cap + 1).execute() // one extra row tells us the cap was hit
+  const stats = new Map<string, { total: number; failed: number }>()
+  for (const row of rows.slice(0, cap)) {
+    let list: unknown
+    try { list = JSON.parse(row.attempts) } catch { continue }
+    if (!Array.isArray(list)) continue
+    for (const a of list) {
+      if (!a || typeof a !== 'object' || typeof (a as { provider?: unknown }).provider !== 'string') continue
+      const { provider, status, error } = a as { provider: string; status?: unknown; error?: unknown }
+      const s = stats.get(provider) ?? { total: 0, failed: 0 }
+      s.total += 1
+      if (status !== 200 || error !== undefined) s.failed += 1
+      stats.set(provider, s)
+    }
+  }
+  return { stats, sampled: rows.length > cap }
+}
+
+async function providers(db: Db, f: ReportFilter, attemptScanCap: number): Promise<{ list: Overview['providers']; sampled: boolean }> {
+  const [rows, att] = await Promise.all([
+    db.selectFrom('call_logs')
+      .where((eb) => where(eb, f)).where('provider', 'is not', null)
+      .groupBy('provider')
+      .select((eb) => ['provider', callCount().as('calls'), countWhen(isError).as('errors'), countWhen(isFallback).as('fallbacks')])
+      .orderBy('provider', 'asc').limit(MAX_PROVIDERS).execute(),
+    attemptStats(db, f, attemptScanCap),
+  ])
+  const byName = new Map(rows.map((r) => [String(r.provider), r]))
+  // A provider that only failed (another one answered) has no rows of its own, but still gets a line.
+  const names = [...new Set([...byName.keys(), ...att.stats.keys()])].sort().slice(0, MAX_PROVIDERS)
+  const list = names.map((provider) => {
+    const r = byName.get(provider)
+    const calls = num(r?.calls), errors = num(r?.errors), fallbacks = num(r?.fallbacks)
+    const a = att.stats.get(provider) ?? { total: 0, failed: 0 }
+    return {
+      provider, calls, errors, fallbacks, errorRate: calls ? errors / calls : 0, fallbackRate: calls ? fallbacks / calls : 0,
+      failedAttempts: a.failed, attemptFailureRate: a.total ? a.failed / a.total : 0,
+    }
+  })
+  return { list, sampled: att.sampled }
+}
+
+export async function overview(db: Db, f: ReportFilter, opts: { attemptScanCap?: number } = {}): Promise<Overview> {
   const [t, namespaces, actors, models, owners, provs, rc] = await Promise.all([
-    db.selectFrom('call_logs').where((eb) => where(eb, f))
-      .select((eb) => [spendSum(eb).as('spend'), eb.fn.countAll().as('calls'), countWhen(isError).as('errors'), countWhen(isFallback).as('fallbacks')])
+    db.selectFrom('call_logs').where((eb) => where(eb, f, 'include'))
+      .select((eb) => [
+        spendSum(eb).as('spend'), callCount().as('calls'), countWhen(isError).as('errors'), countWhen(isFallback).as('fallbacks'),
+        countWhen(sql`status = 'rejected'`).as('rejected'),
+        eb.fn.coalesce(sql<number>`SUM(CASE WHEN namespace = ${RULES_NAMESPACE} THEN 0 ELSE cost_usd END)`, sql.lit(0)).as('plain_spend'),
+      ])
       .executeTakeFirst(),
-    topBy(db, f, 'namespace', TOP_N), topBy(db, f, 'actor_id', TOP_N), topBy(db, f, 'model', TOP_N),
-    agentsByOwner(db, f), providers(db, f),
-    db.selectFrom('call_logs').where((eb) => where(eb, f, 'only')).select((eb) => [spendSum(eb).as('spend'), eb.fn.countAll().as('calls')]).executeTakeFirst(),
+    topBy(db, f, 'namespace', TOP_N), topBy(db, f, 'actor_id', TOP_N, 'include'), topBy(db, f, 'model', TOP_N),
+    agentsByOwner(db, f), providers(db, f, opts.attemptScanCap ?? ATTEMPT_SCAN_CAP),
+    db.selectFrom('call_logs').where((eb) => where(eb, f, 'only')).select((eb) => [spendSum(eb).as('spend'), callCount().as('calls')]).executeTakeFirst(),
   ])
   return {
-    totals: { spend: num(t?.spend), calls: num(t?.calls), errors: num(t?.errors), fallbacks: num(t?.fallbacks) },
+    totals: {
+      spend: num(t?.spend), calls: num(t?.calls), errors: num(t?.errors), fallbacks: num(t?.fallbacks),
+      rejected: num(t?.rejected), spendWithoutRuleChecks: num(t?.plain_spend),
+    },
     series: await series(db, f, namespaces.slice(0, SERIES_NAMESPACES).map((n) => n.key)),
     topNamespaces: namespaces.map((r) => ({ namespace: r.key, spend: r.spend, calls: r.calls })),
     topActors: actors.map((r) => ({ actor: r.key, spend: r.spend, calls: r.calls })),
     topModels: models.map((r) => ({ model: r.key, spend: r.spend, calls: r.calls })),
-    agentsByOwner: owners, providers: provs,
+    agentsByOwner: owners, providers: provs.list, attemptsSampled: provs.sampled,
     ruleChecks: { spend: num(rc?.spend), calls: num(rc?.calls) },
     localUsage: [],
   }
+}
+
+/** True when the filter matches more than `n` rows. The CSV route uses it to tell a cut export from a whole one. */
+export async function hasMoreThan(db: Db, f: ReportFilter, n: number): Promise<boolean> {
+  const row = await db.selectFrom('call_logs').select('id').where((eb) => where(eb, f))
+    .orderBy('time', 'desc').orderBy('id', 'desc').limit(1).offset(n).executeTakeFirst()
+  return row !== undefined
 }
 
 // ---- Filter bar ----

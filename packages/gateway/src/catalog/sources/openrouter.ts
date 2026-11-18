@@ -13,7 +13,8 @@ function perMillion(v: unknown): number | null {
   return Math.round(n * 1_000_000 * PRICE_DECIMALS) / PRICE_DECIMALS
 }
 
-function parse(doc: unknown): SourceModel[] {
+/** Reads a model list in OpenRouter's shape. The dev fake provider answers in this shape too. */
+export function parseOpenRouterModels(doc: unknown): SourceModel[] {
   const data = record(doc).data
   if (!Array.isArray(data)) throw new SourceError('the answer has no model list')
   const models: SourceModel[] = []
@@ -36,7 +37,7 @@ function parse(doc: unknown): SourceModel[] {
 
 export const openrouterSource: CatalogSource = {
   provider: 'openrouter',
-  async list(apiKey, fetchFn) { return parse(await getJson(fetchFn, MODELS_URL, { authorization: `Bearer ${apiKey}` })) },
+  async list(apiKey, fetchFn) { return parseOpenRouterModels(await getJson(fetchFn, MODELS_URL, { authorization: `Bearer ${apiKey}` })) },
 }
 
 /**
@@ -44,6 +45,6 @@ export const openrouterSource: CatalogSource = {
  * own model list has no prices. Keyed by OpenRouter model id, for example "openai/gpt-5".
  */
 export async function openRouterPublicPrices(fetchFn: typeof fetch): Promise<Map<string, { inputPrice: number; outputPrice: number; cachedInputPrice: number | null }>> {
-  const models = parse(await getJson(fetchFn, MODELS_URL, {}))
+  const models = parseOpenRouterModels(await getJson(fetchFn, MODELS_URL, {}))
   return new Map(models.map((m) => [m.providerModelId, { inputPrice: m.inputPrice!, outputPrice: m.outputPrice!, cachedInputPrice: m.cachedInputPrice }]))
 }

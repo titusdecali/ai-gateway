@@ -17,7 +17,8 @@ const SCOPE_COLUMN: Record<Exclude<ScopeType, 'all'>, LogColumn> = {
 }
 
 // A rejected call never reached a provider, so it is not a call. The other three statuses are.
-const COUNTED_STATUSES = ['ok', 'failed', 'aborted']
+// Reports import this list, so dashboard calls match alert calls.
+export const COUNTED_STATUSES = ['ok', 'failed', 'aborted']
 
 const HOUR_MS = 3_600_000
 const DAY_MS = 86_400_000

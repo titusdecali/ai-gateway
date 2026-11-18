@@ -5,7 +5,6 @@ import type { Db, ProviderKeyRow, Role, TokenRow, UserRow } from '../db/types'
 import { NAMESPACE_PATTERN } from '../envelope'
 import { fail } from '../errors'
 import type { Deps } from '../pipeline'
-import { PROVIDERS } from '../providers/index'
 import { isReservedNamespace } from '../rules/admin'
 import { createToken, isValidNamespacePattern, namespaceAllowed, type NewToken } from '../tokens'
 import { encryptSecret } from '../vault'
@@ -75,8 +74,9 @@ async function requireKey(db: Db, id: string) {
 
 /** Encrypts the secret and stores it. Returns the key without the secret. */
 export async function createKey(deps: Deps, input: { provider: string; label: string; secret: string }) {
-  if (!Object.hasOwn(PROVIDERS, input.provider)) {
-    throw new AdminInputError(`The provider "${input.provider}" is not known. Use one of: ${Object.keys(PROVIDERS).join(', ')}.`)
+  // deps.providers, not the fixed list, so the dev fake provider can hold a key too.
+  if (!Object.hasOwn(deps.providers, input.provider)) {
+    throw new AdminInputError(`The provider "${input.provider}" is not known. Use one of: ${Object.keys(deps.providers).join(', ')}.`)
   }
   const same = await deps.db.selectFrom('provider_keys').select('id').where('provider', '=', input.provider).where('label', '=', input.label).executeTakeFirst()
   if (same) throw fail('conflict', `A ${input.provider} key with the label "${input.label}" exists.`, 'Pick another label.')

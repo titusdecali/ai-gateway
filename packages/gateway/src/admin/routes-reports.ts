@@ -1,7 +1,7 @@
 import type { Deps } from '../pipeline'
 import { fail } from '../errors'
 import type { AdminApp } from './app'
-import { DEFAULT_LIMIT, filterValues, getLog, listLogs, MAX_LIMIT, overview, parseFilter, type LogListRow } from './reports'
+import { DEFAULT_LIMIT, filterValues, getLog, hasMoreThan, listLogs, MAX_LIMIT, overview, parseFilter, type LogListRow } from './reports'
 import { requireRole } from './session'
 
 /** One CSV download holds at most this many rows. */
@@ -15,11 +15,11 @@ const CSV_COLUMNS = [
   'input_tokens', 'output_tokens', 'cached_tokens', 'cost_usd', 'cost_source', 'error_code',
 ] as const satisfies readonly (keyof LogListRow)[]
 
-/** RFC 4180 quoting. A text cell that starts with = + - @ gets a leading apostrophe, so a spreadsheet does not run it as a formula. */
+/** RFC 4180 quoting. A text cell that starts with = + - @ tab or CR gets a leading apostrophe, so a spreadsheet does not run it as a formula. */
 export function csvCell(value: unknown): string {
   if (value === null || value === undefined) return ''
   let text = String(value)
-  if (typeof value === 'string' && /^[=+\-@]/.test(text)) text = `'${text}`
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
@@ -52,6 +52,7 @@ export function reportRoutes(deps: Deps, opts: { csvRowCap?: number } = {}): (ap
 
     app.get('/logs.csv', viewer, async (c) => {
       const f = filterOf(c.req.query())
+      const truncated = await hasMoreThan(deps.db, f, csvRowCap)
       const encoder = new TextEncoder()
       let sent = 0
       let cursor: string | undefined
@@ -76,6 +77,7 @@ export function reportRoutes(deps: Deps, opts: { csvRowCap?: number } = {}): (ap
         'content-type': 'text/csv; charset=utf-8',
         'content-disposition': 'attachment; filename="gateway-logs.csv"',
         'cache-control': 'no-store',
+        ...(truncated ? { 'x-gw-truncated': '1' } : {}),
       })
     })
 

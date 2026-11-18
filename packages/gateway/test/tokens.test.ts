@@ -9,6 +9,7 @@ const codeOf = async (p: Promise<unknown>) => p.then(() => 'no error', (e: Gatew
 
 test('created token starts with gw_, only its hash is stored, and it authenticates', async () => {
   const db = await makeTestDb()
+  await db.insertInto('users').values({ id: 'u1', email: 'ada@example.com', name: 'Ada', role: 'admin', created_at: 1, disabled_at: null }).execute()
   const { id, token } = await createToken(db, human, NOW)
   expect(token).toMatch(/^gw_[A-Za-z0-9_-]{43}$/)
   const row = await db.selectFrom('gateway_tokens').selectAll().executeTakeFirstOrThrow()
@@ -28,6 +29,7 @@ test('agent token needs an owner and carries it', async () => {
 
 test('bad headers, unknown tokens, and revoked tokens are token_invalid', async () => {
   const db = await makeTestDb()
+  await db.insertInto('users').values({ id: 'u1', email: 'ada@example.com', name: 'Ada', role: 'admin', created_at: 1, disabled_at: null }).execute()
   const { id, token } = await createToken(db, human, NOW)
   expect(await codeOf(authenticate(db, undefined, NOW))).toBe('token_invalid')
   expect(await codeOf(authenticate(db, token, NOW))).toBe('token_invalid')            // no "Bearer "
@@ -39,6 +41,7 @@ test('bad headers, unknown tokens, and revoked tokens are token_invalid', async 
 
 test('expired token is token_expired', async () => {
   const db = await makeTestDb()
+  await db.insertInto('users').values({ id: 'u1', email: 'ada@example.com', name: 'Ada', role: 'admin', created_at: 1, disabled_at: null }).execute()
   const { token } = await createToken(db, { ...human, expiresAt: NOW + 1000 }, NOW)
   expect(await codeOf(authenticate(db, `Bearer ${token}`, NOW + 999))).toBe('no error')
   expect(await codeOf(authenticate(db, `Bearer ${token}`, NOW + 1000))).toBe('token_expired')
@@ -56,3 +59,23 @@ test.each([
   [['billing.*', 'support.chat'], 'support.chat', true],
   [[], 'billing', false],
 ])('namespaceAllowed(%j, %s) = %s', (patterns, ns, want) => { expect(namespaceAllowed(patterns, ns)).toBe(want) })
+
+test('a token stops working when its user is turned off, and an agent token when its owner is', async () => {
+  const db = await makeTestDb()
+  await db.insertInto('users').values({ id: 'eve', email: 'eve@example.com', name: 'Eve', role: 'engineer', created_at: 1, disabled_at: null }).execute()
+  const own = await createToken(db, { label: 'laptop', actorType: 'human', actorId: 'eve', allowedNamespaces: ['*'] }, 1)
+  const bot = await createToken(db, { label: 'ci', actorType: 'agent', actorId: 'ci-bot', ownerId: 'eve', allowedNamespaces: ['*'] }, 1)
+  const check = (t: string) => authenticate(db, `Bearer ${t}`, 2).then(() => 'ok', (e: { code: string }) => e.code)
+  expect(await check(own.token)).toBe('ok')
+  expect(await check(bot.token)).toBe('ok')
+  await db.updateTable('users').set({ disabled_at: 5 }).where('id', '=', 'eve').execute()
+  expect(await check(own.token)).toBe('token_invalid')
+  expect(await check(bot.token)).toBe('token_invalid')
+  await db.updateTable('users').set({ disabled_at: null }).where('id', '=', 'eve').execute()
+  expect(await check(own.token)).toBe('ok')
+  expect(await check(bot.token)).toBe('ok')
+  // A token whose user row is gone has nobody answering for it.
+  await db.deleteFrom('users').where('id', '=', 'eve').execute()
+  expect(await check(own.token)).toBe('token_invalid')
+  expect(await check(bot.token)).toBe('token_invalid')
+})
