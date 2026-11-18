@@ -4,10 +4,16 @@ import { openSqlite } from '../src/db/open'
 import { createToken } from '../src/tokens'
 import { encryptSecret, envMasterKey } from '../src/vault'
 
+// Guard: this script writes a fake provider key and tokens. Run it only on a local SQLite dev database.
+if (process.env.GW_DEV_FAKE_PROVIDER !== '1' || !process.env.DATABASE_URL?.startsWith('sqlite:')) {
+  console.error('dev-seed only runs with GW_DEV_FAKE_PROVIDER=1 and a DATABASE_URL that starts with sqlite:.')
+  process.exit(1)
+}
+
 const masterKeyText = process.env.GW_MASTER_KEY
 if (!masterKeyText) { console.error('Missing environment variable GW_MASTER_KEY.'); process.exit(1) }
 
-const db = openSqlite((process.env.DATABASE_URL ?? 'sqlite:./gateway.db').replace(/^sqlite:/, ''))
+const db = openSqlite(process.env.DATABASE_URL.replace(/^sqlite:/, ''))
 await migrate(db, 'sqlite')
 const mk = await envMasterKey(masterKeyText)
 const now = Date.now()

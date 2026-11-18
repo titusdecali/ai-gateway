@@ -37,3 +37,12 @@ test('ranking does not change the input array', () => {
   rankForTier(models, 'cheapest')
   expect(models.map((x) => x.id)).toEqual(before)
 })
+test('equal quality and price: id order decides, for both input orders', () => {
+  const a = m('a-model', 1, 5, 70, 80)
+  const b = m('B-model', 1, 5, 70, 80)
+  // Code-unit order puts "B" before "a". Locale order would put "a" first.
+  for (const input of [[a, b], [b, a]]) {
+    expect(rankForTier(input, 'smartest').map((x) => x.id)).toEqual(['B-model', 'a-model'])
+    expect(rankForTier(input, 'cheapest').map((x) => x.id)).toEqual(['B-model', 'a-model'])
+  }
+})

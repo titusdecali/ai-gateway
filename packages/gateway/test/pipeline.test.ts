@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { parseNative } from '../src/envelope'
 import { handleCall } from '../src/pipeline'
 import { createToken } from '../src/tokens'
+import { encryptSecret } from '../src/vault'
 import { fixture, makeDeps, model, seed } from './helpers'
 
 const okFetch = (async () => new Response(fixture('openrouter-chat.json'), { status: 200 })) as unknown as typeof fetch
@@ -333,4 +334,52 @@ test('a provider timeout (status 0) keeps the request_id reserved; a retry gets 
   expect(again.status).toBe(409)
   expect((await again.json() as any).error.code).toBe('request_id_reused')
   expect(n).toBe(1)
+})
+
+test('a catalog row whose provider is "constructor" never matches a prototype key', async () => {
+  const { deps } = await makeDeps(okFetch)
+  const { token } = await seed(deps)
+  const enc = await encryptSecret(deps.masterKey, 'sk-x')
+  await deps.db.insertInto('provider_keys').values({ id: 'k2', provider: 'constructor', label: 'odd', ...enc, status: 'active', drain_until: null, created_at: 0 }).execute()
+  await deps.db.insertInto('catalog_models').values(model('constructor/top', { provider: 'constructor', provider_model_id: 'top', quality: 100 })).execute()
+  const body = await (await run(deps, token, envelope({ tier: 'smartest' }))).json() as any
+  expect(body.model).toBe('openrouter/anthropic/claude-opus-5.5')
+  const pinned = await run(deps, token, envelope({ tier: null, model: 'constructor/top' }))
+  expect(pinned.status).toBe(403)
+  expect((await pinned.json() as any).error.code).toBe('model_not_allowed')
+})
+
+test('computed cost through the pipeline: cached tokens use the cached price', async () => {
+  const answer = JSON.stringify({
+    choices: [{ message: { content: 'x' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 1_000_000, completion_tokens: 100_000, prompt_tokens_details: { cached_tokens: 200_000 } },
+  })
+  const { deps } = await makeDeps((async () => new Response(answer, { status: 200 })) as unknown as typeof fetch)
+  const { token } = await seed(deps)
+  expect((await run(deps, token, envelope())).status).toBe(200)
+  const row = (await logs(deps))[0]!
+  // Haiku prices: input $1, cached input $0.10, output $5 per million tokens.
+  // (1,000,000 - 200,000) * 1 + 200,000 * 0.10 + 100,000 * 5, per million = 0.8 + 0.02 + 0.5 = 1.32
+  expect(row.cost_usd).toBeCloseTo(1.32, 10)
+  expect(row).toMatchObject({ cost_source: 'computed', input_tokens: 1_000_000, output_tokens: 100_000, cached_tokens: 200_000 })
+})
+
+test('two calls started together with the same request_id: one succeeds, one gets 409', async () => {
+  const { deps } = await makeDeps(okFetch)
+  const { token } = await seed(deps)
+  const e = envelope({ request_id: 'race-id' })
+  const results = await Promise.all([run(deps, token, e), run(deps, token, e)])
+  expect(results.map((r) => r.status).sort()).toEqual([200, 409])
+})
+
+test('request_id reuse at 24 hours minus 1 ms is refused; at 24 hours plus 1 ms it is allowed', async () => {
+  const day = 24 * 60 * 60 * 1000
+  const { deps, advance } = await makeDeps(okFetch)
+  const { token } = await seed(deps)
+  const e = envelope({ request_id: 'edge-id' })
+  expect((await run(deps, token, e)).status).toBe(200)
+  advance(day - 1)
+  expect((await run(deps, token, e)).status).toBe(409)
+  advance(2)
+  expect((await run(deps, token, e)).status).toBe(200)
 })

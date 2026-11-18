@@ -17,7 +17,9 @@ export function blendedPrice(m: Pick<CatalogModelRow, 'input_price' | 'output_pr
   return (INPUT_WEIGHT * m.input_price + OUTPUT_WEIGHT * m.output_price) / (INPUT_WEIGHT + OUTPUT_WEIGHT)
 }
 
-const byQuality = (a: CatalogModelRow, b: CatalogModelRow) => b.quality - a.quality || a.id.localeCompare(b.id)
+// Plain code-unit order. Locale order differs between runtimes.
+const compareIds = (a: CatalogModelRow, b: CatalogModelRow) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+const byQuality = (a: CatalogModelRow, b: CatalogModelRow) => b.quality - a.quality || compareIds(a, b)
 const byPrice = (a: CatalogModelRow, b: CatalogModelRow) => blendedPrice(a) - blendedPrice(b) || byQuality(a, b)
 
 /** Models that fit the tier, best first. The first is the pick; the rest are fallbacks. Does not change `models`. */

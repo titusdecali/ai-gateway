@@ -48,9 +48,8 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
     )
   })
 
-  // "not_found" is not in the error code table, so this body is built by hand.
   app.notFound((c) => c.json(
-    { error: { code: 'not_found', message: 'No such endpoint.', fix: 'Use POST /v1/run or POST /v1/chat/completions.' } },
+    errorBody(fail('not_found', 'No such endpoint.', 'Use POST /v1/run or POST /v1/chat/completions.')),
     404,
   ))
 

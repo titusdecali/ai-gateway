@@ -39,7 +39,7 @@ async function usableKeys(db: Db): Promise<Map<string, ProviderKeyRow>> {
 async function pickCandidates(deps: Deps, token: AuthedToken, req: RunRequest, keys: Map<string, ProviderKeyRow>): Promise<CatalogModelRow[]> {
   const active = await deps.db.selectFrom('catalog_models').selectAll().where('status', '=', 'active').execute()
   const usable = active.filter((m) =>
-    keys.has(m.provider) && deps.providers[m.provider] !== undefined &&
+    keys.has(m.provider) && Object.hasOwn(deps.providers, m.provider) &&
     (token.allowedModels === null || token.allowedModels.includes(m.id)))
   if (req.model !== null) {
     const pinned = usable.find((m) => m.id === req.model)

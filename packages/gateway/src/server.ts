@@ -1,43 +1,53 @@
 import { serve } from '@hono/node-server'
 import { createApp } from './app'
+import { FAKE_PROVIDER_PORT, readConfig } from './config'
 import { migrate } from './db/migrate'
 import { openPostgres, openSqlite } from './db/open'
 import type { Deps } from './pipeline'
 import { PROVIDERS } from './providers'
 import { openAICompatible } from './providers/openai-compatible'
-import { envMasterKey } from './vault'
+import { envMasterKey, type MasterKey } from './vault'
 
-// Default port. Same as wrangler's local port, so one URL works in every local setup.
-const DEFAULT_PORT = 8787
+function exitWith(message: string): never {
+  console.error(message)
+  process.exit(1)
+}
 
-function need(name: string): string {
-  const v = process.env[name]
-  if (!v) { console.error(`Missing environment variable ${name}. See .env.example.`); process.exit(1) }
-  return v
+// Check every setting before the database is opened.
+const config = readConfig(process.env)
+if (!config.ok) exitWith(config.message)
+let masterKey: MasterKey
+try {
+  masterKey = await envMasterKey(config.masterKey)
+} catch (e) {
+  // The vault message never contains the key.
+  exitWith(e instanceof Error ? e.message : 'GW_MASTER_KEY is not valid.')
 }
 
 // Dev only: `GW_DEV_FAKE_PROVIDER=1` adds a provider that points at scripts/fake-provider.ts.
 const devFake = process.env.GW_DEV_FAKE_PROVIDER === '1'
 if (devFake) console.warn('Dev fake provider is ON. Do not use this in production.')
 const providers = devFake
-  ? { ...PROVIDERS, fake: openAICompatible({ id: 'fake', baseUrl: 'http://localhost:8799/v1' }) }
+  ? { ...PROVIDERS, fake: openAICompatible({ id: 'fake', baseUrl: `http://localhost:${FAKE_PROVIDER_PORT}/v1` }) }
   : PROVIDERS
 
-const url = need('DATABASE_URL')
-const isPostgres = /^postgres(ql)?:\/\//.test(url)
-const db = isPostgres ? openPostgres(url) : openSqlite(url.replace(/^sqlite:/, ''))
+const isPostgres = !config.databaseUrl.startsWith('sqlite:')
+const db = isPostgres ? openPostgres(config.databaseUrl) : openSqlite(config.databaseUrl.replace(/^sqlite:/, ''))
 const applied = await migrate(db, isPostgres ? 'postgres' : 'sqlite')
 if (applied > 0) console.log(`Applied ${applied} database migration(s).`)
 
 const deps: Deps = {
   db,
-  masterKey: await envMasterKey(need('GW_MASTER_KEY')),
+  masterKey,
   fetch: globalThis.fetch,
   now: () => Date.now(),
   providers,
-  defer: (p) => { p.catch((e) => console.error('Deferred work failed:', e)) },
+  defer: (p) => { p.catch((e) => console.error('Deferred work failed:', e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error')) },
 }
 
-const port = Number(process.env.PORT ?? DEFAULT_PORT)
-serve({ fetch: createApp(deps).fetch, port })
-console.log(`AI Gateway listening on http://localhost:${port}`)
+const server = serve({ fetch: createApp(deps).fetch, port: config.port }, () => {
+  console.log(`AI Gateway listening on http://localhost:${config.port}`)
+})
+server.on('error', (e: NodeJS.ErrnoException) => {
+  exitWith(e.code === 'EADDRINUSE' ? `Port ${config.port} is already in use. Set PORT to a free port.` : `Could not start the server: ${e.code ?? e.name}.`)
+})

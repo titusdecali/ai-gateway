@@ -2,7 +2,8 @@ import type { CatalogModelRow } from './db/types'
 
 export interface Usage { inputTokens: number; outputTokens: number; cachedTokens: number; reportedCostUsd: number | null }
 
-const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
+// A token count must be a whole, safe integer. Anything else reads as 0, so a bad provider value cannot corrupt the cost.
+const num = (v: unknown): number => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0)
 
 /** Reads the OpenAI-format `usage` object. OpenRouter adds `cost` in USD. */
 export function readUsage(raw: unknown): Usage {
@@ -29,5 +30,7 @@ export function costOf(
     ((usage.inputTokens - cached) * m.input_price +
       cached * (m.cached_input_price ?? m.input_price) +
       usage.outputTokens * m.output_price) / PER_MILLION
+  // A bad catalog price (NaN or infinite) must not reach the log.
+  if (!Number.isFinite(costUsd)) return { costUsd: 0, costSource: 'computed' }
   return { costUsd, costSource: 'computed' }
 }

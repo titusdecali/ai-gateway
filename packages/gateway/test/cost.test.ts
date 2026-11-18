@@ -24,3 +24,17 @@ test('no cached price: cached tokens cost the input price', () => {
   const c = costOf({ inputTokens: 1_000_000, outputTokens: 0, cachedTokens: 500_000, reportedCostUsd: null }, { ...price, cached_input_price: null })
   expect(c.costUsd).toBeCloseTo(1, 10)
 })
+test('a token count that is fractional, huge, negative or not a number reads as 0; a normal count is unchanged', () => {
+  const read = (n: unknown) => readUsage({ prompt_tokens: n, completion_tokens: n, prompt_tokens_details: { cached_tokens: n } })
+  for (const bad of [1.5, 1e308, -1, Number.NaN, Infinity, '12', 2 ** 53]) {
+    expect(read(bad)).toMatchObject({ inputTokens: 0, outputTokens: 0, cachedTokens: 0 })
+  }
+  expect(read(1234)).toMatchObject({ inputTokens: 1234, outputTokens: 1234, cachedTokens: 1234 })
+})
+test('a reported cost that is negative, infinite or NaN is ignored', () => {
+  for (const bad of [-0.1, Infinity, Number.NaN]) expect(readUsage({ cost: bad }).reportedCostUsd).toBeNull()
+})
+test('a bad catalog price gives cost 0, computed', () => {
+  const c = costOf({ inputTokens: 100, outputTokens: 100, cachedTokens: 0, reportedCostUsd: null }, { ...price, input_price: Number.NaN })
+  expect(c).toEqual({ costUsd: 0, costSource: 'computed' })
+})

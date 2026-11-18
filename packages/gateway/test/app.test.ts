@@ -153,3 +153,26 @@ test('unknown paths and methods get a 404 JSON error', async () => {
     expect(await res.json()).toEqual({ error: { code: 'not_found', message: 'No such endpoint.', fix: 'Use POST /v1/run or POST /v1/chat/completions.' } })
   }
 })
+
+test('a streamed body with no Content-Length over the limit gets 413', async () => {
+  const { deps } = await makeDeps(okFetch)
+  const { token } = await seed(deps)
+  const app = createApp(deps, { maxBodyBytes: 100 })
+  const bytes = new TextEncoder().encode(JSON.stringify(bigBody))
+  for (const path of ['/v1/run', '/v1/chat/completions']) {
+    const body = new ReadableStream<Uint8Array>({
+      start(ctrl) {
+        for (let i = 0; i < bytes.length; i += 50) ctrl.enqueue(bytes.slice(i, i + 50))
+        ctrl.close()
+      },
+    })
+    const req = new Request(`http://localhost${path}`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...gw },
+      body, duplex: 'half',
+    } as RequestInit & { duplex: 'half' })
+    expect(req.headers.get('content-length')).toBeNull()
+    const res = await app.fetch(req)
+    expect(res.status).toBe(413)
+  }
+  expect(await deps.db.selectFrom('call_logs').selectAll().execute()).toEqual([])
+})

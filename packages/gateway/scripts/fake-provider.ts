@@ -1,10 +1,10 @@
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
+import { FAKE_PROVIDER_PORT } from '../src/config'
 
 // An OpenAI-format server that answers every call. It lets a person run the gateway with no real key.
-// Port: first command-line argument, else 8799.
-const DEFAULT_PORT = 8799
-const port = Number(process.argv[2] ?? DEFAULT_PORT)
+// The port is FAKE_PROVIDER_PORT, the same constant src/server.ts uses to find this server.
+const port = FAKE_PROVIDER_PORT
 
 const encoder = new TextEncoder()
 const sse = (data: unknown) => encoder.encode(`data: ${typeof data === 'string' ? data : JSON.stringify(data)}\n\n`)
