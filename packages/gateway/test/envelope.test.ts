@@ -44,6 +44,24 @@ describe('parseNative', () => {
     ['unknown input key', { ...ok, input: { ...ok.input, extra: 1 } }],
     ['message without content key', { ...ok, input: { messages: [{ role: 'user' }] } }],
   ])('%s -> envelope_invalid', (_n, body) => { expect(code(() => parseNative(body))).toBe('envelope_invalid') })
+  const fixOf = (fn: () => unknown) => { try { fn() } catch (e) { return e as GatewayError } return undefined }
+  test.each([
+    ['stream', 'input.stream'],
+    ['temperature', 'input.temperature'],
+    ['max_output_tokens', 'input.max_output_tokens'],
+    ['max_tokens', 'input.max_output_tokens'],
+    ['messages', 'input.messages'],
+  ])('misplaced top-level %s tells the caller to use %s', (key, path) => {
+    const g = fixOf(() => parseNative({ ...ok, [key]: 1 }))
+    expect(g).toBeInstanceOf(GatewayError)
+    expect(g!.code).toBe('envelope_invalid')
+    expect(g!.fix).toContain(path)
+  })
+  test('other unknown top-level key keeps the allowed-fields fix', () => {
+    const g = fixOf(() => parseNative({ ...ok, extra: 1 }))
+    expect(g!.code).toBe('envelope_invalid')
+    expect(g!.fix).toContain('Allowed fields:')
+  })
   test('content null and array content are accepted', () => {
     expect(parseNative({ ...ok, input: { messages: [{ role: 'assistant', content: null }] } }).messages).toHaveLength(1)
     expect(parseNative({ ...ok, input: { messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] } }).messages).toHaveLength(1)

@@ -8,6 +8,14 @@ const METADATA_MAX_BYTES = 2048
 // Long enough for a UUID with a prefix. Short enough to index.
 const REQUEST_ID_MAX_LENGTH = 200
 const NATIVE_KEYS = new Set(['envelope_version', 'namespace', 'tier', 'model', 'request_id', 'purpose', 'input', 'metadata'])
+// Fields callers often put at the top level by mistake, and where they belong.
+const MISPLACED_KEYS: Record<string, string> = {
+  stream: 'input.stream',
+  temperature: 'input.temperature',
+  max_output_tokens: 'input.max_output_tokens',
+  max_tokens: 'input.max_output_tokens', // The native name differs from the OpenAI name.
+  messages: 'input.messages',
+}
 const NATIVE_INPUT_KEYS = new Set(['messages', 'max_output_tokens', 'temperature', 'stream'])
 const DOCS = 'See docs/envelope.md'
 
@@ -79,7 +87,9 @@ export function parseNative(body: unknown): RunRequest {
   if (!isObject(body)) throw fail('envelope_invalid', 'The body is not a JSON object.', `Send a JSON envelope. ${DOCS}`)
   if (body.envelope_version !== '1') throw fail('envelope_invalid', 'envelope_version must be "1".', 'Set "envelope_version": "1".')
   for (const k of Object.keys(body)) {
-    if (!NATIVE_KEYS.has(k)) throw fail('envelope_invalid', `Unknown field "${k}".`, `Allowed fields: ${[...NATIVE_KEYS].join(', ')}.`)
+    if (NATIVE_KEYS.has(k)) continue
+    if (Object.hasOwn(MISPLACED_KEYS, k)) throw fail('envelope_invalid', `Unknown top-level field "${k}".`, `Move "${k}" to "${MISPLACED_KEYS[k]}".`)
+    throw fail('envelope_invalid', `Unknown field "${k}".`, `Allowed fields: ${[...NATIVE_KEYS].join(', ')}.`)
   }
   const namespace = checkNamespace(body.namespace)
   const { tier, model } = checkTierOrModel(body.tier, body.model)
@@ -109,9 +119,10 @@ export function parseNative(body: unknown): RunRequest {
   }
 }
 
-// Only these fields reach the provider. Provider routing fields such as
-// models, provider, route, plugins, and transforms are dropped. A caller could
-// use them to send the call to a model the gateway did not choose.
+// Only these fields reach the provider. OpenAI SDKs send extra fields, so
+// unknown keys are dropped, not rejected. A caller must not be able to send
+// provider routing fields (models, provider, route, plugins, transforms),
+// because they can send the call to a model the gateway did not choose.
 const OPENAI_PASSTHROUGH = [
   'top_p', 'tools', 'tool_choice', 'parallel_tool_calls', 'response_format', 'stop', 'seed',
   'presence_penalty', 'frequency_penalty', 'logit_bias', 'logprobs', 'top_logprobs', 'user', 'reasoning_effort',
