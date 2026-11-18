@@ -28,6 +28,8 @@
   --pill-neutral-bg: #eeeeee; --pill-neutral-ink: #3d3d3d;
   --chart-1: #141414; --chart-2: #8a8a8a; --chart-3: var(--data); --chart-muted: #cfcfcf;
   --chart-mark: var(--text);
+  --switch-knob: #ffffff; --switch-knob-on: #ffffff;  /* the switch knob, off and on */
+  --switch-off: #8f8f8f;      /* the off track: a white knob on it holds 3:1, so the switch reads when off */
   --chart-span: 0.06;
   --grid: #e5e5e5;
   --axis-ink: var(--muted);
@@ -68,6 +70,8 @@
   --pill-neutral-bg: #222222; --pill-neutral-ink: #ffffff;
   --chart-1: #ffffff; --chart-2: #8a8a8a; --chart-muted: #4a4a4a; --grid: #2b2b2b;
   --chart-span: 0.12;
+  --switch-knob: #b4b4b4; --switch-knob-on: #000000;  /* grey knob on the #444 track; black knob on the white track */
+  --switch-off: #444444;
   --shadow-float: 0 8px 28px rgba(0, 0, 0, 0.6);
   --scrim: rgba(0, 0, 0, 0.6);
 }
@@ -195,9 +199,10 @@ td .sub { display: block; font-size: var(--fs-small); color: var(--muted); }
 .segmented { display: inline-flex; width: max-content; max-width: 100%; padding: 2px; border-radius: 8px; background: var(--raised); }
 .segmented button { height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
 .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--text); }
-.switch { appearance: none; width: 32px; height: 20px; border-radius: 999px; background: var(--control); position: relative; cursor: pointer; transition: background-color var(--t-ui) ease; }
-.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform var(--t-ui) var(--ease-out); }
-.switch:checked { background: var(--text); } .switch:checked::after { transform: translateX(12px); }
+.switch { appearance: none; width: 32px; height: 20px; border-radius: 999px; background: var(--switch-off); position: relative; cursor: pointer; transition: background-color var(--t-ui) ease; }
+/* the knob is white on light; on dark the "on" track is white, so the knob turns black there (tokens below) */
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--switch-knob); transition: transform var(--t-ui) var(--ease-out), background-color var(--t-ui) ease; }
+.switch:checked { background: var(--text); } .switch:checked::after { transform: translateX(12px); background: var(--switch-knob-on); }
 
 /* empty and loading states keep the frame; a loading value is a flat grey bar at its real size, with no shimmer */
 .empty { display: grid; place-items: center; min-height: 96px; padding: 16px; border: 1px dashed var(--control); border-radius: var(--radius-control); color: var(--muted); text-align: center; }

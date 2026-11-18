@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { ApiError, User } from '../../api'
+import type { ApiError } from '../../api'
 import { api } from '../../api'
 import GwAttemptTrail from '../../components/GwAttemptTrail.vue'
 import GwCopy from '../../components/GwCopy.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import { count, DASH, duration, money } from '../../format'
-import { actorName, loadRuleNames, RULE_KIND_TEXT, shownError, type LogDetail } from '../../reports'
+import { actorName, loadRuleNames, type Person, RULE_KIND_TEXT, shownError, type LogDetail } from '../../reports'
 import { callSummary, longTime } from './log-text'
 
 // The detail panel of one call. It answers the Logs screen's question, "What happened on this
 // call?": a sentence first, then the attempt trail (the order the models were tried and how each
 // one ended), the rule hits by rule name, every field, and the metadata as keys and values.
 // The open call's id is in the URL (?call=), so a link opens this panel.
-const props = defineProps<{ id: string | null; people: Map<string, User> }>()
+const props = defineProps<{ id: string | null; people: Map<string, Person> }>()
 const emit = defineEmits<{ close: [] }>()
 
 const row = ref<LogDetail | null>(null)

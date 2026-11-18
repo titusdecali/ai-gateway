@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, ApiError, type User } from '../api'
+import { api, ApiError } from '../api'
 import GwButton from '../components/GwButton.vue'
 import GwFilters from '../components/GwFilters.vue'
 import GwShell from '../components/GwShell.vue'
 import GwTable, { type GwColumn } from '../components/GwTable.vue'
 import { apiQuery, csvHref, fromQuery, hasScope, rangeText, toQuery } from '../filters'
 import { count, DASH, duration, money } from '../format'
-import { actorName, loadPeople, matchedCalls, shownError, withOwnerEmails, type LogListRow, type LogPage, type Overview } from '../reports'
+import { actorName, loadPeople, matchedCalls, shownError, type LogListRow, type Person, type LogPage, type Overview } from '../reports'
 import LogDetail from './logs/LogDetail.vue'
 import { logTime, statusMark } from './logs/log-text'
 
@@ -36,7 +36,7 @@ const loadingMore = ref(false)
 const error = ref<ApiError | null>(null)
 const moreError = ref<ApiError | null>(null)
 const total = ref<number | null>(null)
-const people = ref<Map<string, User>>(new Map())
+const people = ref<Map<string, Person>>(new Map())
 const now = ref(Date.now())
 let loadId = 0
 
@@ -54,9 +54,7 @@ async function load() {
   // The total comes from the overview numbers for the same filter. It costs one more request and
   // lets the screen say how many calls match, not only how many are shown.
   void api<Overview>('/overview', { query }).then((o) => {
-    if (id !== loadId) return
-    total.value = matchedCalls(o, filters.value.namespace ?? filters.value.namespaceExact)
-    ownerSource.value = o
+    if (id === loadId) total.value = matchedCalls(o, filters.value.namespace ?? filters.value.namespaceExact)
   }).catch(() => { /* the count is a nicety; the list says what failed */ })
   try {
     const page = await api<LogPage>('/logs', { query: { ...query, limit: PAGE_SIZE } })
@@ -146,10 +144,7 @@ function onClose() {
 const exportHref = computed(() => csvHref(filters.value, now.value))
 
 // ---- the table ----
-// The overview fetched for the total also names the agent owners, for a viewer who cannot list people.
-const ownerSource = ref<Overview | null>(null)
-const names = computed(() => withOwnerEmails(people.value, ownerSource.value))
-const name = (id: string | null) => actorName(id, names.value)
+const name = (id: string | null) => actorName(id, people.value)
 
 function actorText(r: LogListRow): string {
   return name(r.actor_id) ?? DASH
@@ -256,7 +251,7 @@ const emptyText = computed(() => (hasScope(filters.value)
       <p v-else class="muted">That is every call in this view.</p>
     </div>
 
-    <LogDetail :id="openId" :people="names" @close="onClose" />
+    <LogDetail :id="openId" :people="people" @close="onClose" />
   </GwShell>
 </template>
 

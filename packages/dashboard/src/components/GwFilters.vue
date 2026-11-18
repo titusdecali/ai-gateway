@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { TIERS, type User } from '../api'
+import { TIERS } from '../api'
 import { dateInputMs, dateInputValue, fromQuery, PRESETS, presetLabel, rangeText, STATUSES, toQuery, type Filters, type Preset } from '../filters'
-import { actorName, loadFilterValues, loadPeople, type FilterValues } from '../reports'
+import { actorName, loadFilterValues, loadPeople, type FilterValues, type Person } from '../reports'
 import GwButton from './GwButton.vue'
 import GwField from './GwField.vue'
 import GwPanel from './GwPanel.vue'
@@ -20,7 +20,7 @@ const router = useRouter()
 
 const filters = computed(() => fromQuery(route.query))
 const values = ref<FilterValues>({ namespaces: [], actors: [], owners: [], providers: [], models: [] })
-const people = ref<Map<string, User>>(new Map())
+const people = ref<Map<string, Person>>(new Map())
 const panelOpen = ref(false)
 
 onMounted(async () => {

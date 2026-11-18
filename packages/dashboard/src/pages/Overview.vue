@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { api, ApiError, type User } from '../api'
+import { api, ApiError } from '../api'
 import GwAttemptTrail from '../components/GwAttemptTrail.vue'
 import GwFilters from '../components/GwFilters.vue'
 import GwShell from '../components/GwShell.vue'
 import { apiQuery, fromQuery, rangeText, toQuery } from '../filters'
 import { count, DASH, money, plural, shortTime } from '../format'
-import { actorName, loadAgentOwners, loadPeople, shownError, withOwnerEmails, type LogDetail, type LogPage, type Overview } from '../reports'
+import { actorName, loadAgentOwners, LOCAL_USAGE_LINES, loadPeople, shownError, type LogDetail, type Person, type LogPage, type Overview } from '../reports'
 import RankList, { type RankRow } from './overview/RankList.vue'
 import SpendChart from './overview/SpendChart.vue'
 
@@ -33,7 +33,7 @@ const loading = ref(true)
 const error = ref<ApiError | null>(null)
 const failures = ref<LogDetail[] | null>(null)
 const failuresError = ref<ApiError | null>(null)
-const people = ref<Map<string, User>>(new Map())
+const people = ref<Map<string, Person>>(new Map())
 const span = ref({ from: 0, to: 0 })
 const by = ref<'spend' | 'calls'>('spend')
 const chosen = ref<string | null>(null)
@@ -126,9 +126,8 @@ const finding = computed(() => {
 })
 
 // ---- the lists ----
-const names = computed(() => withOwnerEmails(people.value, data.value))
 const namespaceRows = computed<RankRow[]>(() => (data.value?.topNamespaces ?? []).map((r) => ({ key: r.namespace, label: r.namespace, spend: r.spend, calls: r.calls })))
-const actorRows = computed<RankRow[]>(() => (data.value?.topActors ?? []).map((r) => ({ key: r.actor, label: actorName(r.actor, names.value) ?? r.actor, spend: r.spend, calls: r.calls })))
+const actorRows = computed<RankRow[]>(() => (data.value?.topActors ?? []).map((r) => ({ key: r.actor, label: actorName(r.actor, people.value) ?? r.actor, spend: r.spend, calls: r.calls })))
 const modelRows = computed<RankRow[]>(() => (data.value?.topModels ?? []).map((r) => ({ key: r.model, label: r.model, spend: r.spend, calls: r.calls })))
 
 function onBy(e: Event) {
@@ -148,7 +147,7 @@ const ownerLines = computed<OwnerLine[]>(() => {
   if (!o) return []
   const out: OwnerLine[] = []
   for (const w of o.agentsByOwner) {
-    const name = actorName(w.owner, names.value) ?? w.owner
+    const name = actorName(w.owner, people.value) ?? w.owner
     out.push({ key: w.owner, label: name, spend: w.spend, calls: w.calls, kind: 'owner' })
     const agentSpend = w.spend - w.ownSpend
     const agentCalls = w.calls - w.ownCalls
@@ -172,6 +171,14 @@ const providerTotals = computed(() => {
   const ps = data.value?.providers ?? []
   return { calls: ps.reduce((a, p) => a + p.calls, 0), failedAttempts: ps.reduce((a, p) => a + p.failedAttempts, 0), fallbacks: ps.reduce((a, p) => a + p.fallbacks, 0) }
 })
+
+// ---- local agent use: reported by machines, kept apart from spend ----
+const localLines = computed(() => (data.value?.localUsage ?? []).map((l) => ({
+  ...l, key: `${l.user}/${l.tool}/${l.model}`, person: actorName(l.user, people.value) ?? l.user,
+})))
+/** The sum of the lines shown, in cents as shown, so it agrees with the rows above it. */
+const localTotal = computed(() => localLines.value.reduce((a, l) => a + Math.round(l.costUsd * 100), 0) / 100)
+const localAll = computed(() => localLines.value.length < LOCAL_USAGE_LINES)
 
 // ---- links into Logs ----
 const logsQuery = computed(() => toQuery(filters.value))
@@ -338,6 +345,40 @@ const perLabel = computed(() => (span.value.to - span.value.from <= 2 * 86_400_0
           </table>
         </section>
       </div>
+
+      <div class="grid local">
+        <section class="panel local-panel">
+          <header>
+            <h2>Local agent use</h2>
+            <span class="meta">Reported by each machine</span>
+          </header>
+          <div v-if="loading && !data" class="rows"><div v-for="i in 3" :key="i" class="row"><span class="skeleton name-bar" /></div></div>
+          <p v-else-if="localLines.length === 0" class="empty">No machine reported local agent use in this range.</p>
+          <table v-else>
+            <caption class="visually-hidden">Local agent use by person, tool and model, as reported by each machine</caption>
+            <thead>
+              <tr><th scope="col">Person</th><th scope="col" class="wide">Tool</th><th scope="col" class="wide">Model</th><th scope="col" class="n wide">Tokens in / out</th><th scope="col" class="n">Reported cost</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="l in localLines" :key="l.key">
+                <td>{{ l.person }}<span class="sub phone">{{ l.tool }} · {{ l.model }}</span></td>
+                <td class="wide">{{ l.tool }}</td>
+                <td class="wide muted">{{ l.model }}</td>
+                <td class="n num wide">{{ count(l.inputTokens) }} / {{ count(l.outputTokens) }}</td>
+                <td class="n num">{{ money(l.costUsd) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+        <aside class="local-note" aria-label="About local agent use">
+          <p class="local-figure" v-if="localLines.length">
+            <span class="label">{{ localAll ? 'Reported in this range' : `Top ${LOCAL_USAGE_LINES} lines` }}</span>
+            <span class="value num">{{ money(localTotal) }}</span>
+          </p>
+          <p>Reported by each machine. Not measured by the gateway. Not counted in spend, caps, or alerts.</p>
+          <p class="muted">An engineer sends it with <code>gw usage import</code>, which reads the local logs of coding agents such as Claude Code and Codex and sends one line per day, tool and model.</p>
+        </aside>
+      </div>
     </template>
   </GwShell>
 </template>
@@ -372,6 +413,18 @@ const perLabel = computed(() => (span.value.to - span.value.from <= 2 * 86_400_0
 .chart-bar { height: 200px; }
 
 .grid.lists, .grid.third { margin-top: var(--gap); }
+.grid.local { margin-top: 32px; align-items: start; }
+.local-panel { grid-column: span 8; }
+.local-panel th:not(.n), .local-panel td:not(.n) { padding-left: 0; }
+.local-note { grid-column: span 4; display: grid; gap: 12px; padding: 8px 0 0 12px; }
+.local-figure { display: grid; gap: 2px; }
+.local-note code { font-family: var(--font-mono); font-size: 13px; }
+.local-panel .sub.phone { display: none; }
+@media (max-width: 640px) {
+  /* a phone keeps the person and the cost; the tool and model move under the person */
+  .local-panel .wide { display: none; }
+  .local-panel .sub.phone { display: block; }
+}
 .grid.lists > *, .grid.third > * { grid-column: span 4; }
 .providers, .owners, .failed { display: flex; flex-direction: column; }
 .note-under { padding-top: 12px; }
@@ -403,7 +456,8 @@ td { vertical-align: top; padding-top: 8px; padding-bottom: 8px; }
 @media (max-width: 1100px) {
   .headline, .chart-panel { grid-column: 1 / -1; }
   .headline { flex-direction: row; flex-wrap: wrap; align-items: flex-end; padding: 0 0 8px; }
-  .grid.lists > *, .grid.third > * { grid-column: 1 / -1; }
+  .grid.lists > *, .grid.third > *, .local-panel, .local-note { grid-column: 1 / -1; }
+  .local-note { padding-left: 0; }
 }
 @media (max-width: 480px) {
   .headline { flex-direction: column; align-items: stretch; gap: 16px; }

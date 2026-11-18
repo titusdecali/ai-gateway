@@ -28,7 +28,7 @@ describe('money and numbers on the report screens', () => {
     expect(logTime(new Date(2026, 10, 9, 8, 5, 0).getTime(), now)).toBe('9 Nov 08:05:00')
   })
   it('shows a person by name, an agent by its name, and an unknown person by a short id', () => {
-    const people = new Map([['5f0c2a1e-1111-4222-8333-944455556666', { id: '5f0c2a1e-1111-4222-8333-944455556666', email: 'mira.okafor@larkspurfreight.com', name: 'Mira Okafor', role: 'engineer' as const }]])
+    const people = new Map([['5f0c2a1e-1111-4222-8333-944455556666', { id: '5f0c2a1e-1111-4222-8333-944455556666', name: 'Mira Okafor' }]])
     expect(actorName('5f0c2a1e-1111-4222-8333-944455556666', people)).toBe('Mira Okafor')
     expect(actorName('invoice-reader', people)).toBe('invoice-reader')
     expect(actorName('0b9d77aa-1111-4222-8333-944455556666', people)).toBe('0b9d77aa…')

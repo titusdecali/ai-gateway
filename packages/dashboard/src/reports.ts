@@ -2,7 +2,7 @@
 // (packages/gateway/src/admin/routes-reports.ts and reports.ts). Kept apart from api.ts so the pages
 // built at the same time do not edit one file.
 
-import { api, ApiError, type CallAttempt, type GatewayToken, type LogRow, type User } from './api'
+import { api, ApiError, type CallAttempt, type GatewayToken, type LogRow } from './api'
 import { session } from './session'
 
 export interface Overview {
@@ -18,6 +18,8 @@ export interface Overview {
   }[]
   attemptsSampled: boolean
   ruleChecks: { spend: number; calls: number }
+  /** Usage that machines reported for their local coding agents: the top lines by cost. Never part of the totals. */
+  localUsage: { user: string; tool: string; model: string; costUsd: number; inputTokens: number; outputTokens: number }[]
 }
 
 export interface RuleHit { rule_id: string; kind: string; action: 'block' | 'flag'; p_yes?: number; note?: string }
@@ -34,6 +36,9 @@ export interface LogDetail extends LogListRow {
 }
 
 export interface LogPage { rows: LogListRow[]; nextCursor: string | null }
+
+/** Lines the overview's local usage holds at most (local-usage.ts OVERVIEW_LINES). */
+export const LOCAL_USAGE_LINES = 10
 
 export interface FilterValues { namespaces: string[]; actors: string[]; owners: string[]; providers: string[]; models: string[] }
 
@@ -59,19 +64,18 @@ export function loadFilterValues(): Promise<FilterValues> {
   return filterValues
 }
 
-let people: Promise<Map<string, User>> | null = null
+/** A person as GET /people gives them: id and name only. */
+export interface Person { id: string; name: string }
 
-/**
- * People by user id, so a person reads as a name and not an id. Only an admin may list people;
- * for anyone else the map is empty and a person shows as a short id.
- */
-export function loadPeople(): Promise<Map<string, User>> {
-  if (session.state?.user?.role !== 'admin') return Promise.resolve(new Map())
-  people ??= api<{ items: User[] }>('/users', { query: { limit: 200 } })
-    .then((p) => new Map(p.items.map((u) => [u.id, u])))
+let people: Promise<Map<string, Person>> | null = null
+
+/** People by user id, so a person reads as a name and not an id. Every role may read the names. */
+export function loadPeople(): Promise<Map<string, Person>> {
+  people ??= api<{ people: Person[] }>('/people')
+    .then((p) => new Map(p.people.map((u) => [u.id, u])))
     .catch(() => {
       people = null
-      return new Map<string, User>()
+      return new Map<string, Person>()
     })
   return people
 }
@@ -107,21 +111,8 @@ export function loadAgentOwners(): Promise<Map<string, string>> {
   return agentOwners
 }
 
-/**
- * People to show by name: the admin's people list, plus each agent owner's email from the overview.
- * A viewer cannot list people, so for them an owner reads as an email instead of an id.
- */
-export function withOwnerEmails(people: Map<string, User>, o: Overview | null): Map<string, User> {
-  if (!o) return people
-  const out = new Map(people)
-  for (const w of o.agentsByOwner) {
-    if (!out.has(w.owner) && w.email) out.set(w.owner, { id: w.owner, email: w.email, name: w.email, role: 'viewer' })
-  }
-  return out
-}
-
 /** A user id that has no name to show: its first 8 characters. Agent names are short and kept whole. */
-export function actorName(id: string | null, peopleById: Map<string, User>): string | null {
+export function actorName(id: string | null, peopleById: Map<string, Person>): string | null {
   if (id === null) return null
   const p = peopleById.get(id)
   if (p) return p.name

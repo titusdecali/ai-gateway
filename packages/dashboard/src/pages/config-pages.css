@@ -54,7 +54,5 @@
 
 /* a switch in a table cell sits on the text line beside it */
 .cfg td .switch { margin: 0; vertical-align: -5px; }
-/* on dark the checked track is white, so the knob turns dark to stay visible */
-:root[data-theme="dark"] .cfg .switch:checked::after { background: var(--ground); }
 .cfg .kv-list, .cfg .kv dd { margin: 0; }
 .cfg .note p + p { margin-top: 4px; }
