@@ -60,5 +60,7 @@ export async function rotateMasterKey(db: Db, oldKey: MasterKey, newKey: MasterK
   }
   if (isD1(db)) await apply(db)
   else await db.transaction().execute(apply)
+  // A cached data key of the old value must not outlive the rotation.
+  for (const u of updates) oldKey.forget?.(u.row.wrapped_key)
   return report
 }

@@ -19,6 +19,8 @@ export interface MasterKey {
   /** Without a context, the old format is written. Only the `env` driver can do that. */
   wrap(dataKey: Uint8Array, context?: SecretContext): Promise<string>
   unwrap(wrapped: string, context?: SecretContext): Promise<Uint8Array>
+  /** Drops a cached data key. Called when a key row is retired, deleted, or moved to another master key. */
+  forget?(wrapped: string): void
 }
 
 const V2 = 'v2:'

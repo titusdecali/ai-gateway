@@ -12,9 +12,9 @@ The rule block checks each request before it goes to a provider. A rule can stop
 6. **The credential detector matches shapes.** It can match a string that is not a real key. It does not know every provider's key shape.
 7. **A judge model can be wrong, and text in the prompt can try to steer it.** The chat judge wraps the prompt in marker lines with a random token and tells the model to treat it as data. The Jev judge has no such split. Start each judged rule as `flag`, read the hits, and only then switch it to `block`.
 8. **An unsure judge answer never blocks a call.** It flags it.
-9. **With no judge model set, judged rules are skipped.** The call is flagged `judge_not_configured`.
+9. **With no judge model set at all, judged rules are skipped.** The call is flagged `judge_not_configured`. A judge model that is set but cannot be used (retired, its provider has no usable key, the key cannot be read, or its provider or model cap is reached) counts as a judge failure: the "on failure" setting decides, flag or block.
 10. **A long prompt is cut for the judge** to its newest messages. System messages are kept. The hit says `truncated`.
-11. **Judge calls cost money.** Each is logged under the namespace `gateway.rules`, with the caller as actor, and counts toward spend caps and alerts.
+11. **Judge calls cost money.** Each is logged under the namespace `gateway.rules`, with the caller as actor. It counts toward spend for token, actor, owner, provider, and whole-business caps and alerts. It does **not** count toward a cap or alert scoped to the caller's own namespace (for example `sales`), because the row is under `gateway.rules`. A judge call respects provider and model caps: a capped judge counts as a judge failure. The judge is asked only after the call's `request_id` is reserved, so a repeated id does not pay for a judge. A call the rule block rejects frees its id again.
 
 No judge model has been called in a real run of this release. See `docs/first-real-run.md`.
 

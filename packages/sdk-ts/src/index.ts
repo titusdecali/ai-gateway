@@ -151,6 +151,9 @@ export class GatewayStream implements AsyncIterable<string> {
   }
 }
 
+/** Calls whose request id is remembered for retries. Only the newest are kept. */
+const MAX_REMEMBERED_CALLS = 200
+
 export function createGateway(options: GatewayOptions) {
   const base = options.baseUrl.replace(/\/+$/, '')
   const doFetch = (...a: Parameters<typeof fetch>) => (options.fetch ?? globalThis.fetch)(...a)
@@ -209,8 +212,13 @@ export function createGateway(options: GatewayOptions) {
       return new GatewayStream(() => send('/v1/run', { method: 'POST', body: envelope(r, true) }))
     },
 
-    /** Settings for `new OpenAI(...)`. Each request gets a new `X-GW-Request-Id`. */
+    /** Settings for `new OpenAI(...)`. Each call gets a new `X-GW-Request-Id`, and the package's own retries of it keep that id. */
     openaiOptions(o: { namespace: string; tier?: Tier; purpose?: string }): OpenAIOptions {
+      // The OpenAI package retries a timeout, 429, or 5xx by itself, and marks a retry with the header
+      // `x-stainless-retry-count` (above 0). A retry must carry the id of the first attempt: the gateway
+      // accepts an id once, so a retry after a timeout cannot run (and bill) the call twice.
+      // Attempts of one call are matched by their body, which the package sends unchanged.
+      const lastId = new Map<string, string>()
       const defaultHeaders: Record<string, string> = { 'X-GW-Namespace': o.namespace }
       if (o.tier !== undefined) defaultHeaders['X-GW-Tier'] = o.tier
       if (o.purpose !== undefined) defaultHeaders['X-GW-Purpose'] = o.purpose
@@ -222,7 +230,18 @@ export function createGateway(options: GatewayOptions) {
         fetch: async (input, init) => {
           const headers = new Headers(input instanceof Request ? input.headers : undefined)
           if (init?.headers) new Headers(init.headers).forEach((v, k) => headers.set(k, v))
-          headers.set('x-gw-request-id', crypto.randomUUID())
+          const body = typeof init?.body === 'string' ? init.body : null
+          const retry = Number(headers.get('x-stainless-retry-count') ?? 0) > 0
+          let id = retry && body !== null ? lastId.get(body) : undefined
+          if (id === undefined) {
+            id = crypto.randomUUID()
+            if (body !== null) {
+              lastId.set(body, id)
+              // Bounded: the oldest entries go first.
+              if (lastId.size > MAX_REMEMBERED_CALLS) lastId.delete(lastId.keys().next().value!)
+            }
+          }
+          headers.set('x-gw-request-id', id)
           if (typeof options.token === 'function') headers.set('authorization', `Bearer ${await getToken()}`)
           return doFetch(input, { ...init, headers })
         },

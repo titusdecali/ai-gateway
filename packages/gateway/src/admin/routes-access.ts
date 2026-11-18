@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { TIERS } from '../catalog/tiers'
 import type { Deps } from '../pipeline'
 import {
-  createAdminToken, createKey, createNamespace, createOwnToken, createUser, deleteKey, deleteNamespace, drainKey, listKeys, listNamespaces,
+  createAdminToken, createKey, createNamespace, createOwnToken, createUser, deleteKey, deleteNamespace, drainKey, getGrant, listKeys, listNamespaces,
   listTokens, listUsers, MAX_TOKEN_HOURS, readPage, retireKey, revokeToken, setGrant, updateNamespace, updateUser,
 } from './access'
 import type { AdminApp } from './app'
@@ -56,9 +56,9 @@ export const accessRoutes = (deps: Deps) => (app: AdminApp): void => {
     const body = await readBody(c, z.strictObject({ hours: z.number().int().min(1).max(720) }))
     return c.json(await drainKey(deps.db, c.req.param('id'), body.hours, deps.now()))
   })
-  app.post('/keys/:id/retire', admin, async (c) => c.json(await retireKey(deps.db, c.req.param('id'))))
+  app.post('/keys/:id/retire', admin, async (c) => c.json(await retireKey(deps.db, c.req.param('id'), deps.masterKey)))
   app.delete('/keys/:id', admin, async (c) => {
-    await deleteKey(deps.db, c.req.param('id'))
+    await deleteKey(deps.db, c.req.param('id'), deps.masterKey)
     return c.json({ ok: true })
   })
 
@@ -87,6 +87,7 @@ export const accessRoutes = (deps: Deps) => (app: AdminApp): void => {
     const body = await readBody(c, z.strictObject({ name: text(100).optional(), role: role.optional(), disabled: z.boolean().optional() }))
     return c.json(await updateUser(deps.db, c.req.param('id'), body, deps.now()))
   })
+  app.get('/users/:id/grant', admin, async (c) => c.json(await getGrant(deps.db, c.req.param('id'))))
   app.put('/users/:id/grant', admin, async (c) => {
     const body = await readBody(c, z.strictObject({ allowedNamespaces: patterns, allowedTiers: tiers.nullable(), maxTtlHours: z.number().int().min(1).max(MAX_TOKEN_HOURS) }))
     return c.json(await setGrant(deps.db, c.req.param('id'), body, deps.now()))

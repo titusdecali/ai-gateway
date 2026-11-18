@@ -1,5 +1,6 @@
 import { sql, type Expression, type ExpressionBuilder, type SqlBool } from 'kysely'
 import type { CallLogRow, CallStatus, DB, Db } from '../db/types'
+import { inChunks } from '../db/d1'
 import { fail } from '../errors'
 import { topLocalUsage, type LocalUsageLine } from './local-usage'
 import { RULES_NAMESPACE } from '../rules/run'
@@ -23,6 +24,8 @@ const SERIES_NAMESPACES = 8
 const TOP_N = 10
 /** Owners and providers are few. These caps only bound a bad case. */
 const MAX_OWNERS = 100
+/** Owner ids per own-calls query. The filter binds up to a dozen more values, and D1 allows 100 in all. */
+const OWN_CALLS_CHUNK = 50
 const MAX_PROVIDERS = 50
 /** The filter bar looks back this far, and lists at most this many values per field. */
 const FILTER_LOOKBACK_MS = 90 * DAY_MS
@@ -228,14 +231,17 @@ async function agentsByOwner(db: Db, f: ReportFilter): Promise<Overview['agentsB
   if (rows.length === 0) return []
   const ids = rows.map((r) => String(r.owner_id))
   // The owner's own calls: no owner_id, the owner's user id as actor_id. Same rows as the owner scope in spend.ts.
-  const [users, own] = await Promise.all([
-    db.selectFrom('users').select(['id', 'email']).where('id', 'in', ids).execute(),
-    db.selectFrom('call_logs')
-      .where((eb) => where(eb, f, 'include')).where('owner_id', 'is', null).where('actor_id', 'in', ids)
+  // D1 binds at most 100 values per statement. The own-calls query also binds the filter, so its chunks are smaller.
+  const users: { id: string; email: string }[] = []
+  const own: { actor_id: string | null; spend: unknown; calls: unknown }[] = []
+  for (const part of inChunks(ids)) users.push(...await db.selectFrom('users').select(['id', 'email']).where('id', 'in', part).execute())
+  for (const part of inChunks(ids, OWN_CALLS_CHUNK)) {
+    own.push(...await db.selectFrom('call_logs')
+      .where((eb) => where(eb, f, 'include')).where('owner_id', 'is', null).where('actor_id', 'in', part)
       .groupBy('actor_id')
       .select((eb) => ['actor_id', spendSum(eb).as('spend'), callCount().as('calls')])
-      .execute(),
-  ])
+      .execute())
+  }
   const email = new Map(users.map((u) => [u.id, u.email]))
   const ownBy = new Map(own.map((r) => [String(r.actor_id), r]))
   return rows.map((r) => {

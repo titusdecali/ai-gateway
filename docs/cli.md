@@ -24,13 +24,15 @@ Expected output, on standard error:
 
 ```
 Your code: BYYC7X2V
-Open this address and approve the sign-in if the code matches:
-  https://gateway.example.com/admin/cli?code=BYYC7X2V
+Open this address, type this code, and approve the sign-in if it matches this terminal:
+  https://gateway.example.com/admin/cli
 Waiting for approval...
 Signed in as dev@example.com.
 ```
 
-The tool opens the address in your browser. Sign in there if you are not signed in, check that the code matches the one in your terminal, and click Approve. There is no local web server, so this works over SSH and in containers. Add `--no-browser` to print the address and not open it. Then open it on any machine.
+The tool opens the address in your browser. Sign in there if you are not signed in, type the code from your terminal into the page, and click Approve. The address has no code in it on purpose: someone who sends you a link cannot make you approve their sign-in by accident. The page shows how long ago the request was made. Do not approve a code you did not start yourself. You get 10 wrong tries per 10 minutes. There is no local web server, so this works over SSH and in containers. Add `--no-browser` to print the address and not open it. Then open it on any machine.
+
+The tool opens only an address on the gateway's own host, and it starts the browser without a shell. It refuses an `http://` gateway address unless the host is `localhost`, `127.0.0.1`, or `[::1]`, because the session would cross the network in clear text. `--insecure-http` overrides this. Avoid it.
 
 The request lasts 10 minutes. The CLI session lasts 12 hours and has your role. It is saved in a file only you can read: `$XDG_CONFIG_HOME/ai-gateway/session.json`, or `~/.config/ai-gateway/session.json`, or `%APPDATA%\ai-gateway\session.json` on Windows. The tool never prints it.
 

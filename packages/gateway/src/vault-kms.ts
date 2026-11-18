@@ -10,9 +10,12 @@
 // - Service account token: https://developers.google.com/identity/protocols/oauth2/service-account
 
 import { AwsClient } from 'aws4fetch'
+import { cachedMasterKey } from './vault-cache'
 import { b64, contextBytes, envMasterKey, packWrapped, unb64, unpackWrapped, type MasterKey, type MasterKeyDriver, type SecretContext } from './vault'
 
 const DATA_KEY_BYTES = 32
+/** Longest wait for one key-store request. Without it, a hung key store would hold every gateway call. */
+export const KMS_TIMEOUT_MS = 5000
 
 function need(context: SecretContext | undefined, driver: MasterKeyDriver): SecretContext {
   if (!context) throw new Error(`The ${driver} master key needs the row id and provider. It cannot read or write the old format.`)
@@ -53,7 +56,7 @@ export function awsKmsMasterKey(o: AwsKmsOptions): MasterKey {
     let res: Response
     try {
       const signed = await aws.sign(url, { method: 'POST', headers: { 'Content-Type': 'application/x-amz-json-1.1', 'X-Amz-Target': `TrentService.${op}` }, body: text })
-      res = await o.fetch(signed.url, { method: 'POST', headers: Object.fromEntries(signed.headers), body: text })
+      res = await o.fetch(signed.url, { method: 'POST', headers: Object.fromEntries(signed.headers), body: text, signal: AbortSignal.timeout(KMS_TIMEOUT_MS) })
     } catch {
       // The underlying message can name a header or an address. Say only what failed.
       throw new Error(`AWS KMS ${op} could not be reached.`)
@@ -152,7 +155,7 @@ export function gcpKmsMasterKey(o: GcpKmsOptions): MasterKey {
     const form = new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${signingInput}.${b64url(signature)}` })
     let res: Response
     try {
-      res = await o.fetch(GOOGLE_TOKEN_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString() })
+      res = await o.fetch(GOOGLE_TOKEN_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString(), signal: AbortSignal.timeout(KMS_TIMEOUT_MS) })
     } catch {
       throw new Error('Google sign-in for the service account could not be reached.')
     }
@@ -168,7 +171,7 @@ export function gcpKmsMasterKey(o: GcpKmsOptions): MasterKey {
     const send = async (force: boolean) => {
       const bearer = await accessToken(force)
       try {
-        return await o.fetch(url, { method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+        return await o.fetch(url, { method: 'POST', headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(KMS_TIMEOUT_MS) })
       } catch {
         throw new Error(`Google Cloud KMS ${op} could not be reached.`)
       }
@@ -224,12 +227,12 @@ export async function masterKeyFromSpec(spec: string, s: MasterKeySources): Prom
     const secretAccessKey = s.env.AWS_SECRET_ACCESS_KEY
     if (!accessKeyId) throw new Error('GW_MASTER_KEY uses aws-kms:, so AWS_ACCESS_KEY_ID must be set.')
     if (!secretAccessKey) throw new Error('GW_MASTER_KEY uses aws-kms:, so AWS_SECRET_ACCESS_KEY must be set.')
-    return awsKmsMasterKey({ keyArn: text.slice('aws-kms:'.length), accessKeyId, secretAccessKey, sessionToken: s.env.AWS_SESSION_TOKEN || undefined, fetch: s.fetch })
+    return cachedMasterKey(awsKmsMasterKey({ keyArn: text.slice('aws-kms:'.length), accessKeyId, secretAccessKey, sessionToken: s.env.AWS_SESSION_TOKEN || undefined, fetch: s.fetch }), s.now)
   }
   if (text.startsWith('gcp-kms:')) {
     const serviceAccountJson = s.env.GCP_SERVICE_ACCOUNT_JSON
     if (!serviceAccountJson) throw new Error('GW_MASTER_KEY uses gcp-kms:, so GCP_SERVICE_ACCOUNT_JSON must be set.')
-    return gcpKmsMasterKey({ keyName: text.slice('gcp-kms:'.length), serviceAccountJson, fetch: s.fetch, now: s.now })
+    return cachedMasterKey(gcpKmsMasterKey({ keyName: text.slice('gcp-kms:'.length), serviceAccountJson, fetch: s.fetch, now: s.now }), s.now)
   }
   return envMasterKey(text)
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { overview, parseFilter } from '../src/admin/reports'
-import { csvCell, reportRoutes } from '../src/admin/routes-reports'
+import { csvCell, MAX_PEOPLE, reportRoutes } from '../src/admin/routes-reports'
 import type { CallLogRow } from '../src/db/types'
 import { addUser, client, signedIn } from './admin-helpers'
 import { measure } from '../src/spend'
@@ -394,4 +394,22 @@ test('roles: no session, viewer and engineer read, every route', async () => {
     const c = await signedIn(deps, email)
     for (const p of paths) expect((await c.get(p)).status, `${email} ${p}`).toBe(200)
   }
+})
+
+test('people: id and name only, for viewers and up, capped', async () => {
+  const { deps } = await setup()
+  await addUser(deps, 'v1', 'viewer')
+  await addUser(deps, 'u-mira', 'engineer', 'mira@example.com')
+  expect((await client(deps).get('/people')).status).toBe(401)
+  const c = await signedIn(deps, 'v1@example.com')
+  const res = await c.get('/people')
+  expect(res.status).toBe(200)
+  const body = (await res.json()) as { people: Record<string, unknown>[] }
+  const mira = body.people.find((p) => p.id === 'u-mira')
+  expect(mira).toEqual({ id: 'u-mira', name: 'u-mira' })
+  for (const p of body.people) expect(Object.keys(p).sort()).toEqual(['id', 'name'])
+  expect(JSON.stringify(body)).not.toContain('@')
+
+  for (let i = 0; i < MAX_PEOPLE + 5; i++) await addUser(deps, `p${String(i).padStart(4, '0')}`, 'viewer')
+  expect(((await (await c.get('/people')).json()) as { people: unknown[] }).people).toHaveLength(MAX_PEOPLE)
 })

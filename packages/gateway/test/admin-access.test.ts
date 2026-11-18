@@ -41,6 +41,7 @@ const ROUTES: Route[] = [
   ['get', '/users', undefined, 'admin'],
   ['post', '/users', { email: 'new@example.com', name: 'New', role: 'viewer' }, 'admin'],
   ['patch', '/users/v1', { name: 'V One' }, 'admin'],
+  ['get', '/users/e1/grant', undefined, 'admin'],
   ['put', '/users/e1/grant', { allowedNamespaces: ['billing.*'], allowedTiers: null, maxTtlHours: 24 }, 'admin'],
   ['get', '/tokens', undefined, 'engineer'],
   ['post', '/tokens', { label: 't', actorType: 'human', actorId: 'u1', allowedNamespaces: ['*'] }, 'admin'],
@@ -301,6 +302,16 @@ test('token lists page by limit and cursor', async () => {
 
 const grantFor = async (as: Ctx['as'], over: Record<string, unknown> = {}) =>
   as.admin.put('/users/e1/grant', { allowedNamespaces: ['billing.*', 'support'], allowedTiers: ['cheapest', 'free'], maxTtlHours: 24, ...over })
+
+test('GET /users/:id/grant: null before a grant, the saved grant after, 404 for no such user', async () => {
+  const { as } = await setup()
+  expect(await json(await as.admin.get('/users/e1/grant'))).toEqual({ grant: null })
+  await grantFor(as, { allowedTiers: ['cheapest'], maxTtlHours: 12 })
+  expect(await json(await as.admin.get('/users/e1/grant'))).toEqual({
+    grant: { userId: 'e1', allowedNamespaces: ['billing.*', 'support'], allowedTiers: ['cheapest'], maxTtlHours: 12 },
+  })
+  expect((await as.admin.get('/users/nobody/grant')).status).toBe(404)
+})
 
 test('POST /tokens/mine gives a token inside the grant, and the lifetime defaults to the grant maximum', async () => {
   const { deps, as } = await setup()

@@ -83,6 +83,21 @@ class Stream:
             self._response.close()
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuses every redirect. urllib would copy the Authorization header to the new address, even on another host."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        raise GatewayError(
+            "redirect",
+            f"The gateway address answered with a redirect (HTTP {code}). The token was not sent on.",
+            "Use the final address of the gateway as the base URL, for example the https:// address.",
+            code,
+        )
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 class Gateway:
     def __init__(self, base_url: str, token: Token) -> None:
         self.base_url = base_url.rstrip("/")
@@ -103,7 +118,7 @@ class Gateway:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(self.base_url + path, data=data, headers=headers, method=method)
         try:
-            return urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS)
+            return _OPENER.open(req, timeout=TIMEOUT_SECONDS)
         except urllib.error.HTTPError as e:
             raise _error_from(e.code, e.read()) from None
         except OSError as e:  # URLError is a subclass of OSError.

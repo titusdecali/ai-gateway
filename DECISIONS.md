@@ -27,6 +27,7 @@ Sources: the "Choices made in this plan" lists in each plan file and the notes f
 ## Vault and tokens
 
 18. **Provider keys use envelope encryption.** Each key has its own data key, wrapped by the master key. Stored secrets carry a format version and are bound to their row id and provider, so a copied row does not decrypt elsewhere. Old rows still decrypt. Reason: the brief asks for envelope encryption, and binding stops row swapping.
+19a. **Key-store calls have a 5 second limit, and unwrapped data keys are cached in memory** for 5 minutes (at most 500, keyed by the wrapped value and its row, dropped when a key row is retired, deleted, or rotated). Reason: a hung or slow key store must not hold every call, and every call must not make a key-store request. Cost: a key removed at the key store can still be used by a running gateway for up to 5 minutes.
 19. **The master key can be a base64 value in `GW_MASTER_KEY`, `aws-kms:<arn>`, or `gcp-kms:<name>`.** `rotate-master-key` moves every secret to a new master key. Cost: AWS KMS needs static credentials in the environment. Role lookup on ECS or EC2 is not built. `rotate-master-key` cannot reach a D1 database.
 20. **`last4` is empty for a secret shorter than 12 characters,** and an empty secret is refused. Reason: for a short secret, 4 characters reveal a third or more of it.
 21. **Gateway tokens are stored as SHA-256 hashes only,** and shown once. Reason: the token is 32 random bytes, so a plain hash is enough and no slow hash is needed.
@@ -92,7 +93,7 @@ Sources: the "Choices made in this plan" lists in each plan file and the notes f
 69. **Input size is estimated as characters divided by 4.** Reason: exact counts need each provider's tokenizer.
 70. **A deny pattern is a JavaScript regular expression of at most 500 characters,** run on the first and last 200,000 characters of the prompt. Reason: JavaScript cannot stop a slow expression. Cost: a badly written pattern slows calls in its scope. The test box shows the time.
 71. **The default judge is a chat model returning JSON, not Jev.** Reason: Jev's endpoint is marked alpha on OpenRouter and has no default model list. Jev stays an adapter an admin can pick. Cost: the chat judge costs more per check.
-72. **The judge is never chosen for the admin.** With no judge model set, judged rules are skipped and the call is flagged `judge_not_configured`. Reason: the gateway must not spend money on a model nobody picked.
+72. **The judge is never chosen for the admin.** With no judge model set at all, judged rules are skipped and the call is flagged `judge_not_configured`. A judge model that is set but cannot be used (retired, no usable key, unreadable key, or capped by a provider or model cap) is a judge failure, and the admin's "on failure" setting decides. Reason: a block rule must not stop blocking the day a judge key is retired. The request_id is reserved before the first judge call and freed when the rule block rejects the call, so a repeated id never pays for a judge. Reason: the gateway must not spend money on a model nobody picked.
 73. **An unsure judge answer never blocks a call.** A judge failure follows an admin setting: flag (default) or block. A missing judge answer counts as unsure.
 74. **Model rules change the candidate list.** A call is blocked only when no model is left. A caller who sets no output limit gets the lowest limit in scope.
 75. **Namespaces under `gateway` are reserved.** A caller who names one gets `namespace_not_registered`. Judge calls are logged under `gateway.rules` and count toward spend.
@@ -125,11 +126,13 @@ Sources: the "Choices made in this plan" lists in each plan file and the notes f
 
 ## CLI and helpers
 
+96a. **The terminal sign-in link carries no code.** The person types the code from their terminal into the page, which shows how long ago the request was made. Lookups are limited to 10 wrong tries per user per 10 minutes. Reason: a link sent by an attacker must not be approvable by a click. Cost: the person types 8 characters. The tool also refuses `http://` for remote hosts (`--insecure-http` overrides) and opens the browser without a shell, only on the gateway's own origin.
 96. **`gw login` is a device-style flow.** The terminal shows a code, the person approves it in the dashboard, and the terminal gets its own 12-hour session. Reason: it works over SSH and in containers, with no open port. Cost: one extra click.
 97. **`gw token` makes a short-lived token inside the engineer's grant** through `POST /admin/api/tokens/mine`.
 98. **`gw usage import` runs ccusage at a pinned version** through `bunx`, `pnpm dlx`, or `npx`. Reason: ccusage reads each tool's local log format and changes often. Its JSON is read tolerantly (three shapes). A row missing a field is skipped and counted, never guessed. To be checked on a real machine.
 99. **Imports are idempotent.** A row is identified by user, day, tool, and model, and the same day again replaces it.
 100. **Local usage is stored and shown apart,** and never counted in spend totals, caps, or alerts. Reason: a machine reports it, and the gateway does not measure it.
+101a. **Request ids and redirects in the helpers.** The TypeScript helper keeps one request id for a call across the OpenAI package's own retries. The Python helper refuses redirects. Reason: a retry must not run a billed call twice, and a redirect must not carry the token to another host.
 101. **The helpers have no dependencies.** TypeScript: `fetch` only. Python: the standard library only, Python 3.10 or newer, `openai` an optional extra.
 102. **The CLI keeps its session in a file with mode 0600** in the user's config directory, and never prints a session.
 
@@ -139,6 +142,7 @@ Sources: the "Choices made in this plan" lists in each plan file and the notes f
 104. **`/healthz` checks the database** with one query and a 3-second limit, and answers 503 when it fails.
 105. **Shutdown waits up to 25 seconds** for open calls and deferred log writes, then closes the database and exits 0.
 106. **Migrations take a lock on Postgres** (`pg_advisory_xact_lock`), so servers that start together run each one once.
+106a. **Entries that start often (Vercel, Workers) leave a live setup code alone.** Reason: the owner reads the code from the log and must be able to use it. A restart of the long-running server still makes a new one.
 107. **Every always-on server runs its own job timer.** Database locks stop double runs. An outside scheduler is needed only on hosts that sleep (Vercel, Cloud Run, Workers), through `POST /internal/jobs` with `CRON_SECRET`, or the Worker's scheduled handler.
 108. **`?pgbouncer=true` on `DATABASE_URL`** turns prepared statements off, for a database behind a transaction-mode pooler.
 109. **Vercel runs the gateway as a Node function** through `@hono/node-server`'s request listener (`hono/vercel` is deprecated). Each copy opens at most 3 database connections. Vercel Cron sends GET, so the jobs route accepts GET and POST.

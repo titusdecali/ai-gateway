@@ -3,7 +3,7 @@
 // So it does not import ./boot (node:fs, SMTP), ./db/open (native and Postgres drivers), or ./server.
 
 import { buildOidcClients } from './admin/oidc'
-import { ensureSetupCode, needsSetup } from './admin/signin'
+import { ensureSetupCodeIfNoneLive, needsSetup } from './admin/signin'
 import type { Dashboard } from './admin/static'
 import { createApp } from './app'
 import { readConfig } from './config'
@@ -34,12 +34,6 @@ export interface WorkerOptions {
   /** Used for every outgoing call: providers, email, KMS. Tests pass a fake. */
   fetch?: typeof fetch
   now?: () => number
-}
-
-// A setup code lasts 24 hours (SETUP_CODE_TTL_MS). One that is still live is left alone.
-async function hasLiveSetupCode(db: Db, now: number): Promise<boolean> {
-  const row = await db.selectFrom('login_codes').select('code_hash').where('purpose', '=', 'setup').where('used_at', 'is', null).where('expires_at', '>', now).executeTakeFirst()
-  return row !== undefined
 }
 
 function assetsDashboard(assets: WorkerEnv['ASSETS']): Dashboard {
@@ -95,8 +89,8 @@ export function createWorker(options: WorkerOptions = {}) {
       defer: (p) => ctx.waitUntil(p),
     }
     // While no user exists, the first admin is created with a one-time code, printed to the Worker log.
-    if (await needsSetup(db) && !(await hasLiveSetupCode(db, now()))) {
-      const code = await ensureSetupCode(deps)
+    if (await needsSetup(db)) {
+      const code = await ensureSetupCodeIfNoneLive(deps)
       if (code) console.log(`Setup code: ${code} (open ${config.publicUrl ?? 'your Worker address'}/admin to finish setup)`)
     }
     const jobDeps: JobDeps = { db, masterKey: deps.masterKey, fetch: doFetch, now, email, publicUrl: config.publicUrl, emailFrom: config.emailFrom }

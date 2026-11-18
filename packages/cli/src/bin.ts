@@ -4,12 +4,10 @@ import { homedir } from 'node:os'
 import { configDirFor } from './config.ts'
 import type { Env } from './env.ts'
 import { run } from './main.ts'
+import { browserCommand } from './open.ts'
 
 function openBrowser(url: string): void {
-  const [file, args]: [string, string[]] =
-    process.platform === 'darwin' ? ['open', [url]]
-    : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url.replaceAll('&', '^&')]]
-    : ['xdg-open', [url]]
+  const [file, args] = browserCommand(url, process.platform)
   const child = spawn(file, args, { detached: true, stdio: 'ignore' })
   // No browser program is not an error here. The address is already printed.
   child.on('error', () => {})

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { run } from '../src/main.ts'
 import { json, makeEnv, NOW, signIn } from './helpers.ts'
 
-const start = json({ deviceCode: 'dev_SECRETCODE', userCode: 'ABCD2345', verifyUrl: 'https://gw.test/admin/cli?code=ABCD2345', intervalSeconds: 2, expiresInSeconds: 600 })
+const start = json({ deviceCode: 'dev_SECRETCODE', userCode: 'ABCD2345', verifyUrl: 'https://gw.test/admin/cli', intervalSeconds: 2, expiresInSeconds: 600 })
 const pending = json({ state: 'pending' })
 const approved = json({ state: 'ok', session: 'gws_SESSIONSECRET', expiresAt: NOW + 12 * 3_600_000, user: { email: 'a@example.com', role: 'engineer' } })
 
@@ -13,7 +13,7 @@ describe('gw login', () => {
     const t = makeEnv({ 'POST /admin/api/cli/login': start, 'POST /admin/api/cli/login/poll': [pending, pending, approved] })
     expect(await run(['login', '--url', 'https://gw.test/'], t.env)).toBe(0)
     expect(t.sleeps).toEqual([2000, 2000])
-    expect(t.opened).toEqual(['https://gw.test/admin/cli?code=ABCD2345'])
+    expect(t.opened).toEqual(['https://gw.test/admin/cli'])
     const polls = t.calls.filter((c) => c.path.endsWith('/poll'))
     expect(polls).toHaveLength(3)
     expect(polls[0]!.body).toEqual({ deviceCode: 'dev_SECRETCODE' })
@@ -21,7 +21,8 @@ describe('gw login', () => {
     for (const c of t.calls) expect(c.headers.get('x-gw-csrf')).toBe('1')
     // The person sees the code and the address. Nothing secret is printed.
     expect(t.err()).toContain('ABCD2345')
-    expect(t.err()).toContain('https://gw.test/admin/cli?code=ABCD2345')
+    expect(t.err()).toContain('https://gw.test/admin/cli')
+    expect(t.err()).toContain('type this code')
     expect(t.out()).toBe('')
     for (const text of [t.out(), t.err()]) {
       expect(text).not.toContain('gws_SESSIONSECRET')
@@ -36,7 +37,7 @@ describe('gw login', () => {
     const t = makeEnv({ 'POST /admin/api/cli/login': start, 'POST /admin/api/cli/login/poll': approved })
     expect(await run(['login', '--url', 'https://gw.test', '--no-browser'], t.env)).toBe(0)
     expect(t.opened).toEqual([])
-    expect(t.err()).toContain('https://gw.test/admin/cli?code=ABCD2345')
+    expect(t.err()).toContain('https://gw.test/admin/cli')
   })
 
   it('fails when the request expires, and saves nothing', async () => {
@@ -53,6 +54,31 @@ describe('gw login', () => {
     })
     expect(await run(['login', '--url', 'https://gw.test'], t.env)).toBe(1)
     expect(t.err()).toContain('too long')
+  })
+
+  it('refuses http:// for a remote host, and allows it for localhost or with --insecure-http', async () => {
+    const routes = { 'POST /admin/api/cli/login': json({ deviceCode: 'd', userCode: 'ABCD2345', verifyUrl: 'http://gw.test/admin/cli', intervalSeconds: 2 }), 'POST /admin/api/cli/login/poll': approved }
+    const bad = makeEnv(routes)
+    expect(await run(['login', '--url', 'http://gw.test'], bad.env)).toBe(2)
+    expect(bad.err()).toContain('--insecure-http')
+    expect(bad.calls).toEqual([])
+    const ok = makeEnv(routes)
+    expect(await run(['login', '--url', 'http://gw.test', '--insecure-http'], ok.env)).toBe(0)
+    for (const host of ['http://localhost:8787', 'http://127.0.0.1:8787', 'http://[::1]:8787']) {
+      const t = makeEnv({ 'POST /admin/api/cli/login': json({ deviceCode: 'd', userCode: 'ABCD2345', verifyUrl: `${host}/admin/cli`, intervalSeconds: 2 }), 'POST /admin/api/cli/login/poll': approved })
+      expect(await run(['login', '--url', host], t.env), host).toBe(0)
+    }
+  })
+
+  it('never opens an address that is not on the gateway host', async () => {
+    for (const verifyUrl of ['https://evil.test/admin/cli', 'javascript:alert(1)', 'https://gw.test.evil.test/x', 'https://gw.test:444/admin/cli', 'file:///etc/passwd']) {
+      const t = makeEnv({ 'POST /admin/api/cli/login': json({ deviceCode: 'd', userCode: 'ABCD2345', verifyUrl, intervalSeconds: 2 }), 'POST /admin/api/cli/login/poll': approved })
+      expect(await run(['login', '--url', 'https://gw.test'], t.env), verifyUrl).toBe(0)
+      // The address from the gateway is not trusted. The tool uses its own: the gateway address plus /admin/cli.
+      expect(t.opened, verifyUrl).toEqual(['https://gw.test/admin/cli'])
+      expect(t.err(), verifyUrl).not.toContain(verifyUrl)
+      expect(t.err()).toContain('https://gw.test/admin/cli')
+    }
   })
 
   it('uses the saved address when --url is missing', async () => {

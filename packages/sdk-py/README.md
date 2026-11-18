@@ -93,6 +93,10 @@ Without a tier, pass a real model name.
 
 If your token is a function, `openai_kwargs` reads it once. Build the client again when the token expires.
 
+## Redirects
+
+The helper does not follow redirects. If the gateway address answers with a redirect, it raises `GatewayError` with code `redirect` and sends the token nowhere. Use the final address (for example the `https://` one) as the base URL.
+
 ## Tests
 
 ```sh

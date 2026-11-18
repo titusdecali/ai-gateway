@@ -19,7 +19,7 @@ export function cliRoutes(deps: Deps): (app: AdminApp) => void {
       if (!made) throw fail('rate_limited', 'Too many sign-in requests were started in the last minute.', 'Wait a minute and run the command again.')
       const base = (deps.publicUrl ?? new URL(c.req.url).origin).replace(/\/+$/, '')
       return c.json({
-        deviceCode: made.deviceCode, userCode: made.userCode, verifyUrl: `${base}/admin/cli?code=${made.userCode}`,
+        deviceCode: made.deviceCode, userCode: made.userCode, verifyUrl: `${base}/admin/cli`,
         intervalSeconds: CLI_POLL_INTERVAL_SECONDS, expiresInSeconds: CLI_LOGIN_TTL_MS / 1000,
       })
     })
@@ -35,7 +35,7 @@ export function cliRoutes(deps: Deps): (app: AdminApp) => void {
     const notFound = () => fail('not_found', 'No sign-in request has this code, or it has run out.', 'Run the command in the terminal again and use the new code.')
 
     app.get('/cli/login/:userCode', viewer, async (c) => {
-      const found = await findCliLogin(deps, c.req.param('userCode'))
+      const found = await findCliLogin(deps, c.req.param('userCode'), c.get('user').id)
       if (!found) throw notFound()
       return c.json(found)
     })

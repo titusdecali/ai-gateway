@@ -1,4 +1,5 @@
 import type { UserRow } from '../db/types'
+import { fail } from '../errors'
 import type { Deps } from '../pipeline'
 import { hashToken } from '../tokens'
 import { createSession, HEADER_SESSION_PREFIX, normalizeCode, randomCode, randomValue } from './session'
@@ -13,6 +14,23 @@ export const CLI_LOGIN_TTL_MS = 10 * 60 * 1000
 export const MAX_CLI_LOGINS_PER_MINUTE = 20
 // Slow enough to be cheap for the gateway, fast enough that the person sees the result at once.
 export const CLI_POLL_INTERVAL_SECONDS = 3
+
+// 31^8 codes make a guess hopeless, but the page is open to every signed-in user. Ten wrong tries is plenty for typing mistakes.
+export const MAX_WRONG_USER_CODES = 10
+const WRONG_CODE_WINDOW_MS = 10 * 60 * 1000
+const wrongKey = (userId: string) => `cli:${userId}`
+
+/** Throws rate_limited when this user has typed too many wrong user codes lately. */
+async function checkLookupLimit(deps: LoginDeps, userId: string): Promise<void> {
+  const wrong = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
+    .where('email', '=', wrongKey(userId)).where('purpose', '=', 'wrong_try').where('created_at', '>', deps.now() - WRONG_CODE_WINDOW_MS).executeTakeFirst()
+  if (Number(wrong?.n ?? 0) >= MAX_WRONG_USER_CODES) throw fail('rate_limited', 'Too many wrong sign-in codes were typed.', 'Wait 10 minutes, then type the code shown in your terminal.')
+}
+
+async function noteWrongCode(deps: LoginDeps, userId: string): Promise<void> {
+  const now = deps.now()
+  await deps.db.insertInto('login_codes').values({ code_hash: await hashToken(`wrong:${crypto.randomUUID()}`), email: wrongKey(userId), purpose: 'wrong_try', data: null, created_at: now, expires_at: now + WRONG_CODE_WINDOW_MS, used_at: null }).execute()
+}
 
 type LoginDeps = Pick<Deps, 'db' | 'now'>
 
@@ -35,22 +53,27 @@ export async function startCliLogin(deps: LoginDeps): Promise<{ deviceCode: stri
 export type CliLoginState = 'pending' | 'approved'
 
 /** The live request with this user code, or null. A claimed or expired request is not live. */
-export async function findCliLogin(deps: LoginDeps, typedUserCode: string): Promise<{ userCode: string; createdAt: number; state: CliLoginState } | null> {
+export async function findCliLogin(deps: LoginDeps, typedUserCode: string, userId: string): Promise<{ userCode: string; createdAt: number; ageSeconds: number; state: CliLoginState } | null> {
   const now = deps.now()
+  await checkLookupLimit(deps, userId)
   const userCode = normalizeCode(typedUserCode)
   const r = await deps.db.selectFrom('cli_logins').select(['created_at', 'approved_at'])
     .where('user_code', '=', userCode).where('expires_at', '>', now).where('claimed_at', 'is', null)
     .orderBy('created_at', 'desc').executeTakeFirst()
-  return r ? { userCode, createdAt: r.created_at, state: r.approved_at === null ? 'pending' : 'approved' } : null
+  if (!r) { await noteWrongCode(deps, userId); return null }
+  return { userCode, createdAt: r.created_at, ageSeconds: Math.max(0, Math.floor((now - r.created_at) / 1000)), state: r.approved_at === null ? 'pending' : 'approved' }
 }
 
 /** Binds a pending request to the user. One conditional write, so two approvals cannot both win. */
 export async function approveCliLogin(deps: LoginDeps, typedUserCode: string, userId: string): Promise<boolean> {
   const now = deps.now()
+  await checkLookupLimit(deps, userId)
   const r = await deps.db.updateTable('cli_logins').set({ user_id: userId, approved_at: now })
     .where('user_code', '=', normalizeCode(typedUserCode)).where('expires_at', '>', now)
     .where('approved_at', 'is', null).where('claimed_at', 'is', null).executeTakeFirst()
-  return Number(r.numUpdatedRows) > 0
+  if (Number(r.numUpdatedRows) > 0) return true
+  await noteWrongCode(deps, userId)
+  return false
 }
 
 export type CliPoll =

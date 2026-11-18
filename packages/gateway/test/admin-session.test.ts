@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { SESSION_TTL_MS } from '../src/admin/session'
-import { ensureSetupCode, MAX_CODES_PER_HOUR, SIGNIN_CODE_TTL_MS } from '../src/admin/signin'
+import { ensureSetupCode, ensureSetupCodeIfNoneLive, MAX_CODES_PER_HOUR, SIGNIN_CODE_TTL_MS } from '../src/admin/signin'
 import { runJobs } from '../src/jobs'
 import { addUser, client, codeIn, mailbox, signedIn } from './admin-helpers'
 import { makeDeps, seed } from './helpers'
@@ -307,4 +307,19 @@ test('two admins who demote each other at the same moment: exactly one request w
   expect([r1.status, r2.status].sort()).not.toEqual([200, 200])
   const admins = await deps.db.selectFrom('users').select('id').where('role', '=', 'admin').where('disabled_at', 'is', null).execute()
   expect(admins.length).toBeGreaterThanOrEqual(1)
+})
+
+test('an entry that starts often leaves a live setup code alone', async () => {
+  const { deps, advance } = await makeDeps()
+  const first = await ensureSetupCodeIfNoneLive(deps)
+  expect(first).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
+  expect(await ensureSetupCodeIfNoneLive(deps)).toBeNull()
+  expect((await client(deps).post('/setup', { code: first!, email: 'a@example.com', name: 'A' })).status).toBe(200)
+  // After setup there is nothing to make. With a dead code and no user, a new one is made.
+  const other = await makeDeps()
+  const code = await ensureSetupCodeIfNoneLive(other.deps)
+  other.advance(24 * 60 * 60 * 1000 + 1)
+  expect(await ensureSetupCodeIfNoneLive(other.deps)).not.toBeNull()
+  expect(code).not.toBeNull()
+  void advance
 })

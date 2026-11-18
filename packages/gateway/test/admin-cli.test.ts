@@ -47,13 +47,14 @@ test('login: start, approve in the browser, poll gives a gws_ session once', asy
   const s = await start(deps)
   expect(s.deviceCode.length).toBeGreaterThanOrEqual(40)
   expect(s.userCode).toMatch(/^[A-HJ-KM-NP-Z2-9]{8}$/)
-  expect(s.verifyUrl).toBe(`https://gw.example.com/admin/cli?code=${s.userCode}`)
+  // The link carries no code. The person types the code from their terminal into the page.
+  expect(s.verifyUrl).toBe('https://gw.example.com/admin/cli')
   expect(s.expiresInSeconds).toBe(CLI_LOGIN_TTL_MS / 1000)
   expect(s.intervalSeconds).toBeGreaterThan(0)
   expect(await poll(deps, s.deviceCode)).toEqual({ state: 'pending' })
 
   const browser = await signedIn(deps)
-  expect(await (await browser.get(`/cli/login/${s.userCode}`)).json()).toEqual({ userCode: s.userCode, createdAt: deps.now(), state: 'pending' })
+  expect(await (await browser.get(`/cli/login/${s.userCode}`)).json()).toEqual({ userCode: s.userCode, createdAt: deps.now(), ageSeconds: 0, state: 'pending' })
   expect((await browser.post(`/cli/login/${s.userCode.toLowerCase()}/approve`)).status).toBe(200)
   expect((await (await browser.get(`/cli/login/${s.userCode}`)).json() as any).state).toBe('approved')
 
@@ -360,4 +361,30 @@ test('overview: localUsage lists top lines for the filter range, apart from the 
   expect(body.series).toEqual(before.series)
   expect(await measure(deps.db, { type: 'all', value: '' }, 'spend', 0, deps.now() + 1)).toBe(0)
   expect(await measure(deps.db, { type: 'owner', value: 'eve' }, 'calls', 0, deps.now() + 1)).toBe(0)
+})
+
+test('the approve page shows how long ago the request was made', async () => {
+  const { deps, advance } = await setup()
+  const browser = await signedIn(deps)
+  const s = await start(deps)
+  advance(95_000)
+  expect(((await (await browser.get(`/cli/login/${s.userCode}`)).json()) as any).ageSeconds).toBe(95)
+})
+
+test('10 wrong user codes in 10 minutes lock lookups for that user, and the right code then fails too', async () => {
+  const { deps, advance } = await setup()
+  const browser = await signedIn(deps)
+  const s = await start(deps)
+  for (let i = 0; i < 10; i++) expect((await browser.get('/cli/login/AAAAAAAA')).status).toBe(404)
+  const locked = await browser.get(`/cli/login/${s.userCode}`)
+  expect(locked.status).toBe(429)
+  expect(((await locked.json()) as any).error.code).toBe('rate_limited')
+  expect((await browser.post(`/cli/login/${s.userCode}/approve`)).status).toBe(429)
+  // Another signed-in user is not affected.
+  await addUser(deps, 'eve', 'engineer')
+  const eve = await signedIn(deps, 'eve@example.com')
+  expect((await eve.get(`/cli/login/${s.userCode}`)).status).toBe(200)
+  advance(10 * 60 * 1000 + 1)
+  const fresh = await start(deps)
+  expect((await browser.get(`/cli/login/${fresh.userCode}`)).status).toBe(200)
 })

@@ -184,6 +184,25 @@ describe('openaiOptions', () => {
     expect(a!.get('x-gw-namespace')).toBe('a')
   })
 
+  it('keeps one request id across the OpenAI package\'s own retries of a call', async () => {
+    const f = fake(json({}))
+    const gw = createGateway({ baseUrl: 'https://gw', token: 'gw_abc', fetch: f.fetch })
+    const o = gw.openaiOptions({ namespace: 'a' })
+    const body = '{"messages":[{"role":"user","content":"hi"}]}'
+    const first = { method: 'POST', headers: { 'x-stainless-retry-count': '0' }, body }
+    await o.fetch('https://gw/v1/chat/completions', first)
+    await o.fetch('https://gw/v1/chat/completions', { ...first, headers: { 'x-stainless-retry-count': '1' } })
+    await o.fetch('https://gw/v1/chat/completions', { ...first, headers: { 'x-stainless-retry-count': '2' } })
+    // A different call, and the same text sent again as a new call, each get a new id.
+    await o.fetch('https://gw/v1/chat/completions', { method: 'POST', headers: { 'x-stainless-retry-count': '0' }, body: '{"other":1}' })
+    await o.fetch('https://gw/v1/chat/completions', first)
+    const ids = f.calls.map((c) => c.headers.get('x-gw-request-id'))
+    expect(ids[1]).toBe(ids[0])
+    expect(ids[2]).toBe(ids[0])
+    expect(ids[3]).not.toBe(ids[0])
+    expect(ids[4]).not.toBe(ids[0])
+  })
+
   it('uses a token function in the fetch it returns', async () => {
     const f = fake(json({}))
     let n = 0

@@ -7,10 +7,13 @@
 // - An Anthropic outage 9 days ago: for three hours most Anthropic attempts answer 529, and calls fall back to OpenAI.
 // - A daily cap on the agent outreach-drafter that is over its limit today. Calls after it was reached are rejected.
 // - Three rules with hits: card numbers (block), API keys (flag), and a judged rule (flag) whose judge calls are logged.
+//   The judge is openai/gpt-4.1-mini: the chat judge cannot call a model from the provider "anthropic" (routes-config.ts).
+// - Two weeks of local coding-agent use that Mira's and Tomás's machines reported. It is kept apart and never counted in spend.
 // Every figure comes from a seeded random generator, so two runs at the same time give the same rows.
 import { evaluateRules } from '../src/alerts/evaluate'
 import { createAlertRule } from '../src/alerts/rules'
 import { createKey, createNamespace, createUser } from '../src/admin/access'
+import { dayOf, storeLocalUsage, type LocalUsageInput } from '../src/admin/local-usage'
 import { costOf } from '../src/cost'
 import type { CallStatus, CatalogModelRow, Db } from '../src/db/types'
 import { newLogDraft, writeLog, type Attempt, type LogDraft } from '../src/logs'
@@ -51,6 +54,9 @@ const MODELS = [
   { id: 'anthropic/claude-sonnet-4-5', provider: 'anthropic', provider_model_id: 'claude-sonnet-4-5', input_price: 3, output_price: 15, cached_input_price: 0.3, context_window: 200_000, quality: 86, speed: 58 },
 ] as const
 type ModelId = (typeof MODELS)[number]['id']
+
+/** The judge for the judged rule. The chat judge speaks the OpenAI chat format, so not an anthropic model. */
+const JUDGE_MODEL: ModelId = 'openai/gpt-4.1-mini'
 
 const KEY_LABEL: Record<string, string> = { openai: 'openai-main', anthropic: 'anthropic-main' }
 
@@ -114,6 +120,20 @@ const WORKLOADS: Workload[] = [
   },
 ]
 
+/** Days of local coding-agent use the demo reports. */
+const LOCAL_DAYS = 14
+/** Each person's local tools: how often a weekday has use, the day's fresh input tokens, and the list price per million (in, out). */
+const LOCAL_TOOLS = {
+  mira: [
+    { tool: 'claude-code', model: 'claude-sonnet-4-5', daysUsed: 0.9, input: [180_000, 420_000] as [number, number], price: [3, 15] as [number, number] },
+    { tool: 'codex', model: 'gpt-5-codex', daysUsed: 0.3, input: [60_000, 160_000] as [number, number], price: [1.25, 10] as [number, number] },
+  ],
+  tomas: [
+    { tool: 'claude-code', model: 'claude-opus-4-1', daysUsed: 0.6, input: [90_000, 240_000] as [number, number], price: [15, 75] as [number, number] },
+    { tool: 'claude-code', model: 'claude-sonnet-4-5', daysUsed: 0.8, input: [120_000, 300_000] as [number, number], price: [3, 15] as [number, number] },
+  ],
+}
+
 const NAMESPACES = ['support.chat', 'support.email', 'billing.invoices', 'sales.outreach', 'ops.customs-docs', 'eng.code-review']
 
 /** The cap that is over its limit today: outreach-drafter may spend this much per UTC day. */
@@ -173,7 +193,7 @@ export async function seedDemo(db: Db, deps: Pick<Deps, 'db' | 'masterKey' | 'pr
     name: 'No promised delivery dates', enabled: true, scopeNamespace: 'sales.outreach', kind: 'judged',
     settings: { rule: 'The email promises a delivery date or a transit time to the customer.' }, action: 'flag',
   }, start)
-  await setJudgeSettings(db, { adapter: 'chat', model: 'anthropic/claude-haiku-4-5', secondModel: null, low: 0.3, high: 0.7, timeoutMs: 4000, onFailure: 'flag' }, start)
+  await setJudgeSettings(db, { adapter: 'chat', model: JUDGE_MODEL, secondModel: null, low: 0.3, high: 0.7, timeoutMs: 4000, onFailure: 'flag' }, start)
 
   // Alert rules: a cap that is reached today, and a daily spend alert for finance.
   await createAlertRule(db, {
@@ -253,7 +273,7 @@ export async function seedDemo(db: Db, deps: Pick<Deps, 'db' | 'masterKey' | 'pr
     let judgeMs = 0
     if (w.namespace === 'sales.outreach') {
       // Every outreach email is judged first. The judge call has its own log row in the rules namespace.
-      const judgeModel = catalog.get('anthropic/claude-haiku-4-5')!
+      const judgeModel = catalog.get(JUDGE_MODEL)!
       const pYes = r.chance(0.09) ? r.between(0.74, 0.97) : r.between(0.01, 0.22)
       if (pYes >= 0.7) log.rule_hits.push({ rule_id: promiseRule, kind: 'judge', action: 'flag', p_yes: Math.round(pYes * 100) / 100 })
       judgeMs = r.int(380, 900)
@@ -328,5 +348,26 @@ export async function seedDemo(db: Db, deps: Pick<Deps, 'db' | 'masterKey' | 'pr
 
   // The alert job's own check, so the cap's breach is recorded as it would be on a running gateway. No email is set up.
   await evaluateRules({ db, now: () => now, email: null, publicUrl: null }, null)
+
+  // Local coding-agent use, as `gw usage import` would report it: weekdays of the last two weeks.
+  const local: Record<string, LocalUsageInput[]> = { [mira.id]: [], [tomas.id]: [] }
+  for (let back = LOCAL_DAYS - 1; back >= 0; back--) {
+    const dayMs = windowStart(now, 'day') - back * DAY_MS
+    const weekday = new Date(dayMs).getUTCDay()
+    if (weekday === 0 || weekday === 6) continue
+    const day = dayOf(dayMs)
+    for (const [userId, tools] of [[mira.id, LOCAL_TOOLS.mira], [tomas.id, LOCAL_TOOLS.tomas]] as const) {
+      for (const t of tools) {
+        if (!r.chance(t.daysUsed)) continue
+        const inputTokens = r.int(...t.input)
+        const outputTokens = Math.round(inputTokens * r.between(0.02, 0.05))
+        const cacheReadTokens = Math.round(inputTokens * r.between(6, 14))
+        const cacheWriteTokens = Math.round(inputTokens * r.between(0.4, 0.9))
+        const costUsd = Math.round(((inputTokens * t.price[0] + outputTokens * t.price[1] + cacheReadTokens * t.price[0] * 0.1 + cacheWriteTokens * t.price[0] * 1.25) / 1e6) * 10000) / 10000
+        local[userId]!.push({ day, tool: t.tool, model: t.model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, costUsd })
+      }
+    }
+  }
+  for (const [userId, rows] of Object.entries(local)) if (rows.length) await storeLocalUsage(db, userId, rows, now)
   return { calls, spend }
 }

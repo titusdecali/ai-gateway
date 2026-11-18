@@ -175,11 +175,16 @@ export function configRoutes(deps: Deps, sources?: Record<string, CatalogSource>
     })
 
     // Catalog sync
-    app.get('/sync', engineer, async (c) => c.json({
-      lastSync: await getSetting(deps.db, 'catalog.last_sync'),
-      autoApprove: await getSetting(deps.db, 'catalog.auto_approve'),
-      scoreFeed: await getSetting(deps.db, 'scores.feed'),
-    }))
+    app.get('/sync', engineer, async (c) => {
+      const scoreFeed = await getSetting(deps.db, 'scores.feed')
+      return c.json({
+        lastSync: await getSetting(deps.db, 'catalog.last_sync'),
+        autoApprove: await getSetting(deps.db, 'catalog.auto_approve'),
+        scoreFeed,
+        // The text to show beside scores that came from the feed. Null while the feed is off.
+        scoreFeedAttribution: Object.hasOwn(SCORE_FEEDS, scoreFeed) ? SCORE_FEEDS[scoreFeed]!.attribution : null,
+      })
+    })
 
     app.post('/sync', admin, async (c) => c.json(await syncCatalog(deps, sources ?? deps.catalogSources)))
 

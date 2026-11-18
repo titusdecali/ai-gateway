@@ -140,6 +140,8 @@ test('sync: last report, run now with fake sources, auto-approve, score feed att
   expect((await deps.db.selectFrom('catalog_models').select('id').where('id', '=', 'openrouter/vendor/new-one').executeTakeFirst())).toBeDefined()
   const last = await (await engineer.get('/sync')).json() as any
   expect(last.lastSync.providers.openrouter.added).toBe(1)
+  // The attribution is null while the feed is off.
+  expect(last.scoreFeedAttribution).toBeNull()
 
   expect((await admin.put('/sync/auto-approve', { provider: 'openrouter', enabled: true })).status).toBe(200)
   expect(await getSetting(deps.db, 'catalog.auto_approve')).toEqual({ openrouter: true })
@@ -148,6 +150,7 @@ test('sync: last report, run now with fake sources, auto-approve, score feed att
   const feed = await (await admin.put('/scores/feed', { feed: 'openrouter-benchmarks' })).json() as any
   expect(feed.feed).toBe('openrouter-benchmarks')
   expect(feed.attribution).toMatch(/\S/)
+  expect(((await (await engineer.get('/sync')).json()) as any).scoreFeedAttribution).toBe(feed.attribution)
   const off = await (await admin.put('/scores/feed', { feed: 'off' })).json() as any
   expect(off.attribution).toBeNull()
   expect((await admin.put('/scores/feed', { feed: 'other' })).status).toBe(400)

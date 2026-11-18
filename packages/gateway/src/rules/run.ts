@@ -3,6 +3,7 @@ import type { CatalogModelRow, ProviderKeyRow, RuleRow } from '../db/types'
 import { describeError, fail, type GatewayError } from '../errors'
 import { newLogDraft, writeLog, type LogDraft } from '../logs'
 import type { Deps } from '../pipeline'
+import type { Blocked } from '../budgets'
 import { usableKeys } from '../routing'
 import { getSetting } from '../settings'
 import { decryptSecret } from '../vault'
@@ -40,6 +41,10 @@ interface CheckInput {
   who: Who
   /** Id of the log row of the call being checked. Judge rows point at it. */
   forLogId: string | null
+  /** Providers and models whose cap is reached. A judge on one of them cannot be used. */
+  blocked?: Pick<Blocked, 'providers' | 'models'>
+  /** Called once, right before the first judge call. The call path reserves its request_id here, so a repeated id never pays for a judge. */
+  beforeJudge?: () => Promise<void>
 }
 interface CheckResult {
   candidates: CatalogModelRow[]
@@ -59,11 +64,12 @@ function settingsOf(rule: RuleRow): Record<string, unknown> {
   } catch { return {} }
 }
 
-/** The judge for one catalog model, or null when that model cannot be used now. */
-async function judgeFor(deps: Deps, settings: JudgeSettings, modelId: string | null, keys: Map<string, ProviderKeyRow>): Promise<{ judge: Judge; model: CatalogModelRow; key: ProviderKeyRow } | null> {
+/** The judge for one catalog model, or null when that model cannot be used now (retired, no key, key unreadable, or capped). */
+async function judgeFor(deps: Deps, settings: JudgeSettings, modelId: string | null, keys: Map<string, ProviderKeyRow>, blocked?: CheckInput['blocked']): Promise<{ judge: Judge; model: CatalogModelRow; key: ProviderKeyRow } | null> {
   if (modelId === null) return null
   const model = await deps.db.selectFrom('catalog_models').selectAll().where('id', '=', modelId).where('status', '=', 'active').executeTakeFirst()
   if (!model) return null
+  if (blocked?.models.has(model.id) || blocked?.providers.has(model.provider)) return null
   const key = keys.get(model.provider)
   const adapter = Object.hasOwn(deps.providers, model.provider) ? deps.providers[model.provider] : undefined
   if (!key || !adapter) return null
@@ -169,23 +175,29 @@ async function check(deps: Deps, input: CheckInput): Promise<CheckResult> {
   if (questions.length === 0) return out
 
   const settings = await getSetting(deps.db, 'rules.judge')
-  const first = await judgeFor(deps, settings, settings.model, input.keys)
-  if (!first) {
+  // No judge model chosen at all: judged rules are skipped and the call is flagged. Nothing is spent.
+  if (settings.model === null) {
     out.hits.push({ rule_id: JUDGE_HIT_ID, kind: 'judge', action: 'flag', note: 'judge_not_configured' })
     return out
   }
+  const failed = (reason: string) => {
+    const action = settings.onFailure === 'block' ? 'block' : 'flag'
+    out.hits.push({ rule_id: JUDGE_HIT_ID, kind: 'judge', action, note: `judge_failed: ${reason}` })
+    if (action === 'block') out.blocked = { ruleId: null, ruleName: null }
+    return out
+  }
+  // A judge that is set but cannot be used (retired, no key, unreadable key, capped) is a judge failure,
+  // so the admin's "on failure" setting decides. A block rule must not stop blocking when a key is retired.
+  const first = await judgeFor(deps, settings, settings.model, input.keys, input.blocked)
+  if (!first) return failed('unavailable')
   const maxChars = first.model.context_window !== null ? Math.floor(first.model.context_window * CHARS_PER_TOKEN * JUDGE_CONTEXT_SHARE) : JUDGE_DEFAULT_CHARS
   const cut = lastMessagesThatFit(input.messages, maxChars)
   const judgedText = promptText(cut.messages)
   const note = cut.truncated ? { note: 'truncated' } : {}
 
+  await input.beforeJudge?.()
   const answer = await ask(deps, input, first, questions, judgedText, settings.timeoutMs)
-  if ('error' in answer) {
-    const action = settings.onFailure === 'block' ? 'block' : 'flag'
-    out.hits.push({ rule_id: JUDGE_HIT_ID, kind: 'judge', action, note: `judge_failed: ${answer.error}` })
-    if (action === 'block') out.blocked = { ruleId: null, ruleName: null }
-    return out
-  }
+  if ('error' in answer) return failed(answer.error)
 
   const asked = judged.filter((r) => questions.some((q) => q.id === r.id))
   const state = new Map<string, { verdict: 'broken' | 'ok' | 'unsure'; pYes: number }>()
@@ -199,7 +211,7 @@ async function check(deps: Deps, input: CheckInput): Promise<CheckResult> {
   const unsure = asked.filter((r) => state.get(r.id)!.verdict === 'unsure')
   const settled = new Set<string>()
   if (unsure.length > 0) {
-    const second = await judgeFor(deps, settings, settings.secondModel, input.keys)
+    const second = await judgeFor(deps, settings, settings.secondModel, input.keys, input.blocked)
     if (second) {
       const again = await ask(deps, input, second, questions.filter((q) => unsure.some((r) => r.id === q.id)), judgedText, settings.timeoutMs)
       if (!('error' in again)) {
@@ -244,12 +256,13 @@ export interface RulesOutcome { candidates: CatalogModelRow[]; maxOutputTokens: 
 export async function runRules(deps: Deps, ctx: {
   namespace: string; purpose: string | null; messages: Message[]; maxOutputTokens: number | null
   candidates: CatalogModelRow[]; keys: Map<string, ProviderKeyRow>; log: LogDraft
+  blocked?: Pick<Blocked, 'providers' | 'models'>; beforeJudge?: () => Promise<void>
 }): Promise<RulesOutcome> {
   if (!(await getSetting(deps.db, 'rules.enabled'))) return { candidates: ctx.candidates, maxOutputTokens: ctx.maxOutputTokens }
   const { log } = ctx
   const result = await check(deps, {
     namespace: ctx.namespace, purpose: ctx.purpose, messages: ctx.messages, maxOutputTokens: ctx.maxOutputTokens,
-    candidates: ctx.candidates, keys: ctx.keys, forLogId: log.id,
+    candidates: ctx.candidates, keys: ctx.keys, forLogId: log.id, blocked: ctx.blocked, beforeJudge: ctx.beforeJudge,
     who: { actorType: log.actor_type, actorId: log.actor_id, ownerId: log.owner_id, tokenId: log.token_id },
   })
   log.rule_hits = result.hits

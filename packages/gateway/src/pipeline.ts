@@ -122,18 +122,34 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
 
     // 4b. The rule block. Off by default: then this is one settings read. A blocked call is a
     // rejected log row and does not use up its request_id.
-    const ruled = await runRules(deps, {
-      namespace: req.namespace, purpose: req.purpose, messages: req.messages, maxOutputTokens: req.maxOutputTokens,
-      candidates: routed, keys, log,
-    })
+    // The request_id is reserved before the first judge call, so a repeated id never pays for a judge.
+    // A call the rule block then rejects frees its id again, because nothing was sent to a provider.
+    const reserve = async () => {
+      if (reserved) return
+      if (!(await reserveRequestId(deps.db, token.id, req.requestId, log.time))) {
+        throw fail('request_id_reused', `request_id "${req.requestId}" was already used by this token in the last 24 hours.`, 'Send a new UUID as request_id for every call.')
+      }
+      reserved = { tokenId: token.id, requestId: req.requestId }
+    }
+    let ruled: Awaited<ReturnType<typeof runRules>>
+    try {
+      ruled = await runRules(deps, {
+        namespace: req.namespace, purpose: req.purpose, messages: req.messages, maxOutputTokens: req.maxOutputTokens,
+        candidates: routed, keys, log, blocked, beforeJudge: reserve,
+      })
+    } catch (e) {
+      const held = reserved as { tokenId: string; requestId: string } | null // set inside `reserve`, which TypeScript cannot see
+      if (e instanceof GatewayError && e.code === 'rule_blocked' && held) {
+        await releaseRequestId(deps.db, held.tokenId, held.requestId).catch(() => {})
+        reserved = null
+      }
+      throw e
+    }
     const candidates = ruled.candidates
     const first = candidates[0]!
 
     // 5. Each request_id is used once per token per 24 hours. Rejected calls above do not use it up.
-    if (!(await reserveRequestId(deps.db, token.id, req.requestId, log.time))) {
-      throw fail('request_id_reused', `request_id "${req.requestId}" was already used by this token in the last 24 hours.`, 'Send a new UUID as request_id for every call.')
-    }
-    reserved = { tokenId: token.id, requestId: req.requestId }
+    await reserve()
 
     // 6. Call the provider. On a 5xx, 429, timeout, unusable answer, or a request the adapter cannot
     // translate, try the next candidate.
@@ -244,8 +260,9 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
       console.error(`gateway: internal error. ${describeError(e)}`)
       log.status = 'failed'
       // No provider was reached, so nothing was billed. Free the id so the caller can try again with it.
-      if (reserved && !mayHaveBilled) {
-        await releaseRequestId(deps.db, reserved.tokenId, reserved.requestId).catch(() => {})
+      const held = reserved as { tokenId: string; requestId: string } | null
+      if (held && !mayHaveBilled) {
+        await releaseRequestId(deps.db, held.tokenId, held.requestId).catch(() => {})
       }
     }
     log.error_code = err.code

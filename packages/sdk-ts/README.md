@@ -69,7 +69,7 @@ A stream can be read once.
 ## Use with the official `openai` package
 
 `openaiOptions` gives the settings for `new OpenAI(...)`.
-Its `fetch` adds a new `X-GW-Request-Id` to every request.
+Its `fetch` adds one `X-GW-Request-Id` to each call. The package's own retries of a call (after a timeout, a 429, or a 5xx) keep that id, because the gateway accepts an id only once and a retry must not run the call twice. Retries are matched by their body and by the `x-stainless-retry-count` header the package sets.
 Your own headers are kept.
 
 ```ts

@@ -272,11 +272,11 @@ test('no judge model: judged rules are skipped, the call is flagged, and nothing
   expect(await judgeLogs(deps)).toEqual([])
 })
 
-test('a judge model that is no longer active counts as not configured', async () => {
+test('a judge model that is no longer active is a judge failure (flag by default)', async () => {
   const { deps, token } = await withJudged(['A'], () => ({}))
   await deps.db.updateTable('catalog_models').set({ status: 'pending' }).where('id', '=', JUDGE).execute()
   expect((await run(deps, token, envelope())).status).toBe(200)
-  expect(JSON.parse((await mainLog(deps)).rule_hits!)[0].note).toBe('judge_not_configured')
+  expect(JSON.parse((await mainLog(deps)).rule_hits!)[0]).toMatchObject({ action: 'flag', note: 'judge_failed: unavailable' })
 })
 
 test('a fixed rule that blocks stops the check before the judge is asked', async () => {

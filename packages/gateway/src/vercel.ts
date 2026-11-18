@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { getRequestListener } from '@hono/node-server'
 import { buildOidcClients } from './admin/oidc'
-import { ensureSetupCode } from './admin/signin'
+import { ensureSetupCodeIfNoneLive } from './admin/signin'
 import { createApp } from './app'
 import { dashboardFromDir, pickSender } from './boot'
 import { readConfig } from './config'
@@ -40,7 +40,7 @@ async function start(): Promise<Ready> {
     oidc: config.publicUrl ? buildOidcClients(config.oidc, config.publicUrl) : {},
     defer: (p) => { work.add(p) },
   }
-  const setupCode = await ensureSetupCode(deps)
+  const setupCode = await ensureSetupCodeIfNoneLive(deps)
   if (setupCode) console.log(`Setup code: ${setupCode} (open ${config.publicUrl ?? 'your Vercel URL'}/admin to finish setup)`)
   const app = createApp(deps, {
     dashboard: dashboardFromDir(join(__dirname, '..', 'dashboard')),

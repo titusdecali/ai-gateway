@@ -15,7 +15,7 @@ Setup code: ABCD-EFGH (open https://gateway.example.com/admin to finish setup)
 Find it in the server log. With Docker Compose: `docker compose logs gateway | grep "Setup code"`.
 
 1. Open `/admin`. The page asks for the code, an email address, and a name.
-2. Type them. The code works once and for 24 hours. Case and the dash do not matter.
+2. Type them. The code works once and for 24 hours. On hosts that start new copies often (Vercel, Workers), a new copy leaves a live code alone, so the code you read from the log stays valid. Case and the dash do not matter.
 3. You are signed in as an admin.
 
 If the code is wrong or has expired, restart the gateway to get a new one. After 10 wrong tries the code is dead until a restart. After the first admin exists, the setup page is closed and the gateway answers `setup_done`.
@@ -74,7 +74,7 @@ Check it: open `/admin`, click the provider's button, sign in there, and you lan
 
 ## Use the admin API from a script
 
-Browsers use the cookie. A script or the `gw` command line tool uses a session in the `Authorization` header that starts with `gws_`. See [cli.md](cli.md) for `gw login`. A header session works like a cookie session, with the same role and the same 12 hours. A `gws_` value is a session, not a gateway token (`gw_`). It cannot call `/v1/run`.
+Browsers use the cookie. A script or the `gw` command line tool uses a session in the `Authorization` header that starts with `gws_`. See [cli.md](cli.md) for `gw login`. The `gw` tool signs in with a code you type into the dashboard page `/admin/cli`. The link the tool prints has no code in it, so a link sent to you by someone else cannot approve their sign-in for you. The page shows how long ago the request was made. A person may look up 10 wrong codes per 10 minutes. See [cli.md](cli.md). A header session works like a cookie session, with the same role and the same 12 hours. A `gws_` value is a session, not a gateway token (`gw_`). It cannot call `/v1/run`.
 
 A request with a cookie session that changes something must also send the header `x-gw-csrf: 1`, and, if it sends an `Origin` header, the Origin must match `PUBLIC_URL`. A request with a header session needs neither, because a browser cannot add an `Authorization` header to a request from another site.
 

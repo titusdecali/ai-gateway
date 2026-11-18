@@ -271,5 +271,45 @@ class OpenAITests(GatewayTestCase):
         self.assertNotIn("openai", sys.modules)
 
 
+
+class RedirectTest(unittest.TestCase):
+    def test_a_redirect_is_refused_and_the_token_goes_nowhere_else(self) -> None:
+        seen: list[dict] = []
+
+        class Target(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                seen.append(dict(self.headers))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        target = QuietServer(("127.0.0.1", 0), Target)
+        threading.Thread(target=target.serve_forever, daemon=True).start()
+
+        class Redirector(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{target.server_port}/v1/models")
+                self.end_headers()
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        front = QuietServer(("127.0.0.1", 0), Redirector)
+        threading.Thread(target=front.serve_forever, daemon=True).start()
+        try:
+            gw = Gateway(f"http://127.0.0.1:{front.server_port}", "gw_SECRET")
+            with self.assertRaises(GatewayError) as cm:
+                gw.models()
+            self.assertEqual(cm.exception.code, "redirect")
+            self.assertNotIn("gw_SECRET", str(cm.exception))
+            self.assertEqual(seen, [])
+        finally:
+            front.shutdown()
+            target.shutdown()
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,8 @@ import { requireRole } from './session'
 
 /** One CSV download holds at most this many rows. */
 export const MAX_CSV_ROWS = 100_000
+/** People listed by GET /people. Enough for any team that runs one gateway; the list is for names only. */
+export const MAX_PEOPLE = 500
 /** Rows read from the database per step while the CSV streams. */
 const CSV_CHUNK_ROWS = 1000
 
@@ -90,5 +92,12 @@ export function reportRoutes(deps: Deps, opts: { csvRowCap?: number } = {}): (ap
     app.get('/overview', viewer, async (c) => c.json(await overview(deps.db, filterOf(c.req.query()))))
 
     app.get('/filters', viewer, async (c) => c.json(await filterValues(deps.db, deps.now())))
+
+    // Names for the user ids in logs and reports, so a viewer reads "Mira Okafor" and not an id.
+    // Id and name only: no email, role, or state. Disabled people are listed too; their old calls still name them.
+    app.get('/people', viewer, async (c) => {
+      const rows = await deps.db.selectFrom('users').select(['id', 'name']).orderBy('name').orderBy('id').limit(MAX_PEOPLE).execute()
+      return c.json({ people: rows })
+    })
   }
 }

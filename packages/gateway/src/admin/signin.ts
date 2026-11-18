@@ -48,6 +48,16 @@ export async function ensureSetupCode(deps: CodeDeps): Promise<string | null> {
   return `${code.slice(0, 4)}-${code.slice(4)}`
 }
 
+/**
+ * Like ensureSetupCode, but leaves a live code alone and returns null. For entries that start often
+ * (Vercel, Workers): a new start must not replace the code the owner just read from the log.
+ */
+export async function ensureSetupCodeIfNoneLive(deps: CodeDeps): Promise<string | null> {
+  const live = await deps.db.selectFrom('login_codes').select('code_hash').where('purpose', '=', 'setup').where('used_at', 'is', null).where('expires_at', '>', deps.now()).executeTakeFirst()
+  if (live !== undefined) return null
+  return ensureSetupCode(deps)
+}
+
 /** True when the code is the live setup code. It is marked used, so it works once. */
 export async function useSetupCode(deps: CodeDeps, typed: string): Promise<boolean> {
   const now = deps.now()

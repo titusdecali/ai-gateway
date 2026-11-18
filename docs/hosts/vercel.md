@@ -47,7 +47,7 @@ In the Vercel project's environment variables. Do not put them in `vercel.json`.
 curl https://your-project.vercel.app/healthz
 ```
 
-Expected: `{"ok":true}`. Read the setup code in the project's **Logs** (search for `Setup code`). It prints when a copy of the function starts and no user exists yet. Open `/admin` and use it.
+Expected: `{"ok":true}`. Read the setup code in the project's **Logs** (search for `Setup code`). It prints when a copy of the function starts, no user exists yet, and no live code exists. A live code is never replaced, so the one you read stays valid for 24 hours. Open `/admin` and use it.
 
 Call the jobs by hand:
 

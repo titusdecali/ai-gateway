@@ -2,14 +2,14 @@ import { PostgresAdapter } from 'kysely'
 import { sql } from 'kysely'
 import { AdminInputError } from '../catalog/admin'
 import { TIERS } from '../catalog/tiers'
-import { isD1 } from '../db/d1'
+import { inChunks, isD1 } from '../db/d1'
 import type { Db, ProviderKeyRow, Role, TokenRow, UserRow } from '../db/types'
 import { NAMESPACE_PATTERN } from '../envelope'
 import { fail } from '../errors'
 import type { Deps } from '../pipeline'
 import { isReservedNamespace } from '../rules/admin'
 import { createToken, isValidNamespacePattern, namespaceAllowed, type NewToken } from '../tokens'
-import { encryptSecret } from '../vault'
+import { encryptSecret, type MasterKey } from '../vault'
 import { safeList } from './app'
 
 // Reads and writes for the keys, namespaces, users, grants, and tokens screens. Routes stay thin.
@@ -77,6 +77,13 @@ async function requireKey(db: Db, id: string) {
   return key
 }
 
+/** Clears the cached data key of a key row, when the master key keeps one. */
+async function forgetWrapped(db: Db, id: string, mk?: Pick<MasterKey, 'forget'>): Promise<void> {
+  if (!mk?.forget) return
+  const row = await db.selectFrom('provider_keys').select('wrapped_key').where('id', '=', id).executeTakeFirst()
+  if (row) mk.forget(row.wrapped_key)
+}
+
 /** Encrypts the secret and stores it. Returns the key without the secret. */
 export async function createKey(deps: Deps, input: { provider: string; label: string; secret: string }) {
   // deps.providers, not the fixed list, so the dev fake provider can hold a key too.
@@ -102,14 +109,16 @@ export async function drainKey(db: Db, id: string, hours: number, now: number) {
   return publicKey({ ...key, status: 'draining', drain_until: drainUntil })
 }
 
-export async function retireKey(db: Db, id: string) {
+export async function retireKey(db: Db, id: string, mk?: Pick<MasterKey, 'forget'>) {
   const key = await requireKey(db, id)
+  await forgetWrapped(db, id, mk)
   await db.updateTable('provider_keys').set({ status: 'retired' }).where('id', '=', id).execute()
   return publicKey({ ...key, status: 'retired' })
 }
 
-export async function deleteKey(db: Db, id: string): Promise<void> {
+export async function deleteKey(db: Db, id: string, mk?: Pick<MasterKey, 'forget'>): Promise<void> {
   const key = await requireKey(db, id)
+  await forgetWrapped(db, id, mk)
   if (key.status !== 'retired') throw fail('conflict', 'Only a retired key can be deleted.', 'Retire the key first. Drain it first if calls still use it.')
   await db.deleteFrom('provider_keys').where('id', '=', id).where('status', '=', 'retired').execute()
 }
@@ -128,10 +137,11 @@ export async function listNamespaces(db: Db, now: number, p: { limit: number; cu
   const rows = await q.orderBy('name').limit(p.limit + 1).execute()
   const shown = rows.slice(0, p.limit)
   const stats = new Map<string, { calls: number; spend: number }>()
-  if (shown.length > 0) {
+  // D1 binds at most 100 values per statement, so the names go in chunks.
+  for (const names of inChunks(shown.map((n) => n.name))) {
     const sums = await db.selectFrom('call_logs')
       .select(['namespace', sql<number>`COUNT(*)`.as('calls'), sql<number>`COALESCE(SUM(cost_usd), 0)`.as('spend')])
-      .where('namespace', 'in', shown.map((n) => n.name)).where('time', '>=', now - NAMESPACE_STATS_DAYS * DAY_MS)
+      .where('namespace', 'in', names).where('time', '>=', now - NAMESPACE_STATS_DAYS * DAY_MS)
       .groupBy('namespace').execute()
     for (const s of sums) if (s.namespace !== null) stats.set(s.namespace, { calls: Number(s.calls), spend: Number(s.spend) })
   }
@@ -231,6 +241,14 @@ export async function updateUser(db: Db, id: string, patch: { name?: string; rol
     }
   })
   return publicUserRow(await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirstOrThrow())
+}
+
+/** The grant of one user, or null when none was set. The dashboard's grant editor reads it. */
+export async function getGrant(db: Db, userId: string) {
+  if (!(await db.selectFrom('users').select('id').where('id', '=', userId).executeTakeFirst())) throw fail('not_found', 'No such user.', 'List the users and use one of the ids.')
+  const g = await db.selectFrom('user_grants').selectAll().where('user_id', '=', userId).executeTakeFirst()
+  if (!g) return { grant: null }
+  return { grant: { userId, allowedNamespaces: safeList(g.allowed_namespaces), allowedTiers: g.allowed_tiers === null ? null : safeList(g.allowed_tiers), maxTtlHours: g.max_ttl_hours } }
 }
 
 export interface GrantInput { allowedNamespaces: string[]; allowedTiers: string[] | null; maxTtlHours: number }

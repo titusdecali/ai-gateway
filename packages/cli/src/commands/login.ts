@@ -3,44 +3,63 @@ import { deleteConfig, loadConfig, saveConfig } from '../config.ts'
 import type { Env } from '../env.ts'
 import { admin, call, CliError, requireSession, UsageError } from '../http.ts'
 
-export const LOGIN_HELP = `Usage: gw login --url <gateway url> [--no-browser]
+export const LOGIN_HELP = `Usage: gw login --url <gateway url> [--no-browser] [--insecure-http]
 
 Signs in with a short code. The tool prints a code and an address, and opens the
-address in your browser. Check that the code matches, then approve it there.
+address in your browser. Type the code from this terminal into the page, then approve it.
 
 Options:
   --url <url>     Gateway address, for example https://gateway.example.com.
                   Optional when you are already signed in to one gateway.
   --no-browser    Do not open the browser. Open the printed address yourself.
+  --insecure-http Allow an http:// address for a host that is not this machine.
+                  The session then crosses the network in clear text. Avoid this.
   --help          Show this text.
 `
 
 // If the person never approves, stop after this long. The gateway also ends the request after its own limit.
 const GIVE_UP_AFTER_MS = 15 * 60_000
 
-function cleanUrl(text: string): string {
+// Clear text is safe only on this machine.
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+function cleanUrl(text: string, insecureHttp: boolean): string {
   let u: URL
   try { u = new URL(text) } catch { throw new UsageError(`"${text}" is not a web address.`, 'Use an address like https://gateway.example.com.') }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new UsageError('The gateway address must start with http:// or https://.')
+  if (u.protocol === 'http:' && !LOCAL_HOSTS.has(u.hostname) && !insecureHttp) {
+    throw new UsageError('The gateway address starts with http://, so your session would cross the network in clear text.', 'Use https://. For a gateway on this machine use localhost. To allow it anyway, add --insecure-http.')
+  }
   return u.origin + u.pathname.replace(/\/+$/, '')
 }
 
+function sameOrigin(candidate: unknown, base: string): boolean {
+  if (typeof candidate !== 'string') return false
+  try {
+    const u = new URL(candidate)
+    return (u.protocol === 'https:' || u.protocol === 'http:') && u.origin === new URL(base).origin
+  } catch { return false }
+}
+
 export async function login(argv: string[], env: Env): Promise<void> {
-  const { values } = parseArgs({ args: argv, options: { url: { type: 'string' }, 'no-browser': { type: 'boolean' } } })
+  const { values } = parseArgs({ args: argv, options: { url: { type: 'string' }, 'no-browser': { type: 'boolean' }, 'insecure-http': { type: 'boolean' } } })
   const saved = loadConfig(env.configDir)
   const rawUrl = values.url ?? saved?.url
   if (!rawUrl) throw new UsageError('No gateway address.', 'Run `gw login --url <gateway url>`.')
-  const base = cleanUrl(rawUrl)
+  const base = cleanUrl(rawUrl, values['insecure-http'] === true)
 
   const start = await call(env, base, '/admin/api/cli/login', { method: 'POST', body: {} })
-  const { deviceCode, userCode, verifyUrl } = start
+  const { deviceCode, userCode } = start
   const interval = Math.max(1, Number(start.intervalSeconds) || 2) * 1000
-  if (typeof deviceCode !== 'string' || typeof userCode !== 'string' || typeof verifyUrl !== 'string') {
+  if (typeof deviceCode !== 'string' || typeof userCode !== 'string') {
     throw new CliError('The gateway sign-in answer was not what this tool expects.', 'Check that the gateway and this tool are the same version.')
   }
 
-  env.stderr(`Your code: ${userCode}\nOpen this address and approve the sign-in if the code matches:\n  ${verifyUrl}\n`)
-  if (!values['no-browser'] && /^https?:\/\//.test(verifyUrl)) {
+  // The address comes from the gateway's answer. It is used only when it is on the gateway's own origin.
+  // Otherwise the tool builds the address itself. The code is not in the address: the person types it.
+  const verifyUrl = sameOrigin(start.verifyUrl, base) ? String(start.verifyUrl) : `${base}/admin/cli`
+  env.stderr(`Your code: ${userCode}\nOpen this address, type this code, and approve the sign-in if it matches this terminal:\n  ${verifyUrl}\n`)
+  if (!values['no-browser']) {
     try { await env.openBrowser(verifyUrl) } catch { env.stderr('Could not open the browser. Open the address above yourself.\n') }
   }
   env.stderr('Waiting for approval...\n')

@@ -14,6 +14,8 @@ This page says what the gateway protects, what it stores, what it leaves out, an
 
 Whoever holds both the database and the master key can read every provider key. Keep them in different places. Back up the master key apart from the database. If you lose it, the stored provider keys are lost, and you add them again.
 
+With a key store (AWS KMS or Google Cloud KMS), the gateway keeps each unwrapped data key in memory for 5 minutes (at most 500 keys) so a call needs no key-store request. A retired or deleted key row is dropped from that cache at once. Every key-store request has a 5 second time limit.
+
 No provider key, gateway token, session, or sign-in code is written to a log, a response, or an error message. Provider errors are cut to 500 characters, and the provider key is removed from them (also when the key is cut off at the end of the text). Messages about settings name the variable and never print its value.
 
 ## What is logged
@@ -39,6 +41,10 @@ Two fields hold text that you or the provider supply:
 Logs are deleted after 400 days by default. The shortest setting is 32 days. See [configuration.md](configuration.md).
 
 The server's own console log holds one line per start and per failed job, and **the sign-in and setup codes in some cases (see below)**. It holds no prompt and no key.
+
+## The `gw` tool
+
+The session lives only in `session.json` (mode 0600). The tool refuses an `http://` gateway address unless the host is `localhost`, `127.0.0.1`, or `[::1]` (or you pass `--insecure-http`). It opens the browser without a shell and only for an address on the gateway's own host. The Python helper refuses redirects, so the token never goes to another address. The TypeScript helper keeps one request id for each call across the OpenAI package's own retries.
 
 ## Who can do what
 
@@ -69,6 +75,7 @@ The rule block catches mistakes and obvious leaks. It does not stop a determined
 
 ## Other protections
 
+- A person who signs in for a terminal types the code into the page. The approve link carries no code, and lookups of a code are limited to 10 wrong tries per user per 10 minutes.
 - The admin API refuses a request that changes something unless it carries the header `x-gw-csrf: 1`, and its `Origin`, if any, matches `PUBLIC_URL`. A `gws_` header session is exempt, because a browser cannot add that header to a request from another site.
 - The dashboard is sent with `Content-Security-Policy`, `X-Content-Type-Options`, and `Referrer-Policy` headers, and cannot be put in a frame.
 - Request bodies are limited to 10 MB on `/v1` and 1 MB on the admin API.
