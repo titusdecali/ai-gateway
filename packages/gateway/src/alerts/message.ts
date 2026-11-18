@@ -1,0 +1,71 @@
+import type { Metric, ScopeType, TimeWindow } from '../spend'
+
+export interface AlertFacts {
+  kind: 'breach' | 'recovery'
+  ruleName: string
+  metric: Metric
+  window: TimeWindow
+  value: number
+  threshold: number
+  scopeType: ScopeType
+  /** Null only for scope type 'all'. */
+  scopeValue: string | null
+  /** Start of the window, and the time of the check. Both are in the link. */
+  windowStart: number
+  now: number
+  topNamespaces: { key: string; spend: number; calls: number }[]
+  topActors: { key: string; spend: number; calls: number }[]
+}
+
+export const money = (n: number) => `$${n.toFixed(2)}`
+const amount = (metric: Metric, n: number) => (metric === 'spend' ? money(n) : `${Math.round(n)} ${Math.round(n) === 1 ? 'call' : 'calls'}`)
+
+/** Replaces every character that has a meaning in HTML text or in a quoted attribute. */
+export function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+}
+
+export const scopeText = (type: ScopeType, value: string | null) => (type === 'all' || value === null ? 'all usage' : `${type} ${value}`)
+
+function link(a: AlertFacts, publicUrl: string | null): string | null {
+  if (!publicUrl) return null
+  let base = publicUrl
+  while (base.endsWith('/')) base = base.slice(0, -1)
+  const scope = a.scopeType === 'all' || a.scopeValue === null ? '' : `&${a.scopeType}=${encodeURIComponent(a.scopeValue)}`
+  return `${base}/admin/logs?from=${a.windowStart}&to=${a.now}${scope}`
+}
+
+export function alertEmail(a: AlertFacts, publicUrl: string | null): { subject: string; text: string; html: string } {
+  const scope = scopeText(a.scopeType, a.scopeValue)
+  const subject = a.kind === 'breach'
+    ? `[AI Gateway] ${a.ruleName}: ${scope} passed ${amount(a.metric, a.threshold)} per ${a.window}`
+    : `[AI Gateway] Cleared: ${a.ruleName} (${scope})`
+  const what = a.metric === 'spend' ? 'spend' : 'calls'
+  const state = a.kind === 'breach' ? '' : ' has cleared'
+  const headline = `Rule "${a.ruleName}"${state}: ${what} for ${scope} is ${amount(a.metric, a.value)} this ${a.window}. The limit is ${amount(a.metric, a.threshold)}.`
+  const callsText = (n: number) => `${n} ${n === 1 ? 'call' : 'calls'}`
+  // A calls rule shows no money, so its text has no '$'.
+  const row = (r: { key: string; spend: number; calls: number }) => (a.metric === 'spend' ? `${r.key}: ${money(r.spend)}, ${callsText(r.calls)}` : `${r.key}: ${callsText(r.calls)}`)
+  const sections = [
+    { title: 'Top namespaces', rows: a.topNamespaces },
+    { title: 'Top actors', rows: a.topActors },
+  ]
+  const url = link(a, publicUrl)
+  const since = new Date(a.windowStart).toISOString()
+
+  const text = [
+    headline,
+    `Window: this ${a.window} (UTC), since ${since}.`,
+    ...sections.flatMap((s) => ['', `${s.title}:`, ...(s.rows.length ? s.rows.map((r) => `- ${row(r)}`) : ['- none'])]),
+    ...(url ? ['', `Open in the dashboard: ${url}`] : []),
+  ].join('\n')
+
+  const html = [
+    `<p>${escapeHtml(headline)}</p>`,
+    `<p>Window: this ${a.window} (UTC), since ${escapeHtml(since)}.</p>`,
+    ...sections.map((s) => `<h3>${s.title}</h3><ul>${s.rows.length ? s.rows.map((r) => `<li>${escapeHtml(row(r))}</li>`).join('') : '<li>none</li>'}</ul>`),
+    ...(url ? [`<p><a href="${escapeHtml(url)}">Open in the dashboard</a></p>`] : []),
+  ].join('\n')
+
+  return { subject, text, html }
+}

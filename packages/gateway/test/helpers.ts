@@ -5,6 +5,7 @@ import { afterEach } from 'vitest'
 import { openPostgres, openSqlite } from '../src/db/open'
 import { migrate } from '../src/db/migrate'
 import type { CatalogModelRow, Db } from '../src/db/types'
+import type { EmailMessage } from '../src/email/types'
 import type { Deps } from '../src/pipeline'
 import { PROVIDERS } from '../src/providers'
 import { createToken } from '../src/tokens'
@@ -51,8 +52,19 @@ export async function makeDeps(fetchImpl?: typeof fetch) {
     now: () => t,
     providers: PROVIDERS,
     defer: (p) => { pending.push(p) },
+    email: null,
+    publicUrl: null,
   }
   return { deps, advance: (ms: number) => { t += ms }, settle: () => Promise.all(pending) }
+}
+
+/** Gives deps a fake email sender. Each message sent is pushed to `sent`. While `failWith` holds an error, send throws it and nothing is pushed. */
+export function withEmail(deps: Deps, publicUrl: string | null = 'https://gw.example.com') {
+  const sent: EmailMessage[] = []
+  const state: { failWith: Error | null } = { failWith: null }
+  deps.email = { name: 'fake', send: async (m) => { if (state.failWith) throw state.failWith; sent.push(m) } }
+  deps.publicUrl = publicUrl
+  return { sent, failWith: (e: Error | null) => { state.failWith = e } }
 }
 
 export const model = (id: string, over: Partial<CatalogModelRow> = {}): CatalogModelRow => ({

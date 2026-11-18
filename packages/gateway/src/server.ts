@@ -43,6 +43,8 @@ const deps: Deps = {
   fetch: globalThis.fetch,
   now: () => Date.now(),
   providers,
+  email: null, // A later task wires the email sender and PUBLIC_URL.
+  publicUrl: null,
   defer: (p) => { p.catch((e) => console.error('Deferred work failed:', e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error')) },
 }
 

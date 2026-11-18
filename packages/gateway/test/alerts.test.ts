@@ -1,0 +1,310 @@
+import { expect, test } from 'vitest'
+import { ALERT_EMAIL_COOLDOWN_MS, evaluateRules } from '../src/alerts/evaluate'
+import { alertEmail } from '../src/alerts/message'
+import { createAlertRule, type NewAlertRule } from '../src/alerts/rules'
+import { EmailError } from '../src/email/types'
+import { windowStart } from '../src/spend'
+import { makeDeps, seed, withEmail } from './helpers'
+import type { Deps } from '../src/pipeline'
+
+const FROM = 'gateway@example.com'
+const T0 = 1_700_000_000_000 // 2023-11-14T22:13:20Z
+const DAY = 86_400_000
+const rule = (over: Partial<NewAlertRule> = {}): NewAlertRule => ({
+  name: 'Daily spend', kind: 'alert', scopeType: 'all', scopeValue: null, metric: 'spend', window: 'day',
+  threshold: 10, recipients: ['boss@example.com'], notifyOwner: false, ...over,
+})
+let n = 0
+async function spend(deps: Deps, cost: number, over: Record<string, unknown> = {}) {
+  await deps.db.insertInto('call_logs').values({
+    id: `l${++n}`, time: deps.now(), latency_ms: 1, status: 'ok', request_id: null, namespace: 'billing.invoices', tier: null, purpose: null,
+    actor_type: 'agent', actor_id: 'bot-a', owner_id: null, token_id: null, provider: 'openrouter', provider_key_label: null, model: 'm',
+    attempts: '[]', attempt_count: 1, input_tokens: 0, output_tokens: 0, cached_tokens: 0, cost_usd: cost, cost_source: 'computed',
+    error_code: null, metadata: null, ...over,
+  } as never).execute()
+}
+const events = (deps: Deps) => deps.db.selectFrom('alert_events').selectAll().orderBy('time').orderBy('id').execute()
+const setup = async () => {
+  const ctx = await makeDeps()
+  await seed(ctx.deps)
+  const mail = withEmail(ctx.deps)
+  return { ...ctx, mail }
+}
+
+test('first breach sends one email with the rule, numbers, scope, tops, and link', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule(), T0)
+  await spend(deps, 8, { actor_id: 'bot-a', namespace: 'billing.invoices' })
+  await spend(deps, 7, { actor_id: 'bot-b', namespace: 'support.chat' })
+  const r = await evaluateRules(deps, FROM)
+  expect(r).toEqual({ breaches: 1, recoveries: 0, emails: 1 })
+  expect(mail.sent).toHaveLength(1)
+  const m = mail.sent[0]!
+  expect(m.from).toBe(FROM)
+  expect(m.to).toEqual(['boss@example.com'])
+  expect(m.subject).toBe('[AI Gateway] Daily spend: all usage passed $10.00 per day')
+  for (const part of ['Daily spend', '$15.00', '$10.00', 'billing.invoices', 'support.chat', 'bot-a', 'bot-b']) expect(m.text).toContain(part)
+  const ws = windowStart(deps.now(), 'day')
+  expect(m.text).toContain(`https://gw.example.com/admin/logs?from=${ws}&to=${deps.now()}`)
+  const [e] = await events(deps)
+  expect(e).toMatchObject({ kind: 'breach', value: 15, threshold: 10, emailed: 1, email_error: null })
+})
+
+test('a second run 10 minutes later with higher spend sends nothing', async () => {
+  const { deps, mail, advance } = await setup()
+  await createAlertRule(deps.db, rule(), T0)
+  await spend(deps, 15)
+  await evaluateRules(deps, FROM)
+  advance(10 * 60_000)
+  await spend(deps, 20)
+  const r = await evaluateRules(deps, FROM)
+  expect(r).toEqual({ breaches: 0, recoveries: 0, emails: 0 })
+  expect(mail.sent).toHaveLength(1)
+  expect(await events(deps)).toHaveLength(1)
+})
+
+test('a run 61 minutes later, still over, sends one more email', async () => {
+  const { deps, mail, advance } = await setup()
+  await createAlertRule(deps.db, rule(), T0)
+  await spend(deps, 15)
+  await evaluateRules(deps, FROM)
+  advance(ALERT_EMAIL_COOLDOWN_MS + 60_000)
+  const r = await evaluateRules(deps, FROM)
+  expect(r.emails).toBe(1)
+  expect(mail.sent).toHaveLength(2)
+})
+
+test('value under the threshold makes no event', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule(), T0)
+  await spend(deps, 9.99)
+  expect(await evaluateRules(deps, FROM)).toEqual({ breaches: 0, recoveries: 0, emails: 0 })
+  expect(await events(deps)).toHaveLength(0)
+  expect(mail.sent).toHaveLength(0)
+})
+
+test('breach, then next window with no spend: one recovery email and state cleared', async () => {
+  const { deps, mail, advance } = await setup()
+  await createAlertRule(deps.db, rule(), T0)
+  await spend(deps, 15)
+  await evaluateRules(deps, FROM)
+  advance(DAY)
+  const r = await evaluateRules(deps, FROM)
+  expect(r).toEqual({ breaches: 0, recoveries: 1, emails: 1 })
+  expect(mail.sent[1]!.subject).toBe('[AI Gateway] Cleared: Daily spend (all usage)')
+  const state = await deps.db.selectFrom('alert_state').selectAll().execute()
+  expect(state.map((s) => s.breached)).toEqual([0])
+  expect((await events(deps)).map((e) => e.kind)).toEqual(['breach', 'recovery'])
+  // A later run does nothing more.
+  advance(60_000)
+  expect(await evaluateRules(deps, FROM)).toEqual({ breaches: 0, recoveries: 0, emails: 0 })
+})
+
+test('value under threshold inside the same window (e.g. rule threshold raised) sends a recovery', async () => {
+  const { deps, mail } = await setup()
+  const id = await createAlertRule(deps.db, rule(), T0)
+  await spend(deps, 15)
+  await evaluateRules(deps, FROM)
+  await deps.db.updateTable('alert_rules').set({ threshold: 100 }).where('id', '=', id).execute()
+  const r = await evaluateRules(deps, FROM)
+  expect(r.recoveries).toBe(1)
+  expect(mail.sent).toHaveLength(2)
+})
+
+test('next window still over: recovery and a new breach', async () => {
+  const { deps, mail, advance } = await setup()
+  await createAlertRule(deps.db, rule(), T0)
+  await spend(deps, 15)
+  await evaluateRules(deps, FROM)
+  advance(DAY)
+  await spend(deps, 12)
+  const r = await evaluateRules(deps, FROM)
+  expect(r).toEqual({ breaches: 1, recoveries: 1, emails: 2 })
+  expect(mail.sent).toHaveLength(3)
+  expect((await events(deps)).map((e) => e.kind).sort()).toEqual(['breach', 'breach', 'recovery'])
+})
+
+test('scope * by actor: two actors over, one under: two events with separate cooldowns', async () => {
+  const { deps, mail, advance } = await setup()
+  await createAlertRule(deps.db, rule({ scopeType: 'actor', scopeValue: '*', threshold: 10 }), T0)
+  await spend(deps, 12, { actor_id: 'bot-a' })
+  await spend(deps, 11, { actor_id: 'bot-b' })
+  await spend(deps, 3, { actor_id: 'bot-c' })
+  const r = await evaluateRules(deps, FROM)
+  expect(r).toEqual({ breaches: 2, recoveries: 0, emails: 2 })
+  expect((await events(deps)).map((e) => e.scope).sort()).toEqual(['actor bot-a', 'actor bot-b'])
+  // bot-a email at +30 min, so its cooldown ends later than bot-b's.
+  advance(30 * 60_000)
+  await spend(deps, 1, { actor_id: 'bot-c' })
+  await evaluateRules(deps, FROM)
+  expect(mail.sent).toHaveLength(2)
+  advance(31 * 60_000) // 61 min after the first emails: both are due.
+  expect((await evaluateRules(deps, FROM)).emails).toBe(2)
+  const keys = (await deps.db.selectFrom('alert_state').select('state_key').execute()).map((s) => s.state_key)
+  expect(keys).toHaveLength(2)
+})
+
+test('scope * on namespace checks each full name on its own, not by prefix', async () => {
+  const { deps } = await setup()
+  await createAlertRule(deps.db, rule({ scopeType: 'namespace', scopeValue: '*', threshold: 10 }), T0)
+  await spend(deps, 6, { namespace: 'billing' })
+  await spend(deps, 6, { namespace: 'billing.invoices' })
+  expect((await evaluateRules(deps, FROM)).breaches).toBe(0)
+  await spend(deps, 5, { namespace: 'billing.invoices' })
+  expect((await evaluateRules(deps, FROM)).breaches).toBe(1)
+})
+
+test('a namespace rule with a value covers the prefix', async () => {
+  const { deps } = await setup()
+  await createAlertRule(deps.db, rule({ scopeType: 'namespace', scopeValue: 'billing', threshold: 10 }), T0)
+  await spend(deps, 6, { namespace: 'billing' })
+  await spend(deps, 6, { namespace: 'billing.invoices' })
+  expect((await evaluateRules(deps, FROM)).breaches).toBe(1)
+})
+
+test('a scope that cleared (no rows now, still in state) is seen as a recovery', async () => {
+  const { deps, advance } = await setup()
+  await createAlertRule(deps.db, rule({ scopeType: 'actor', scopeValue: '*' }), T0)
+  await spend(deps, 15, { actor_id: 'bot-a' })
+  await evaluateRules(deps, FROM)
+  advance(DAY)
+  expect((await evaluateRules(deps, FROM)).recoveries).toBe(1)
+})
+
+test('notify_owner adds the agent owner email once, without duplicates', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule({ scopeType: 'actor', scopeValue: '*', recipients: ['ADA@example.com', 'boss@example.com'], notifyOwner: true }), T0)
+  await spend(deps, 15, { actor_id: 'bot-a', owner_id: 'u1' })
+  await evaluateRules(deps, FROM)
+  expect(mail.sent).toHaveLength(1)
+  expect(mail.sent[0]!.to.slice().sort()).toEqual(['ADA@example.com', 'boss@example.com'])
+})
+
+test('notify_owner: scope owner uses that user, and a human actor is its own owner', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule({ scopeType: 'owner', scopeValue: 'u1', recipients: [], notifyOwner: true, name: 'o' }), T0)
+  await createAlertRule(deps.db, rule({ scopeType: 'actor', scopeValue: 'u1', recipients: [], notifyOwner: true, name: 'h' }), T0)
+  await spend(deps, 15, { actor_type: 'human', actor_id: 'u1', owner_id: null })
+  await spend(deps, 15, { actor_type: 'agent', actor_id: 'x', owner_id: 'u1' })
+  await evaluateRules(deps, FROM)
+  expect(mail.sent.map((m) => m.to)).toEqual([['ada@example.com'], ['ada@example.com']])
+})
+
+test('no sender, no from address, or no recipients: event with a reason and no email', async () => {
+  const a = await setup()
+  a.deps.email = null
+  await createAlertRule(a.deps.db, rule(), T0)
+  await spend(a.deps, 15)
+  await evaluateRules(a.deps, FROM)
+  expect((await events(a.deps))[0]).toMatchObject({ emailed: 0, email_error: 'email is not set up' })
+
+  const b = await setup()
+  await createAlertRule(b.deps.db, rule(), T0)
+  await spend(b.deps, 15)
+  await evaluateRules(b.deps, null)
+  expect((await events(b.deps))[0]).toMatchObject({ emailed: 0, email_error: 'email is not set up' })
+  expect(b.mail.sent).toHaveLength(0)
+
+  const c = await setup()
+  await createAlertRule(c.deps.db, rule({ recipients: [], notifyOwner: true }), T0)
+  await spend(c.deps, 15)
+  await evaluateRules(c.deps, FROM)
+  expect((await events(c.deps))[0]).toMatchObject({ emailed: 0, email_error: 'no recipients' })
+})
+
+test('a sender that throws: event with the error, and the next run sends', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule(), T0)
+  await spend(deps, 15)
+  mail.failWith(new EmailError('503'))
+  const r1 = await evaluateRules(deps, FROM)
+  expect(r1).toEqual({ breaches: 1, recoveries: 0, emails: 0 })
+  expect((await events(deps))[0]).toMatchObject({ emailed: 0, email_error: '503' })
+  mail.failWith(null)
+  expect((await evaluateRules(deps, FROM)).emails).toBe(1)
+  expect(mail.sent).toHaveLength(1)
+  mail.failWith(new Error('secret-token-xyz'))
+  // Not due again, so force a failing run on a fresh rule.
+  await createAlertRule(deps.db, rule({ name: 'second' }), T0)
+  await evaluateRules(deps, FROM)
+  const errs = (await events(deps)).map((e) => e.email_error)
+  expect(errs).toContain('send failed')
+  expect(JSON.stringify(errs)).not.toContain('secret')
+})
+
+test('a disabled rule does nothing', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, { ...rule(), enabled: false }, T0)
+  await spend(deps, 15)
+  expect(await evaluateRules(deps, FROM)).toEqual({ breaches: 0, recoveries: 0, emails: 0 })
+  expect(mail.sent).toHaveLength(0)
+})
+
+test('a cap rule also alerts', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule({ kind: 'cap' }), T0)
+  await spend(deps, 15)
+  await evaluateRules(deps, FROM)
+  expect(mail.sent).toHaveLength(1)
+})
+
+test('two overlapping runs send one email for the same breach', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule(), T0)
+  await spend(deps, 15)
+  const [a, b] = await Promise.all([evaluateRules(deps, FROM), evaluateRules(deps, FROM)])
+  expect(a.emails + b.emails).toBe(1)
+  expect(mail.sent).toHaveLength(1)
+  expect(await events(deps)).toHaveLength(1)
+})
+
+test('HTML escapes a rule name', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule({ name: '<script>alert(1)</script> & co' }), T0)
+  await spend(deps, 15, { namespace: 'a-b', actor_id: '<img src=x>' })
+  await evaluateRules(deps, FROM)
+  const m = mail.sent[0]!
+  expect(m.html).not.toContain('<script>')
+  expect(m.html).not.toContain('<img')
+  expect(m.html).toContain('&lt;script&gt;')
+  expect(m.html).toContain('&amp; co')
+  expect(m.text).toContain('<script>') // plain text is not escaped
+})
+
+test('the link holds the scope and the window', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule({ scopeType: 'actor', scopeValue: 'bot a' }), T0)
+  await spend(deps, 15, { actor_id: 'bot a' })
+  await evaluateRules(deps, FROM)
+  const ws = windowStart(deps.now(), 'day')
+  expect(mail.sent[0]!.text).toContain(`/admin/logs?from=${ws}&to=${deps.now()}&actor=bot%20a`)
+})
+
+test('no link when publicUrl is null; a trailing slash is not doubled', () => {
+  const facts = {
+    kind: 'breach' as const, ruleName: 'r', metric: 'spend' as const, window: 'day' as const, value: 1, threshold: 1,
+    scopeType: 'actor' as const, scopeValue: 'x', windowStart: 0, now: 5, topNamespaces: [], topActors: [],
+  }
+  expect(alertEmail(facts, null).text).not.toContain('/admin/logs')
+  expect(alertEmail(facts, 'https://gw.example.com/').text).toContain('https://gw.example.com/admin/logs?from=0&to=5&actor=x')
+})
+
+test('calls metric text has no dollar sign', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule({ metric: 'calls', threshold: 2, name: 'Call volume' }), T0)
+  await spend(deps, 0)
+  await spend(deps, 0)
+  await evaluateRules(deps, FROM)
+  const m = mail.sent[0]!
+  expect(m.subject).toBe('[AI Gateway] Call volume: all usage passed 2 calls per day')
+  expect(m.subject + m.text + m.html).not.toContain('$')
+})
+
+test('email text holds no key or token', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule(), T0)
+  await spend(deps, 15)
+  await evaluateRules(deps, FROM)
+  const all = JSON.stringify(mail.sent)
+  expect(all).not.toMatch(/sk-or|gw_|Bearer/)
+})

@@ -2,6 +2,7 @@ import { blockedByCaps, checkBudgets, loadCapRules } from './budgets'
 import { costOf, type Usage } from './cost'
 import type { CatalogModelRow, Db } from './db/types'
 import type { RunRequest } from './envelope'
+import type { EmailSender } from './email/types'
 import { describeError, errorBody, fail, GatewayError } from './errors'
 import { newLogDraft, writeLog, type LogDraft } from './logs'
 import { ProviderError, type ProviderAdapter, type ProviderResult } from './providers/types'
@@ -18,6 +19,10 @@ export interface Deps {
   providers: Record<string, ProviderAdapter>
   /** Keeps work alive after the response is returned. On Workers this is ctx.waitUntil. */
   defer: (p: Promise<unknown>) => void
+  /** Sends alert email. Null when no email provider is set up. */
+  email: EmailSender | null
+  /** Base URL of this gateway, used for links in email. Null when not set. */
+  publicUrl: string | null
 }
 
 // Non-streamed call: the whole answer. A long answer from a large model can take over a minute.
