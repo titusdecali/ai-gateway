@@ -92,8 +92,8 @@ test('breach, then next window with no spend: one recovery email and state clear
   const r = await evaluateRules(deps, FROM)
   expect(r).toEqual({ breaches: 0, recoveries: 1, emails: 1 })
   expect(mail.sent[1]!.subject).toBe('[AI Gateway] Cleared: Daily spend (all usage)')
-  const state = await deps.db.selectFrom('alert_state').selectAll().execute()
-  expect(state.map((s) => s.breached)).toEqual([0])
+  // The row is deleted when it clears, so cleared '*' values do not pile up.
+  expect(await deps.db.selectFrom('alert_state').selectAll().execute()).toEqual([])
   expect((await events(deps)).map((e) => e.kind)).toEqual(['breach', 'recovery'])
   // A later run does nothing more.
   advance(60_000)
@@ -122,6 +122,15 @@ test('next window still over: recovery and a new breach', async () => {
   expect(r).toEqual({ breaches: 1, recoveries: 1, emails: 2 })
   expect(mail.sent).toHaveLength(3)
   expect((await events(deps)).map((e) => e.kind).sort()).toEqual(['breach', 'breach', 'recovery'])
+  // The recovery email describes the window that ended, not the new one.
+  const rec = mail.sent[1]!
+  expect(rec.subject).toBe('[AI Gateway] Cleared: Daily spend (all usage)')
+  expect(rec.text).toContain('$15.00')
+  expect(rec.text).toContain('ended')
+  expect(rec.text).not.toContain('$12.00')
+  expect(rec.html).not.toContain('$12.00')
+  expect(rec.text).toContain(`from=${windowStart(T0, 'day')}&to=${windowStart(T0, 'day') + DAY}`)
+  expect(mail.sent[2]!.text).toContain('$12.00')
 })
 
 test('scope * by actor: two actors over, one under: two events with separate cooldowns', async () => {
@@ -133,15 +142,14 @@ test('scope * by actor: two actors over, one under: two events with separate coo
   const r = await evaluateRules(deps, FROM)
   expect(r).toEqual({ breaches: 2, recoveries: 0, emails: 2 })
   expect((await events(deps)).map((e) => e.scope).sort()).toEqual(['actor bot-a', 'actor bot-b'])
-  // bot-a email at +30 min, so its cooldown ends later than bot-b's.
+  // bot-c passes the threshold 30 minutes later, so its cooldown ends 30 minutes after the other two.
   advance(30 * 60_000)
-  await spend(deps, 1, { actor_id: 'bot-c' })
-  await evaluateRules(deps, FROM)
-  expect(mail.sent).toHaveLength(2)
-  advance(31 * 60_000) // 61 min after the first emails: both are due.
+  await spend(deps, 10, { actor_id: 'bot-c' })
+  expect(await evaluateRules(deps, FROM)).toMatchObject({ breaches: 1, emails: 1 })
+  advance(31 * 60_000) // 61 minutes after the first two emails, 31 after bot-c's.
   expect((await evaluateRules(deps, FROM)).emails).toBe(2)
-  const keys = (await deps.db.selectFrom('alert_state').select('state_key').execute()).map((s) => s.state_key)
-  expect(keys).toHaveLength(2)
+  expect(mail.sent).toHaveLength(5)
+  expect(await deps.db.selectFrom('alert_state').select('state_key').execute()).toHaveLength(3)
 })
 
 test('scope * on namespace checks each full name on its own, not by prefix', async () => {
@@ -206,7 +214,7 @@ test('no sender, no from address, or no recipients: event with a reason and no e
   expect(b.mail.sent).toHaveLength(0)
 
   const c = await setup()
-  await createAlertRule(c.deps.db, rule({ recipients: [], notifyOwner: true }), T0)
+  await createAlertRule(c.deps.db, rule({ scopeType: 'actor', scopeValue: 'bot-a', recipients: [], notifyOwner: true }), T0)
   await spend(c.deps, 15)
   await evaluateRules(c.deps, FROM)
   expect((await events(c.deps))[0]).toMatchObject({ emailed: 0, email_error: 'no recipients' })
@@ -307,4 +315,60 @@ test('email text holds no key or token', async () => {
   await evaluateRules(deps, FROM)
   const all = JSON.stringify(mail.sent)
   expect(all).not.toMatch(/sk-or|gw_|Bearer/)
+})
+
+test('owner scope counts the human own calls (owner_id null, actor_id = user id)', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule({ scopeType: 'owner', scopeValue: 'u1', threshold: 10 }), T0)
+  await spend(deps, 12, { actor_type: 'human', actor_id: 'u1', owner_id: null })
+  expect((await evaluateRules(deps, FROM)).breaches).toBe(1)
+  expect(mail.sent[0]!.text).toContain('u1: $12.00') // the top actors list uses the same rows
+})
+
+test('owner scope * merges agent spend under the owner with the human own spend', async () => {
+  const { deps } = await setup()
+  await createAlertRule(deps.db, rule({ scopeType: 'owner', scopeValue: '*', threshold: 10 }), T0)
+  await spend(deps, 6, { actor_type: 'human', actor_id: 'u1', owner_id: null })
+  await spend(deps, 6, { actor_type: 'agent', actor_id: 'bot-a', owner_id: 'u1' })
+  await spend(deps, 4, { actor_type: 'agent', actor_id: 'bot-z', owner_id: 'u2' })
+  expect((await evaluateRules(deps, FROM)).breaches).toBe(1)
+  expect(await events(deps)).toMatchObject([{ scope: 'owner u1', value: 12 }])
+})
+
+test('a failed send is retried on the next run even when the clock moves on every read', async () => {
+  const { deps, mail } = await setup()
+  let t = T0
+  deps.now = () => t++
+  await createAlertRule(deps.db, rule(), T0)
+  await spend(deps, 15)
+  mail.failWith(new EmailError('503'))
+  expect((await evaluateRules(deps, FROM)).emails).toBe(0)
+  t += 5 * 60_000
+  mail.failWith(null)
+  expect((await evaluateRules(deps, FROM)).emails).toBe(1)
+  expect(mail.sent).toHaveLength(1)
+})
+
+test('namespace * lists tops for the exact name only', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule({ scopeType: 'namespace', scopeValue: '*', threshold: 10 }), T0)
+  await spend(deps, 12, { namespace: 'billing', actor_id: 'bot-a' })
+  await spend(deps, 20, { namespace: 'billing.invoices', actor_id: 'bot-b' })
+  await evaluateRules(deps, FROM)
+  const m = mail.sent.find((x) => x.subject.includes('namespace billing passed'))!
+  expect(m.text).toContain('- billing: $12.00')
+  expect(m.text).not.toContain('billing.invoices')
+  expect(m.text).toContain('bot-a')
+  expect(m.text).not.toContain('bot-b')
+})
+
+test('a calls rule lists the busiest, not the biggest spenders', async () => {
+  const { deps, mail } = await setup()
+  await createAlertRule(deps.db, rule({ metric: 'calls', threshold: 4 }), T0)
+  await spend(deps, 100, { actor_id: 'rich' })
+  for (let i = 0; i < 4; i++) await spend(deps, 0, { actor_id: 'busy' })
+  await evaluateRules(deps, FROM)
+  const t = mail.sent[0]!.text
+  expect(t.indexOf('busy: 4 calls')).toBeGreaterThan(-1)
+  expect(t.indexOf('busy')).toBeLessThan(t.indexOf('rich'))
 })

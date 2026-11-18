@@ -1,6 +1,6 @@
 import type { AlertRuleRow, Db } from './db/types'
 import { fail, type GatewayError } from './errors'
-import { measure, measureEach, nextWindowStart, tokenSpend, windowStart, type TimeWindow } from './spend'
+import { measure, measureEach, measureOwner, nextWindowStart, tokenSpend, windowStart, type TimeWindow } from './spend'
 import type { AuthedToken } from './tokens'
 
 // Caps are checked in the call path before routing. Spend is read from call_logs only (spend.ts).
@@ -111,14 +111,7 @@ function coverText(rule: AlertRuleRow, token: AuthedToken, namespace: string, ow
 }
 
 async function usedBy(db: Db, rule: AlertRuleRow, value: string | null, from: number, to: number, exact?: true): Promise<number> {
-  if (rule.scope_type === 'owner' && value !== null) {
-    // A human's own calls have no owner_id, so they are counted by actor id. An agent's calls carry its owner.
-    const [agents, own] = await Promise.all([
-      measure(db, { type: 'owner', value }, rule.metric, from, to),
-      measure(db, { type: 'actor', value }, rule.metric, from, to),
-    ])
-    return agents + own
-  }
+  if (rule.scope_type === 'owner' && value !== null) return measureOwner(db, value, rule.metric, from, to)
   return measure(db, { type: rule.scope_type, value, ...(exact ? { exact } : {}) }, rule.metric, from, to)
 }
 

@@ -57,7 +57,36 @@ test('recipients: at most 20, each like an email address', async () => {
 test('a rule needs a recipient or notify owner', async () => {
   await bad({ recipients: [], notifyOwner: false }, /at least one recipient or notify owner/)
   const { deps } = await makeDeps()
-  await createAlertRule(deps.db, { ...good, recipients: [], notifyOwner: true }, NOW)
+  await createAlertRule(deps.db, { ...good, scopeType: 'actor', scopeValue: '*', recipients: [], notifyOwner: true }, NOW)
+  await createAlertRule(deps.db, { ...good, scopeType: 'owner', scopeValue: 'u1', recipients: [], notifyOwner: true }, NOW)
+})
+test('notify owner with no recipients needs scope actor or owner', async () => {
+  await bad({ scopeType: 'namespace', scopeValue: '*', recipients: [], notifyOwner: true }, /Notify owner needs scope actor or owner/)
+  await bad({ recipients: [], notifyOwner: true }, /Notify owner needs scope actor or owner/)
+})
+test('control characters are rejected in the name and the scope value', async () => {
+  await bad({ name: 'a\nb' }, /name must not hold control characters/)
+  await bad({ name: 'a\u007fb' }, /name must not hold control characters/)
+  await bad({ scopeType: 'actor', scopeValue: 'bot\u0000' }, /scope value must not hold control characters/)
+})
+test('recipient addresses with list or header characters are rejected', async () => {
+  for (const a of ['a@x.com,b@x.com', 'a@x.com;b@x.com', 'Ada <a@x.com>', '"a"@x.com', 'a@x.com\r\nBcc: z@x.com', 'a(b)@x.com']) {
+    await bad({ recipients: [a] }, /not an email address/)
+  }
+})
+test('a calls threshold must be a whole number', async () => {
+  await bad({ metric: 'calls', threshold: 2.5 }, /calls threshold must be a whole number/)
+  const { deps } = await makeDeps()
+  await createAlertRule(deps.db, { ...good, metric: 'calls', threshold: 3 }, NOW)
+})
+test('disabling a rule deletes its state rows', async () => {
+  const { deps } = await makeDeps()
+  const id = await createAlertRule(deps.db, good, NOW)
+  await deps.db.insertInto('alert_state').values({ state_key: `${id}|all`, breached: 1, window_start: 0, last_email_at: null, last_value: 1 }).execute()
+  await updateAlertRule(deps.db, id, { threshold: 60 })
+  expect(await deps.db.selectFrom('alert_state').select('state_key').execute()).toHaveLength(1)
+  await updateAlertRule(deps.db, id, { enabled: false })
+  expect(await deps.db.selectFrom('alert_state').select('state_key').execute()).toHaveLength(0)
 })
 
 test('updates a rule and validates the merged result', async () => {

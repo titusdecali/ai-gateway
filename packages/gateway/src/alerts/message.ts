@@ -13,6 +13,8 @@ export interface AlertFacts {
   /** Start of the window, and the time of the check. Both are in the link. */
   windowStart: number
   now: number
+  /** Recovery after a window change: value, tops, and times are those of the window that ended, and `now` is its end. */
+  windowEnded?: boolean
   topNamespaces: { key: string; spend: number; calls: number }[]
   topActors: { key: string; spend: number; calls: number }[]
 }
@@ -41,8 +43,9 @@ export function alertEmail(a: AlertFacts, publicUrl: string | null): { subject: 
     ? `[AI Gateway] ${a.ruleName}: ${scope} passed ${amount(a.metric, a.threshold)} per ${a.window}`
     : `[AI Gateway] Cleared: ${a.ruleName} (${scope})`
   const what = a.metric === 'spend' ? 'spend' : 'calls'
-  const state = a.kind === 'breach' ? '' : ' has cleared'
-  const headline = `Rule "${a.ruleName}"${state}: ${what} for ${scope} is ${amount(a.metric, a.value)} this ${a.window}. The limit is ${amount(a.metric, a.threshold)}.`
+  const headline = a.windowEnded
+    ? `Rule "${a.ruleName}" has cleared: the ${a.window} ended. The last ${what} seen for ${scope} in it was ${amount(a.metric, a.value)}. The limit is ${amount(a.metric, a.threshold)}.`
+    : `Rule "${a.ruleName}"${a.kind === 'breach' ? '' : ' has cleared'}: ${what} for ${scope} is ${amount(a.metric, a.value)} this ${a.window}. The limit is ${amount(a.metric, a.threshold)}.`
   const callsText = (n: number) => `${n} ${n === 1 ? 'call' : 'calls'}`
   // A calls rule shows no money, so its text has no '$'.
   const row = (r: { key: string; spend: number; calls: number }) => (a.metric === 'spend' ? `${r.key}: ${money(r.spend)}, ${callsText(r.calls)}` : `${r.key}: ${callsText(r.calls)}`)
@@ -52,17 +55,20 @@ export function alertEmail(a: AlertFacts, publicUrl: string | null): { subject: 
   ]
   const url = link(a, publicUrl)
   const since = new Date(a.windowStart).toISOString()
+  const windowLine = a.windowEnded
+    ? `Window: the ${a.window} (UTC) from ${since} to ${new Date(a.now).toISOString()}.`
+    : `Window: this ${a.window} (UTC), since ${since}.`
 
   const text = [
     headline,
-    `Window: this ${a.window} (UTC), since ${since}.`,
+    windowLine,
     ...sections.flatMap((s) => ['', `${s.title}:`, ...(s.rows.length ? s.rows.map((r) => `- ${row(r)}`) : ['- none'])]),
     ...(url ? ['', `Open in the dashboard: ${url}`] : []),
   ].join('\n')
 
   const html = [
     `<p>${escapeHtml(headline)}</p>`,
-    `<p>Window: this ${a.window} (UTC), since ${escapeHtml(since)}.</p>`,
+    `<p>${escapeHtml(windowLine)}</p>`,
     ...sections.map((s) => `<h3>${s.title}</h3><ul>${s.rows.length ? s.rows.map((r) => `<li>${escapeHtml(row(r))}</li>`).join('') : '<li>none</li>'}</ul>`),
     ...(url ? [`<p><a href="${escapeHtml(url)}">Open in the dashboard</a></p>`] : []),
   ].join('\n')

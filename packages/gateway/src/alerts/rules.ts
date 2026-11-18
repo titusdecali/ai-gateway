@@ -27,10 +27,14 @@ const MAX_NAME = 100
 const MAX_RECIPIENTS = 20
 // Scope values are names and ids. This stops a huge string from being stored and put into a link.
 const MAX_SCOPE_VALUE = 200
-const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+// No list separators, quotes, brackets, or whitespace: one rule address is one plain mailbox, and a stored value cannot add header lines.
+const EMAIL_PATTERN = /^[^@\s,;<>"()]+@[^@\s,;<>"()]+\.[^@\s,;<>"()]+$/
+// Control characters in a name or scope value would reach email subjects and links.
+const CONTROL_CHARS = /[\x00-\x1f\x7f]/
 
 function validate(r: NewAlertRule): void {
   if (typeof r.name !== 'string' || r.name.length < 1 || r.name.length > MAX_NAME) throw new AdminInputError(`The name must be 1 to ${MAX_NAME} characters.`)
+  if (CONTROL_CHARS.test(r.name)) throw new AdminInputError('The name must not hold control characters.')
   if (!KINDS.includes(r.kind)) throw new AdminInputError(`The kind must be one of: ${KINDS.join(', ')}.`)
   if (!SCOPE_TYPES.includes(r.scopeType)) throw new AdminInputError(`The scope type must be one of: ${SCOPE_TYPES.join(', ')}.`)
   if (!METRICS.includes(r.metric)) throw new AdminInputError(`The metric must be one of: ${METRICS.join(', ')}.`)
@@ -39,18 +43,24 @@ function validate(r: NewAlertRule): void {
     if (r.scopeValue !== null) throw new AdminInputError("Scope 'all' takes no value.")
   } else {
     if (typeof r.scopeValue !== 'string' || r.scopeValue.length === 0) throw new AdminInputError(`The scope value is required for scope '${r.scopeType}'.`)
+    if (CONTROL_CHARS.test(r.scopeValue)) throw new AdminInputError('The scope value must not hold control characters.')
     if (r.scopeValue.length > MAX_SCOPE_VALUE) throw new AdminInputError(`The scope value must be at most ${MAX_SCOPE_VALUE} characters.`)
     if (r.scopeType === 'namespace' && r.scopeValue !== '*' && !NAMESPACE_PATTERN.test(r.scopeValue)) {
       throw new AdminInputError(`"${r.scopeValue}" is not a valid namespace. Use a namespace name or *.`)
     }
   }
   if (typeof r.threshold !== 'number' || !Number.isFinite(r.threshold) || r.threshold <= 0) throw new AdminInputError('The threshold must be a number above 0.')
+  if (r.metric === 'calls' && !Number.isInteger(r.threshold)) throw new AdminInputError('A calls threshold must be a whole number.')
   if (!Array.isArray(r.recipients)) throw new AdminInputError('The recipients must be a list.')
   if (r.recipients.length > MAX_RECIPIENTS) throw new AdminInputError(`A rule may have at most ${MAX_RECIPIENTS} recipients.`)
   for (const a of r.recipients) {
     if (typeof a !== 'string' || !EMAIL_PATTERN.test(a)) throw new AdminInputError(`"${String(a)}" is not an email address.`)
   }
   if (r.recipients.length === 0 && !r.notifyOwner) throw new AdminInputError('A rule needs at least one recipient or notify owner.')
+  // Only an actor or an owner scope has an owner to find.
+  if (r.recipients.length === 0 && r.scopeType !== 'actor' && r.scopeType !== 'owner') {
+    throw new AdminInputError('Notify owner needs scope actor or owner when the rule has no recipients.')
+  }
 }
 
 export async function createAlertRule(db: Db, r: NewAlertRule, now: number): Promise<string> {
@@ -85,8 +95,10 @@ export async function updateAlertRule(db: Db, id: string, patch: Partial<NewAler
     name: next.name, kind: next.kind, scope_type: next.scopeType, scope_value: next.scopeValue, metric: next.metric, time_window: next.window,
     threshold: next.threshold, recipients: JSON.stringify(next.recipients), notify_owner: next.notifyOwner ? 1 : 0, enabled: next.enabled === false ? 0 : 1,
   }).where('id', '=', id).execute()
-  // State kept for another scope, metric, or window would compare unlike numbers. Start clean when any of them changes.
-  if (row.scope_type !== next.scopeType || row.scope_value !== next.scopeValue || row.metric !== next.metric || row.time_window !== next.window) {
+  // State kept for another scope, metric, or window would compare unlike numbers. A disabled rule keeps no state either,
+  // so turning it on again starts clean.
+  const disabled = row.enabled === 1 && next.enabled === false
+  if (disabled || row.scope_type !== next.scopeType || row.scope_value !== next.scopeValue || row.metric !== next.metric || row.time_window !== next.window) {
     await deleteStateOf(db, id)
   }
 }

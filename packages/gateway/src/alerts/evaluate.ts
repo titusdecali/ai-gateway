@@ -1,7 +1,7 @@
 import type { AlertRuleRow, AlertStateRow, Db } from '../db/types'
 import { EmailError } from '../email/types'
 import type { Deps } from '../pipeline'
-import { measure, measureEach, nextWindowStart, topBy, windowStart, type Scope } from '../spend'
+import { measure, measureEach, measureOwner, nextWindowStart, topBy, windowStart, type Scope } from '../spend'
 import { alertEmail, scopeText, type AlertFacts } from './message'
 
 /** At most one email per rule and scope value per hour while a breach lasts. Brief section 10. */
@@ -27,6 +27,7 @@ const stateKey = (rule: AlertRuleRow, scopeValue: string | null) => `${rule.id}|
 
 async function evaluateRule(deps: AlertDeps, from: string | null, rule: AlertRuleRow, result: Result): Promise<void> {
   const { db } = deps
+  // One reading of the clock per rule: the window, the state writes, and the events all use it.
   const now = deps.now()
   const ws = windowStart(now, rule.time_window)
   const end = nextWindowStart(now, rule.time_window)
@@ -39,8 +40,13 @@ async function evaluateRule(deps: AlertDeps, from: string | null, rule: AlertRul
   const checks: { scopeValue: string | null; value: number }[] = []
   if (rule.scope_type === 'all') {
     checks.push({ scopeValue: null, value: await measure(db, { type: 'all', value: null }, rule.metric, ws, end) })
+  } else if (rule.scope_value === null) {
+    return // A rule that needs a value and has none cannot be measured.
   } else if (rule.scope_value !== '*') {
-    checks.push({ scopeValue: rule.scope_value, value: await measure(db, { type: rule.scope_type, value: rule.scope_value }, rule.metric, ws, end) })
+    const value = rule.scope_type === 'owner'
+      ? await measureOwner(db, rule.scope_value, rule.metric, ws, end)
+      : await measure(db, { type: rule.scope_type, value: rule.scope_value }, rule.metric, ws, end)
+    checks.push({ scopeValue: rule.scope_value, value })
   } else {
     // '*' means each value on its own. The namespace is the exact name here, not a prefix.
     const each = await measureEach(db, rule.scope_type, rule.metric, ws, end)
@@ -55,7 +61,7 @@ async function evaluateRule(deps: AlertDeps, from: string | null, rule: AlertRul
       if (!seen.has(value)) checks.push({ scopeValue: value, value: 0 })
     }
   }
-  for (const c of checks) await checkOne(deps, from, rule, c.scopeValue, c.value, states.get(stateKey(rule, c.scopeValue)), ws, result)
+  for (const c of checks) await checkOne(deps, from, rule, c.scopeValue, c.value, states.get(stateKey(rule, c.scopeValue)), ws, now, result)
 }
 
 export type NewState = Omit<AlertStateRow, 'state_key'>
@@ -74,35 +80,49 @@ export async function claim(db: Db, key: string, old: AlertStateRow | undefined,
   return Number(r.numUpdatedRows ?? 0) > 0
 }
 
+/** Deletes the state of a scope that cleared. Returns true when this run did the delete. */
+async function clearState(db: Db, key: string, old: AlertStateRow): Promise<boolean> {
+  let q = db.deleteFrom('alert_state').where('state_key', '=', key).where('breached', '=', old.breached).where('window_start', '=', old.window_start)
+  q = old.last_email_at === null ? q.where('last_email_at', 'is', null) : q.where('last_email_at', '=', old.last_email_at)
+  const r = await q.executeTakeFirst()
+  return Number(r.numDeletedRows ?? 0) > 0
+}
+
 async function checkOne(
   deps: AlertDeps, from: string | null, rule: AlertRuleRow, scopeValue: string | null, value: number,
-  old: AlertStateRow | undefined, ws: number, result: Result,
+  old: AlertStateRow | undefined, ws: number, now: number, result: Result,
 ): Promise<void> {
   const { db } = deps
-  const now = deps.now()
   const key = stateKey(rule, scopeValue)
   const over = value >= rule.threshold
-  const ctx: Ctx = { deps, from, rule, scopeValue, value, key, ws }
+  const ctx: Ctx = { deps, from, rule, scopeValue, value, key, ws, now, windowEnded: false }
   let state = old
 
   if (state && state.breached === 1) {
     const windowChanged = state.window_start !== ws
     if (!windowChanged && over) {
       const due = state.last_email_at === null || now - state.last_email_at >= ALERT_EMAIL_COOLDOWN_MS
-      if (!due) { await db.updateTable('alert_state').set({ last_value: value }).where('state_key', '=', key).execute(); return }
+      if (!due) {
+        if (state.last_value !== value) await db.updateTable('alert_state').set({ last_value: value }).where('state_key', '=', key).execute()
+        return
+      }
       // Nobody to tell and no way to tell them: stay quiet and look again next run.
-      if ((await sendPlan(ctx)).unavailable) return
+      const plan = await sendPlan(ctx)
+      if (plan.unavailable) return
       const next: NewState = { breached: 1, window_start: ws, last_email_at: now, last_value: value }
       if (!(await claim(db, key, state, next))) return
-      if (await notify(ctx, 'breach', state.last_email_at)) result.emails++
+      if (await notify(ctx, 'breach', state.last_email_at, plan)) result.emails++
       return
     }
-    // The value dropped, or a new window began. Clear the state, tell people, and fall through if still over.
-    const cleared: NewState = { breached: 0, window_start: ws, last_email_at: state.last_email_at, last_value: value }
-    if (!(await claim(db, key, state, cleared))) return
+    // The value dropped, or a new window began. Remove the state so cleared scopes do not pile up, and tell people.
+    if (!(await clearState(db, key, state))) return
     result.recoveries++
-    if (await notify(ctx, 'recovery', null)) result.emails++
-    state = { state_key: key, ...cleared }
+    // After a window change, the email describes the window that ended, not the new one.
+    const recovery: Ctx = windowChanged
+      ? { ...ctx, value: state.last_value, ws: state.window_start, windowEnded: true }
+      : ctx
+    if (await notify(recovery, 'recovery', null)) result.emails++
+    state = undefined
     if (!over) return
   }
 
@@ -114,11 +134,19 @@ async function checkOne(
 }
 
 interface Ctx {
-  deps: AlertDeps; from: string | null; rule: AlertRuleRow; scopeValue: string | null; value: number; key: string; ws: number
+  deps: AlertDeps; from: string | null; rule: AlertRuleRow; scopeValue: string | null; value: number; key: string
+  /** Start of the window the email describes. */
+  ws: number
+  /** The time of this check. Taken once, so claim, event, and restore all use the same number. */
+  now: number
+  /** True for a recovery after a window change: the email describes the window that just ended. */
+  windowEnded: boolean
 }
 
+type Plan = { to: string[]; unavailable: 'no recipients' | 'email is not set up' | null }
+
 /** Who gets the email, or why nobody can. */
-async function sendPlan(c: Ctx): Promise<{ to: string[]; unavailable: 'no recipients' | 'email is not set up' | null }> {
+async function sendPlan(c: Ctx): Promise<Plan> {
   const to = await recipientsOf(c.deps.db, c.rule, c.scopeValue)
   if (to.length === 0) return { to, unavailable: 'no recipients' }
   if (!c.deps.email || !c.from) return { to, unavailable: 'email is not set up' }
@@ -149,22 +177,24 @@ async function recipientsOf(db: Db, rule: AlertRuleRow, scopeValue: string | nul
 /**
  * Builds and sends the email, then records the event. The state was already claimed by this run.
  * When the email does not go out for a breach, last_email_at goes back to `restore` so the next run tries again.
+ * `plan` is passed when the caller already looked up the recipients.
  */
-async function notify(c: Ctx, kind: 'breach' | 'recovery', restore: number | null): Promise<boolean> {
-  const { deps, rule } = c
+async function notify(c: Ctx, kind: 'breach' | 'recovery', restore: number | null, given?: Plan): Promise<boolean> {
+  const { deps, rule, now } = c
   const { db } = deps
-  const now = deps.now()
-  const end = nextWindowStart(now, rule.time_window)
-  const plan = await sendPlan(c)
+  const end = nextWindowStart(c.ws, rule.time_window)
+  const plan = given ?? await sendPlan(c)
   let emailed = false
   let error: string | null = plan.unavailable
   if (!plan.unavailable && deps.email && c.from) {
-    const scope: Scope = rule.scope_type === 'all' ? { type: 'all', value: null } : { type: rule.scope_type, value: c.scopeValue }
+    // A '*' namespace rule checks the exact name, so its top lists use the exact name too.
+    const exact = rule.scope_type === 'namespace' && rule.scope_value === '*'
+    const scope: Scope = rule.scope_type === 'all' ? { type: 'all', value: null } : { type: rule.scope_type, value: c.scopeValue, ...(exact ? { exact: true as const } : {}) }
     const facts: AlertFacts = {
       kind, ruleName: rule.name, metric: rule.metric, window: rule.time_window, value: c.value, threshold: rule.threshold,
-      scopeType: rule.scope_type, scopeValue: c.scopeValue, windowStart: c.ws, now,
-      topNamespaces: await topBy(db, scope, 'namespace', c.ws, end, TOP_COUNT),
-      topActors: await topBy(db, scope, 'actor_id', c.ws, end, TOP_COUNT),
+      scopeType: rule.scope_type, scopeValue: c.scopeValue, windowStart: c.ws, now: c.windowEnded ? end : now, windowEnded: c.windowEnded,
+      topNamespaces: await topBy(db, scope, 'namespace', c.ws, end, TOP_COUNT, rule.metric),
+      topActors: await topBy(db, scope, 'actor_id', c.ws, end, TOP_COUNT, rule.metric),
     }
     const msg = alertEmail(facts, deps.publicUrl)
     try {
