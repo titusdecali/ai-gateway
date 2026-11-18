@@ -1,11 +1,11 @@
-import { rankForTier } from './catalog/tiers'
 import { costOf, type Usage } from './cost'
-import type { CatalogModelRow, Db, ProviderKeyRow } from './db/types'
+import type { CatalogModelRow, Db } from './db/types'
 import type { RunRequest } from './envelope'
 import { describeError, errorBody, fail, GatewayError } from './errors'
 import { newLogDraft, writeLog, type LogDraft } from './logs'
 import { ProviderError, type ProviderAdapter } from './providers/types'
 import { releaseRequestId, reserveRequestId } from './request-ids'
+import { routeFor, usableKeys } from './routing'
 import { authenticate, namespaceAllowed, type AuthedToken } from './tokens'
 import { decryptSecret, type MasterKey } from './vault'
 
@@ -29,30 +29,6 @@ export const TIMEOUTS = { totalMs: TOTAL_TIMEOUT_MS, firstByteMs: FIRST_BYTE_TIM
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
-
-/** One usable key per provider. An active key wins over a draining key. Retired keys are never used. */
-async function usableKeys(db: Db): Promise<Map<string, ProviderKeyRow>> {
-  const rows = await db.selectFrom('provider_keys').selectAll().where('status', 'in', ['active', 'draining']).orderBy('created_at', 'desc').execute()
-  const byProvider = new Map<string, ProviderKeyRow>()
-  for (const r of rows) {
-    const have = byProvider.get(r.provider)
-    if (!have || (have.status === 'draining' && r.status === 'active')) byProvider.set(r.provider, r)
-  }
-  return byProvider
-}
-
-async function pickCandidates(deps: Deps, token: AuthedToken, req: RunRequest, keys: Map<string, ProviderKeyRow>): Promise<CatalogModelRow[]> {
-  const active = await deps.db.selectFrom('catalog_models').selectAll().where('status', '=', 'active').execute()
-  const usable = active.filter((m) =>
-    keys.has(m.provider) && Object.hasOwn(deps.providers, m.provider) &&
-    (token.allowedModels === null || token.allowedModels.includes(m.id)))
-  if (req.model !== null) {
-    const pinned = usable.find((m) => m.id === req.model)
-    if (!pinned) throw fail('model_not_allowed', `Model "${req.model}" is not available to this token.`, 'Call GET /v1/models to list the models this token may use.')
-    return [pinned]
-  }
-  return rankForTier(usable, req.tier!)
-}
 
 function applyUsage(log: LogDraft, usage: Usage, model: CatalogModelRow) {
   const { costUsd, costSource } = costOf(usage, model)
@@ -100,8 +76,8 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
     }
 
     // 4. Which model.
-    const keys = await usableKeys(deps.db)
-    const candidates = await pickCandidates(deps, token, req, keys)
+    const keys = await usableKeys(deps.db, log.time)
+    const candidates = await routeFor(deps.db, deps.providers, token, req, keys)
 
     const model = candidates[0]
     if (!model) {
