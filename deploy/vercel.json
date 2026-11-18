@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "cd .. && pnpm install --frozen-lockfile --filter @ai-gateway/gateway... --filter @ai-gateway/dashboard...",
+  "buildCommand": "cd .. && pnpm --filter @ai-gateway/dashboard build && pnpm --filter @ai-gateway/gateway build:vercel",
+  "functions": {
+    "api/index.js": { "maxDuration": 60, "includeFiles": "dashboard/**" }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }],
+  "crons": [{ "path": "/internal/jobs", "schedule": "*/5 * * * *" }]
+}

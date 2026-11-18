@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { sql } from 'kysely'
 import { bodyLimit } from 'hono/body-limit'
 import { createAdminApp, type AdminApp } from './admin/app'
@@ -7,7 +7,9 @@ import { mountDashboard, type Dashboard } from './admin/static'
 import { parseNative, parseOpenAI } from './envelope'
 import { listModels, listTiers } from './discovery'
 import { describeError, errorBody, fail } from './errors'
+import { runJobs } from './jobs'
 import { handleCall, type Deps } from './pipeline'
+import { hashToken } from './tokens'
 
 // Large enough for a long prompt with a few inline images.
 // Small enough that one request cannot fill memory.
@@ -15,12 +17,21 @@ const MAX_BODY_BYTES = 10 * 1024 * 1024
 // A health check that waits longer than a load balancer or Docker would is no help. 3 s is under their usual 5 s limit.
 export const HEALTH_TIMEOUT_MS = 3000
 
+/** Equal text, checked in time that does not depend on where the texts differ. Both are fixed-length hashes. */
+function sameHash(a: string, b: string): boolean {
+  let diff = a.length ^ b.length
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0)
+  return diff === 0
+}
+
 export interface AppOptions {
   maxBodyBytes?: number
   /** Extra admin routes. Each function adds its routes to the admin app. */
   adminRoutes?: ((app: AdminApp) => void)[]
   /** Built dashboard files. When missing, /admin answers a "not built" page. */
   dashboard?: Dashboard
+  /** Turns on POST /internal/jobs. Without it the route is a 404. */
+  cronSecret?: string
 }
 
 export function createApp(deps: Deps, options: AppOptions = {}): Hono {
@@ -51,6 +62,21 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
       clearTimeout(timer)
     }
   })
+
+  // For hosts whose scheduler calls the jobs (Vercel Cron, Cloud Scheduler, EventBridge). The secret is
+  // compared as two hashes, in constant time. Vercel Cron sends GET, so GET works too.
+  const cronSecret = options.cronSecret
+  const runCron = async (c: Context) => {
+    if (!cronSecret) return c.json(errorBody(fail('not_found', 'No such endpoint.', 'Check the path.')), 404)
+    const given = /^Bearer (.+)$/.exec(c.req.header('authorization') ?? '')?.[1] ?? ''
+    if (!sameHash(await hashToken(given), await hashToken(cronSecret))) {
+      return c.json(errorBody(fail('not_signed_in', 'The job secret is missing or wrong.', 'Send the header "Authorization: Bearer <CRON_SECRET>".')), 401)
+    }
+    const { db, masterKey, fetch, now, email, publicUrl, emailFrom } = deps
+    return c.json({ results: await runJobs({ db, masterKey, fetch, now, email, publicUrl, emailFrom }) })
+  }
+  app.post('/internal/jobs', runCron)
+  app.get('/internal/jobs', runCron)
 
   // A body that is not JSON becomes `undefined`. The parser then rejects it as
   // envelope_invalid, inside handleCall, so the rejection is logged with the actor.

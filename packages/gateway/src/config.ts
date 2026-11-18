@@ -8,6 +8,8 @@ export const FAKE_PROVIDER_PORT = 8799
 
 const MIN_PORT = 1
 const MAX_PORT = 65535
+// A scheduler secret is guessed over the network, so it must be long. 32 characters is 16 random bytes in hex.
+export const MIN_CRON_SECRET_LENGTH = 32
 const DATABASE_URL_FORMS = /^(postgres:\/\/|postgresql:\/\/|sqlite:)/
 
 export type OidcSettings = {
@@ -26,6 +28,8 @@ export type ConfigResult =
       email: EmailEnv
       /** Sign-in providers whose variables are all set. */
       oidc: OidcSettings
+      /** Secret for POST /internal/jobs, for hosts whose scheduler calls the jobs. Null: the route is off. */
+      cronSecret: string | null
     }
   | { ok: false; message: string }
 
@@ -144,5 +148,9 @@ export function readConfig(env: Record<string, string | undefined>): ConfigResul
   if (!emailSettings.ok) return emailSettings
   const oidc = readOidcSettings(env, emailSettings.publicUrl)
   if (!oidc.ok) return oidc
-  return { ok: true, databaseUrl, masterKey, port, publicUrl: emailSettings.publicUrl, emailFrom: emailSettings.emailFrom, email: emailSettings.email, oidc: oidc.oidc }
+  const cronSecret = set(env, 'CRON_SECRET') ?? null
+  if (cronSecret !== null && cronSecret.length < MIN_CRON_SECRET_LENGTH) {
+    return { ok: false, message: `CRON_SECRET must be at least ${MIN_CRON_SECRET_LENGTH} characters. Make one with: openssl rand -hex 24` }
+  }
+  return { ok: true, databaseUrl, masterKey, port, publicUrl: emailSettings.publicUrl, emailFrom: emailSettings.emailFrom, email: emailSettings.email, oidc: oidc.oidc, cronSecret }
 }

@@ -1,6 +1,3 @@
-import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
 import { buildOidcClients } from './admin/oidc'
@@ -8,14 +5,12 @@ import { SOURCES } from './catalog/sources'
 import { parseOpenRouterModels } from './catalog/sources/openrouter'
 import { getJson, type CatalogSource } from './catalog/sources/types'
 import { ensureSetupCode } from './admin/signin'
-import type { Dashboard } from './admin/static'
 import { createApp } from './app'
+import { dashboardFromDir, pickSender } from './boot'
 import { FAKE_PROVIDER_PORT, readConfig } from './config'
 import { openRouterCost } from './cost'
 import { migrate } from './db/migrate'
 import { openPostgres, openSqlite } from './db/open'
-import { pickHttpSender, type EmailEnv, type EmailSender } from './email/index'
-import { smtpSender } from './email/smtp'
 import { runJobs, type JobDeps } from './jobs'
 import type { Deps } from './pipeline'
 import { PROVIDERS } from './providers'
@@ -51,12 +46,6 @@ const fakeSource: CatalogSource = {
   async list(_apiKey, fetchFn) { return parseOpenRouterModels(await getJson(fetchFn, `http://localhost:${FAKE_PROVIDER_PORT}/v1/models`, {})) },
 }
 
-// Sender order: Resend, Postmark, SMTP, SES. pickHttpSender never returns SMTP, so SMTP is placed here.
-function pickSender(env: EmailEnv, fetchFn: typeof fetch): EmailSender | null {
-  if (env.resendApiKey || env.postmarkServerToken) return pickHttpSender({ resendApiKey: env.resendApiKey, postmarkServerToken: env.postmarkServerToken }, fetchFn)
-  if (env.smtpUrl) return smtpSender(env.smtpUrl)
-  return pickHttpSender({ ses: env.ses }, fetchFn)
-}
 const emailSender = pickSender(config.email, globalThis.fetch)
 if (emailSender && !config.emailFrom) console.warn('Email credentials are set but EMAIL_FROM is not. Alerts are recorded without email.')
 
@@ -90,25 +79,9 @@ if (setupCode) console.log(`Setup code: ${setupCode} (open ${config.publicUrl ??
 // The path works from the source (src/server.ts) and from the bundle (dist/server.js): both sit one
 // folder below packages/gateway, so the dashboard is two folders up from either. The Docker image keeps this layout.
 const DASHBOARD_DIR = fileURLToPath(new URL('../../dashboard/dist', import.meta.url))
-const CONTENT_TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
-  '.woff2': 'font/woff2', '.woff': 'font/woff', '.map': 'application/json', '.txt': 'text/plain; charset=utf-8',
-}
-const dashboard: Dashboard | undefined = existsSync(DASHBOARD_DIR)
-  ? {
-    async read(path) {
-      // The path is already checked. This second check keeps a bug there from reaching the disk.
-      const file = resolve(DASHBOARD_DIR, path)
-      if (!file.startsWith(join(DASHBOARD_DIR, '/'))) return null
-      try {
-        return { body: new Uint8Array(await readFile(file)), contentType: CONTENT_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream' }
-      } catch { return null }
-    },
-  }
-  : undefined
+const dashboard = dashboardFromDir(DASHBOARD_DIR)
 
-const server = serve({ fetch: createApp(deps, { dashboard }).fetch, port: config.port }, () => {
+const server = serve({ fetch: createApp(deps, { dashboard, ...(config.cronSecret ? { cronSecret: config.cronSecret } : {}) }).fetch, port: config.port }, () => {
   console.log(`AI Gateway listening on http://localhost:${config.port}`)
 })
 server.on('error', (e: NodeJS.ErrnoException) => {
