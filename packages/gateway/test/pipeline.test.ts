@@ -106,12 +106,11 @@ test.each([
   expect(rows[0]!.actor_id).toBe(code === 'token_invalid' ? null : 'u1')
 })
 
-test('namespace_not_registered fix names the namespace and the admin page', async () => {
+test('namespace_not_registered fix names the namespace', async () => {
   const { deps } = await makeDeps(okFetch)
   const { token } = await seed(deps)
   const body = await (await run(deps, token, envelope({ namespace: 'billing.unknown' }))).json() as any
-  expect(body.error.fix).toContain("'billing.unknown'")
-  expect(body.error.fix).toContain('/admin/namespaces')
+  expect(body.error.fix).toBe("Ask an admin to register 'billing.unknown'.")
 })
 
 test('token_expired', async () => {

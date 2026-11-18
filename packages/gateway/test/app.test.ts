@@ -150,7 +150,7 @@ test('unknown paths and methods get a 404 JSON error', async () => {
   for (const path of ['/v1/run', '/nope']) {
     const res = await app.request(path)
     expect(res.status).toBe(404)
-    expect(await res.json()).toEqual({ error: { code: 'not_found', message: 'No such endpoint.', fix: 'Use POST /v1/run or POST /v1/chat/completions.' } })
+    expect(await res.json()).toEqual({ error: { code: 'not_found', message: 'No such endpoint.', fix: 'Use POST /v1/run, POST /v1/chat/completions, GET /v1/models, or GET /v1/tiers.' } })
   }
 })
 

@@ -13,6 +13,8 @@ const app = new Hono()
 app.post('/v1/chat/completions', async (c) => {
   const body = (await c.req.json()) as { model?: string; stream?: boolean }
   const model = body.model ?? 'echo'
+  // Model names that start with "fail-" return HTTP 500. They let a person see fallback work.
+  if (model.startsWith('fail-')) return c.json({ error: { message: 'fake provider failure' } }, 500)
   if (body.stream === true) {
     // Two content chunks, then a chunk with usage, then the end marker.
     const frames = [
@@ -35,5 +37,10 @@ app.post('/v1/chat/completions', async (c) => {
     usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
   })
 })
+// A model list in OpenRouter's shape, so a catalog source can be pointed at this server.
+app.get('/v1/models', (c) => c.json({ data: [
+  { id: 'echo', context_length: 8000, architecture: { input_modalities: ['text'] }, pricing: { prompt: '0.000001', completion: '0.000002' } },
+  { id: 'fail-always', context_length: 8000, architecture: { input_modalities: ['text'] }, pricing: { prompt: '0.0000001', completion: '0.0000001' } },
+] }))
 serve({ fetch: app.fetch, port })
 console.log(`Fake provider on http://localhost:${port}/v1`)

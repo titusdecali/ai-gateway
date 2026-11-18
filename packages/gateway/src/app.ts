@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { parseNative, parseOpenAI } from './envelope'
+import { listModels, listTiers } from './discovery'
 import { describeError, errorBody, fail } from './errors'
 import { handleCall, type Deps } from './pipeline'
 
@@ -39,6 +40,10 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
     return handleCall(deps, c.req.header('authorization'), () => parseOpenAI(body, (name) => c.req.header(name)), 'openai')
   })
 
+  // Discovery: what may this token use. No AI call is made and no log row is written.
+  app.get('/v1/models', (c) => listModels(deps, c.req.header('authorization')))
+  app.get('/v1/tiers', (c) => listTiers(deps, c.req.header('authorization'), c.req.query('namespace')))
+
   // Last resort. handleCall already answers its own errors. Nothing from the error goes to the caller.
   app.onError((err, c) => {
     console.error(`gateway: unhandled error. ${describeError(err)}`)
@@ -49,7 +54,7 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
   })
 
   app.notFound((c) => c.json(
-    errorBody(fail('not_found', 'No such endpoint.', 'Use POST /v1/run or POST /v1/chat/completions.')),
+    errorBody(fail('not_found', 'No such endpoint.', 'Use POST /v1/run, POST /v1/chat/completions, GET /v1/models, or GET /v1/tiers.')),
     404,
   ))
 

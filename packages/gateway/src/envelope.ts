@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { TIERS, type Tier } from './catalog/tiers'
 import { fail } from './errors'
 
-const NAMESPACE = /^[a-z0-9-]+(\.[a-z0-9-]+){0,4}$/
+export const NAMESPACE_PATTERN = /^[a-z0-9-]+(\.[a-z0-9-]+){0,4}$/
 // The brief sets 2 KB for metadata.
 const METADATA_MAX_BYTES = 2048
 // Long enough for a UUID with a prefix. Short enough to index.
@@ -51,7 +51,7 @@ function checkNamespace(ns: unknown): string {
   if (typeof ns !== 'string' || ns === '') {
     throw fail('namespace_missing', 'The request has no namespace.', `Set "namespace" (or the X-GW-Namespace header) to a registered name like "billing.invoice-summary". ${DOCS}`)
   }
-  if (!NAMESPACE.test(ns)) {
+  if (!NAMESPACE_PATTERN.test(ns)) {
     throw fail('envelope_invalid', `Namespace "${ns}" has a bad format.`, 'Use 1 to 5 parts of lowercase letters, digits, or hyphens, joined by dots.')
   }
   return ns

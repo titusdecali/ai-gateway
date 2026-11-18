@@ -78,7 +78,7 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
 
     // 3. Is the namespace registered, and may this token use it and this tier.
     const ns = await deps.db.selectFrom('namespaces').select('name').where('name', '=', req.namespace).executeTakeFirst()
-    if (!ns) throw fail('namespace_not_registered', `Namespace "${req.namespace}" is not registered.`, `Ask an admin to register '${req.namespace}' at /admin/namespaces`)
+    if (!ns) throw fail('namespace_not_registered', `Namespace "${req.namespace}" is not registered.`, `Ask an admin to register '${req.namespace}'.`)
     if (!namespaceAllowed(token.allowedNamespaces, req.namespace)) {
       throw fail('token_scope_denied', `This token may not use namespace "${req.namespace}".`, `Allowed namespaces: ${token.allowedNamespaces.join(', ') || 'none'}. Ask an admin for a token with this namespace.`)
     }
@@ -98,7 +98,7 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
 
     const first = candidates[0]
     if (!first) {
-      throw fail('no_model_available', req.tier ? `No active model fits tier "${req.tier}".` : 'No model is available.', 'Ask an admin to add a provider key and approve models at /admin/models.')
+      throw fail('no_model_available', req.tier ? `No active model fits tier "${req.tier}".` : 'No model is available.', 'Call GET /v1/tiers to see which tiers have a model. Ask an admin to add a provider key and approve models.')
     }
 
     // 5. Each request_id is used once per token per 24 hours. Rejected calls above do not use it up.
