@@ -2,8 +2,9 @@ import type { RuleRow } from '../db/types'
 import { findApiKey, findCardNumber } from './detect'
 import { estimateTokens } from './text'
 
-// A denied pattern is run on at most this much of the prompt. JavaScript cannot stop a slow
-// regular expression, so the input size is the only limit the gateway can set.
+// A denied pattern is run on at most this much of the start of the prompt, and the same amount of
+// its end. JavaScript cannot stop a slow regular expression, so the input size is the only limit
+// the gateway can set.
 export const PATTERN_SCAN_CHARS = 200_000
 
 export interface RuleInput {
@@ -47,7 +48,11 @@ export function checkFixed(rule: RuleRow, input: RuleInput): boolean {
       }
       case 'deny_pattern': {
         if (typeof s.pattern !== 'string' || typeof s.flags !== 'string') return false
-        return new RegExp(s.pattern, s.flags).test(input.text.slice(0, PATTERN_SCAN_CHARS))
+        const re = new RegExp(s.pattern, s.flags)
+        if (input.text.length <= PATTERN_SCAN_CHARS) return re.test(input.text)
+        // A longer prompt is checked at its start and at its end, so padding at either end hides nothing.
+        // Text in the middle of a prompt over twice the scan size is not checked.
+        return re.test(input.text.slice(0, PATTERN_SCAN_CHARS)) || re.test(input.text.slice(-PATTERN_SCAN_CHARS))
       }
       case 'detect_card': return findCardNumber(input.text)
       case 'detect_api_key': return findApiKey(input.text)

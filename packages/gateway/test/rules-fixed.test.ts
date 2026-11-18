@@ -37,10 +37,14 @@ test.each<[string, RuleRow, RuleInput, boolean]>([
   expect(checkFixed(r, i)).toBe(expected)
 })
 
-test('deny_pattern scans only the first PATTERN_SCAN_CHARS characters', () => {
+test('deny_pattern scans the first and the last PATTERN_SCAN_CHARS characters', () => {
   const r = rule('deny_pattern', { pattern: 'needle', flags: '' })
   expect(checkFixed(r, input({ text: 'x'.repeat(PATTERN_SCAN_CHARS - 6) + 'needle' }))).toBe(true)
-  expect(checkFixed(r, input({ text: 'x'.repeat(PATTERN_SCAN_CHARS) + 'needle' }))).toBe(false)
+  // Text at the end of a long prompt is found too.
+  expect(checkFixed(r, input({ text: 'x'.repeat(PATTERN_SCAN_CHARS) + 'needle' }))).toBe(true)
+  expect(checkFixed(r, input({ text: 'needle' + 'x'.repeat(3 * PATTERN_SCAN_CHARS) }))).toBe(true)
+  // Only the middle of a prompt over twice the scan size is not checked.
+  expect(checkFixed(r, input({ text: 'x'.repeat(PATTERN_SCAN_CHARS) + 'needle' + 'x'.repeat(PATTERN_SCAN_CHARS) }))).toBe(false)
 })
 
 test.each<[string, RuleRow]>([
