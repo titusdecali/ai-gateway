@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { createAdminApp, type AdminApp } from './admin/app'
 import { parseNative, parseOpenAI } from './envelope'
 import { listModels, listTiers } from './discovery'
 import { describeError, errorBody, fail } from './errors'
@@ -11,6 +12,8 @@ const MAX_BODY_BYTES = 10 * 1024 * 1024
 
 export interface AppOptions {
   maxBodyBytes?: number
+  /** Extra admin routes. Each function adds its routes to the admin app. */
+  adminRoutes?: ((app: AdminApp) => void)[]
 }
 
 export function createApp(deps: Deps, options: AppOptions = {}): Hono {
@@ -43,6 +46,9 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
   // Discovery: what may this token use. No AI call is made and no log row is written.
   app.get('/v1/models', (c) => listModels(deps, c.req.header('authorization')))
   app.get('/v1/tiers', (c) => listTiers(deps, c.req.header('authorization'), c.req.query('namespace')))
+
+  // The admin API has its own guards and its own error handling.
+  app.route('/admin/api', createAdminApp(deps, options.adminRoutes))
 
   // Last resort. handleCall already answers its own errors. Nothing from the error goes to the caller.
   app.onError((err, c) => {

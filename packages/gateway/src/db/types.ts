@@ -7,7 +7,20 @@ export type ModelStatus = 'pending' | 'active' | 'retired'
 export type KeyStatus = 'active' | 'draining' | 'retired'
 export type CallStatus = 'ok' | 'rejected' | 'failed' | 'aborted'
 
-export interface UserRow { id: string; email: string; name: string; role: Role; created_at: number }
+export interface UserRow { id: string; email: string; name: string; role: Role; created_at: number; disabled_at: number | null }
+
+export interface SessionRow { id_hash: string; user_id: string; created_at: number; expires_at: number }
+export interface LoginCodeRow {
+  code_hash: string; email: string
+  purpose: 'signin' | 'setup' | 'oidc_state' | 'wrong_try'
+  data: string | null; created_at: number; expires_at: number; used_at: number | null
+}
+export interface UserGrantRow {
+  user_id: string
+  allowed_namespaces: string       // JSON array of patterns
+  allowed_tiers: string | null     // JSON array, null = every tier
+  max_ttl_hours: number; updated_at: number
+}
 
 export interface ProviderKeyRow {
   id: string; provider: string; label: string
@@ -125,6 +138,9 @@ export interface DB {
   alert_events: AlertEventRow
   job_runs: JobRunRow
   rules: RuleRow
+  sessions: SessionRow
+  login_codes: LoginCodeRow
+  user_grants: UserGrantRow
 }
 
 export type Db = Kysely<DB>

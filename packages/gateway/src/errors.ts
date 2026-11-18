@@ -6,6 +6,8 @@ const STATUS = {
   request_id_reused: 409, budget_exceeded: 429,
   provider_error: 502, no_model_available: 503,
   internal_error: 500, not_found: 404,
+  // Admin API.
+  not_signed_in: 401, forbidden: 403, csrf: 403, invalid_input: 400, rate_limited: 429, setup_done: 409, conflict: 409,
 } as const
 
 export type ErrorCode = keyof typeof STATUS

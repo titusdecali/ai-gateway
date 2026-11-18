@@ -1,4 +1,5 @@
 import { serve } from '@hono/node-server'
+import { ensureSetupCode } from './admin/signin'
 import { createApp } from './app'
 import { FAKE_PROVIDER_PORT, readConfig } from './config'
 import { openRouterCost } from './cost'
@@ -57,8 +58,13 @@ const deps: Deps = {
   providers,
   email: emailSender,
   publicUrl: config.publicUrl,
+  emailFrom: config.emailFrom,
   defer: (p) => { p.catch((e) => console.error('Deferred work failed:', e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error')) },
 }
+
+// While no user exists, the first admin is created with a one-time code. It is printed here and nowhere else.
+const setupCode = await ensureSetupCode(deps)
+if (setupCode) console.log(`Setup code: ${setupCode} (open ${config.publicUrl ?? `http://localhost:${config.port}`}/admin to finish setup)`)
 
 const server = serve({ fetch: createApp(deps).fetch, port: config.port }, () => {
   console.log(`AI Gateway listening on http://localhost:${config.port}`)

@@ -1,0 +1,106 @@
+import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { z } from 'zod'
+import { AdminInputError } from '../catalog/admin'
+import { describeError, errorBody, fail, GatewayError } from '../errors'
+import type { Deps } from '../pipeline'
+import { csrfGuard, endSession, normalizeEmail, publicUser, readBody, requireRole, sessionUser, startSession, type AdminEnv } from './session'
+import { needsSetup, sendSigninCode, useSetupCode, useSigninCode } from './signin'
+
+// Admin request bodies are small forms. 1 MB is far more than any of them needs.
+const MAX_ADMIN_BODY_BYTES = 1024 * 1024
+
+const email = z.string().min(3).max(200).regex(/^[^@\s,;<>"()]+@[^@\s,;<>"()]+\.[^@\s,;<>"()]+$/, 'not an email address')
+const noControlChars = /^[^\x00-\x1f\x7f]*$/
+const personName = z.string().min(1).max(100).regex(noControlChars, 'must not hold control characters')
+
+/** Routes that later tasks add are registered through this, so each one gets the guards above them. */
+export type AdminApp = Hono<AdminEnv>
+
+/**
+ * The admin API, mounted at /admin/api. Every route checks the session and the role itself.
+ * No route returns a secret.
+ */
+export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] = []): AdminApp {
+  const app: AdminApp = new Hono<AdminEnv>()
+
+  app.onError((err, c) => {
+    if (err instanceof GatewayError) return c.json(errorBody(err), err.status as 400)
+    if (err instanceof AdminInputError) return c.json(errorBody(fail('invalid_input', err.message, 'Change the value and try again.')), 400)
+    console.error(`gateway: unhandled error in the admin API. ${describeError(err)}`)
+    return c.json(errorBody(fail('internal_error', 'The gateway hit an internal error.', 'Try again. If it keeps failing, look at the server log.')), 500)
+  })
+
+  app.use('*', bodyLimit({
+    maxSize: MAX_ADMIN_BODY_BYTES,
+    onError: (c) => c.json(errorBody(fail('invalid_input', 'The request body is too large.', 'Send a smaller request.')), 413),
+  }))
+  app.use('*', csrfGuard(deps))
+
+  // What the dashboard needs before anyone is signed in.
+  app.get('/state', async (c) => {
+    const user = await sessionUser(deps.db, c, deps.now())
+    return c.json({
+      needsSetup: await needsSetup(deps.db),
+      signedIn: user !== null,
+      ...(user ? { user: publicUser(user) } : {}),
+      signIn: { email: true, emailDelivery: deps.email !== null && deps.emailFrom !== null, oidc: deps.oidc ? Object.keys(deps.oidc) : [] },
+    })
+  })
+
+  app.post('/setup', async (c) => {
+    const body = await readBody(c, z.strictObject({ code: z.string().min(1).max(40), email, name: personName }))
+    if (!(await needsSetup(deps.db))) throw fail('setup_done', 'Setup is already done.', 'Sign in at /admin.')
+    if (!(await useSetupCode(deps, body.code))) {
+      throw fail('forbidden', 'The setup code is not right, or it has expired.', 'Read the newest "Setup code" line in the server log. Restart the server for a fresh code.')
+    }
+    const id = crypto.randomUUID()
+    await deps.db.insertInto('users').values({ id, email: normalizeEmail(body.email), name: body.name, role: 'admin', created_at: deps.now(), disabled_at: null }).execute()
+    await startSession(deps, c, id)
+    return c.json({ ok: true, user: { id, email: normalizeEmail(body.email), name: body.name, role: 'admin' } })
+  })
+
+  app.post('/signin/email', async (c) => {
+    const body = await readBody(c, z.strictObject({ email }))
+    await sendSigninCode(deps, body.email)
+    // The same answer for a known and an unknown email.
+    return c.json({ ok: true })
+  })
+
+  app.post('/signin/code', async (c) => {
+    const body = await readBody(c, z.strictObject({ email, code: z.string().min(1).max(40) }))
+    const userId = await useSigninCode(deps, body.email, body.code)
+    if (!userId) throw fail('forbidden', 'The code is not right, or it has expired.', 'Ask for a new code and try again.')
+    await startSession(deps, c, userId)
+    return c.json({ ok: true })
+  })
+
+  app.post('/signout', async (c) => {
+    await endSession(deps, c)
+    return c.json({ ok: true })
+  })
+
+  app.get('/me', requireRole(deps, 'viewer'), async (c) => {
+    const user = c.get('user')
+    const grant = await deps.db.selectFrom('user_grants').selectAll().where('user_id', '=', user.id).executeTakeFirst()
+    return c.json({
+      user: publicUser(user),
+      grant: grant ? {
+        allowedNamespaces: safeList(grant.allowed_namespaces), allowedTiers: grant.allowed_tiers === null ? null : safeList(grant.allowed_tiers), maxTtlHours: grant.max_ttl_hours,
+      } : null,
+    })
+  })
+
+  for (const add of extend) add(app)
+
+  app.notFound((c) => c.json(errorBody(fail('not_found', 'No such admin endpoint.', 'Check the path.')), 404))
+  return app
+}
+
+/** A stored JSON list of strings. A value that cannot be read is an empty list. */
+export function safeList(text: string): string[] {
+  try {
+    const v: unknown = JSON.parse(text)
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch { return [] }
+}

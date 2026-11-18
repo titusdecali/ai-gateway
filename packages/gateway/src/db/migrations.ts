@@ -94,4 +94,23 @@ export const MIGRATIONS: { id: string; statements: string[] }[] = [
       `ALTER TABLE call_logs ADD COLUMN rule_hits TEXT`,
     ],
   },
+  {
+    id: '0005_admin',
+    statements: [
+      // A session is found by the hash of its cookie value. The value itself is never stored.
+      `CREATE TABLE sessions (
+        id_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
+      // One-time codes and their limits. purpose: 'signin' | 'setup' | 'oidc_state' | 'wrong_try'.
+      `CREATE TABLE login_codes (
+        code_hash TEXT PRIMARY KEY, email TEXT NOT NULL, purpose TEXT NOT NULL, data TEXT,
+        created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER)`,
+      // What an engineer may put in a token they make for themselves.
+      `CREATE TABLE user_grants (
+        user_id TEXT PRIMARY KEY, allowed_namespaces TEXT NOT NULL, allowed_tiers TEXT,
+        max_ttl_hours INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+      `ALTER TABLE users ADD COLUMN disabled_at INTEGER`,
+      `CREATE INDEX sessions_expires ON sessions (expires_at)`,
+      `CREATE INDEX login_codes_email ON login_codes (email, purpose, created_at)`,
+    ],
+  },
 ]

@@ -54,6 +54,7 @@ export async function makeDeps(fetchImpl?: typeof fetch) {
     defer: (p) => { pending.push(p) },
     email: null,
     publicUrl: null,
+    emailFrom: null,
   }
   return { deps, advance: (ms: number) => { t += ms }, settle: () => Promise.all(pending) }
 }

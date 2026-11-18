@@ -25,6 +25,10 @@ export interface Deps {
   email: EmailSender | null
   /** Base URL of this gateway, used for links in email. Null when not set. */
   publicUrl: string | null
+  /** The From address of emails the gateway sends. Null when it is not set. */
+  emailFrom: string | null
+  /** OIDC sign-in providers that are set up, by name. Absent or empty when none is. */
+  oidc?: Record<string, import('./admin/oidc-types').OidcClient>
 }
 
 // Non-streamed call: the whole answer. A long answer from a large model can take over a minute.
