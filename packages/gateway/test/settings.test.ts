@@ -23,3 +23,10 @@ test('a stored value that is not JSON returns the default', async () => {
   await db.insertInto('settings').values({ key: 'scores.feed', value: '{broken', updated_at: 1 }).execute()
   expect(await getSetting(db, 'scores.feed')).toBe('off')
 })
+
+test('changing a returned default does not change the default', async () => {
+  const db = await makeTestDb()
+  const first = await getSetting(db, 'catalog.auto_approve')
+  first.openrouter = true
+  expect(await getSetting(db, 'catalog.auto_approve')).toEqual({})
+})

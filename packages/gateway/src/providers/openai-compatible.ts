@@ -15,16 +15,26 @@ function networkError(e: unknown): ProviderError {
   return new ProviderError(0, detail.slice(0, ERROR_DETAIL_MAX))
 }
 
+export interface OpenAICompatibleConfig {
+  id: string
+  baseUrl: string
+  /** Name of the output limit field this provider accepts. */
+  maxTokensField: 'max_tokens' | 'max_completion_tokens'
+  /** Send `stream_options.include_usage` on streamed calls. Needed where usage is not sent by default. */
+  streamUsageOption: boolean
+  /** Reads a cost in USD from the usage object. Leave out when the provider reports none. */
+  reportedCost?: (usage: Record<string, unknown>) => number | null
+}
+
 /** Adapter for any provider that accepts the OpenAI chat completions format. */
-export function openAICompatible(cfg: { id: string; baseUrl: string }): ProviderAdapter {
+export function openAICompatible(cfg: OpenAICompatibleConfig): ProviderAdapter {
   return {
     id: cfg.id,
     async call(req, apiKey, fetchFn) {
       const body: Record<string, unknown> = { ...req.passthrough, model: req.model, messages: req.messages, stream: req.stream }
-      if (req.maxOutputTokens !== null) body.max_tokens = req.maxOutputTokens
+      if (req.maxOutputTokens !== null) body[cfg.maxTokensField] = req.maxOutputTokens
       if (req.temperature !== null) body.temperature = req.temperature
-      // OpenAI needs this to send usage in a stream. OpenRouter ignores it and always sends usage.
-      if (req.stream) body.stream_options = { include_usage: true }
+      if (req.stream && cfg.streamUsageOption) body.stream_options = { include_usage: true }
 
       let res: Response
       try {
@@ -45,7 +55,7 @@ export function openAICompatible(cfg: { id: string; baseUrl: string }): Provider
 
       if (req.stream) {
         if (!res.body) throw new ProviderError(0, 'provider sent no stream body')
-        const { stream, done } = tapSSE(res.body)
+        const { stream, done } = tapSSE(res.body, cfg.reportedCost)
         return { kind: 'stream', body: stream, done }
       }
       let raw: string
@@ -66,7 +76,7 @@ export function openAICompatible(cfg: { id: string; baseUrl: string }): Provider
         kind: 'json', json,
         text: typeof choice?.message?.content === 'string' ? choice.message.content : '',
         finishReason: choice?.finish_reason ?? null,
-        usage: readUsage(json.usage),
+        usage: readUsage(json.usage, cfg.reportedCost),
       }
     },
   }

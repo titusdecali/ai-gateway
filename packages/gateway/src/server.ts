@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server'
 import { createApp } from './app'
 import { FAKE_PROVIDER_PORT, readConfig } from './config'
+import { openRouterCost } from './cost'
 import { migrate } from './db/migrate'
 import { openPostgres, openSqlite } from './db/open'
 import type { Deps } from './pipeline'
@@ -28,7 +29,7 @@ try {
 const devFake = process.env.GW_DEV_FAKE_PROVIDER === '1'
 if (devFake) console.warn('Dev fake provider is ON. Do not use this in production.')
 const providers = devFake
-  ? { ...PROVIDERS, fake: openAICompatible({ id: 'fake', baseUrl: `http://localhost:${FAKE_PROVIDER_PORT}/v1` }) }
+  ? { ...PROVIDERS, fake: openAICompatible({ id: 'fake', baseUrl: `http://localhost:${FAKE_PROVIDER_PORT}/v1`, maxTokensField: 'max_completion_tokens', streamUsageOption: false, reportedCost: openRouterCost }) }
   : PROVIDERS
 
 const isPostgres = !config.databaseUrl.startsWith('sqlite:')

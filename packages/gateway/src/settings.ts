@@ -27,8 +27,8 @@ export const SETTING_DEFAULTS: SettingValues = {
 /** Returns the saved value, or the default when nothing is saved or the saved text is not JSON. */
 export async function getSetting<K extends keyof SettingValues>(db: Db, key: K): Promise<SettingValues[K]> {
   const row = await db.selectFrom('settings').select('value').where('key', '=', key).executeTakeFirst()
-  if (!row) return SETTING_DEFAULTS[key]
-  try { return JSON.parse(row.value) as SettingValues[K] } catch { return SETTING_DEFAULTS[key] }
+  if (!row) return structuredClone(SETTING_DEFAULTS[key])
+  try { return JSON.parse(row.value) as SettingValues[K] } catch { return structuredClone(SETTING_DEFAULTS[key]) }
 }
 
 export async function setSetting<K extends keyof SettingValues>(db: Db, key: K, value: SettingValues[K], now: number): Promise<void> {

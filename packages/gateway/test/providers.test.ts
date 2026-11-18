@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
+import { openRouterCost } from '../src/cost'
 import { PROVIDERS } from '../src/providers'
 import { tapSSE } from '../src/providers/sse'
 import { ProviderError, type ProviderRequest } from '../src/providers/types'
@@ -19,7 +20,7 @@ test('sends the key, the model, and passthrough fields; reads text and usage', a
   const r = await PROVIDERS.openrouter!.call(req, 'sk-or-test', fetchFn)
   expect(seen!.url).toBe('https://openrouter.ai/api/v1/chat/completions')
   expect((seen!.init.headers as Record<string, string>).authorization).toBe('Bearer sk-or-test')
-  expect(JSON.parse(seen!.init.body as string)).toMatchObject({ model: 'anthropic/claude-haiku-5.5', max_tokens: 800, stream: false, top_p: 0.9 })
+  expect(JSON.parse(seen!.init.body as string)).toMatchObject({ model: 'anthropic/claude-haiku-5.5', max_completion_tokens: 800, stream: false, top_p: 0.9 })
   if (r.kind !== 'json') throw new Error('expected json')
   expect(r.text).toBe('The invoice total is $40.')
   expect(r.finishReason).toBe('stop')
@@ -41,7 +42,7 @@ test('a timeout or network failure is retryable with status 0', async () => {
 
 test('tapSSE passes bytes through unchanged and reads usage, with chunks split anywhere', async () => {
   const text = fx('openrouter-stream.txt')
-  const { stream, done } = tapSSE(chunked(text, 7))
+  const { stream, done } = tapSSE(chunked(text, 7), openRouterCost)
   expect(await new Response(stream).text()).toBe(text)
   expect(await done).toEqual({ usage: { inputTokens: 120, outputTokens: 30, cachedTokens: 0, reportedCostUsd: 0.00021 }, aborted: false })
 })
@@ -54,11 +55,11 @@ test('tapSSE reports aborted when the reader cancels early', async () => {
   expect((await done).aborted).toBe(true)
 })
 
-test('stream call asks for usage and returns the tapped stream', async () => {
+test('stream call returns the tapped stream', async () => {
   let body: Record<string, unknown> = {}
   const fetchFn = (async (_u: string, init: RequestInit) => { body = JSON.parse(init.body as string); return new Response(chunked(fx('openrouter-stream.txt'), 50), { status: 200 }) }) as unknown as typeof fetch
   const r = await PROVIDERS.openrouter!.call({ ...req, stream: true }, 'k', fetchFn)
-  expect(body).toMatchObject({ stream: true, stream_options: { include_usage: true } })
+  expect(body).toMatchObject({ stream: true })
   if (r.kind !== 'stream') throw new Error('expected stream')
   await new Response(r.body).text()
   expect((await r.done).usage.outputTokens).toBe(30)
@@ -118,7 +119,7 @@ test.each([['no choices field', '{"id":"x"}'], ['empty choices', '{"choices":[]}
 
 test('tapSSE reads a final usage line that has no trailing newline, bytes unchanged', async () => {
   const text = 'data: {"choices":[{"delta":{"content":"a"}}]}\n\ndata: {"usage":{"prompt_tokens":5,"completion_tokens":2,"cost":0.5}}'
-  const { stream, done } = tapSSE(chunked(text, 9))
+  const { stream, done } = tapSSE(chunked(text, 9), openRouterCost)
   expect(await new Response(stream).text()).toBe(text)
   expect(await done).toEqual({ usage: { inputTokens: 5, outputTokens: 2, cachedTokens: 0, reportedCostUsd: 0.5 }, aborted: false })
 })
@@ -189,4 +190,58 @@ test('answered is false for HTTP 500, a timeout, and a 200 body with an error ob
     expect(e).toBeInstanceOf(ProviderError)
     expect(e.answered).toBe(false)
   }
+})
+
+// ---- per-provider settings ----
+async function sentBody(adapter: string, r: ProviderRequest, answer = fx('openrouter-chat.json')) {
+  let seen: { url: string; body: Record<string, unknown> } | undefined
+  const fetchFn = (async (url: string, init: RequestInit) => {
+    seen = { url, body: JSON.parse(init.body as string) }
+    return new Response(r.stream ? chunked(fx('openrouter-stream.txt'), 50) : answer, { status: 200 })
+  }) as unknown as typeof fetch
+  const result = await PROVIDERS[adapter]!.call(r, 'k', fetchFn)
+  if (result.kind === 'stream') await new Response(result.body).text()
+  return { ...seen!, result }
+}
+const limited = { ...req, maxOutputTokens: 50 }
+
+test('openrouter: max_completion_tokens, no stream_options', async () => {
+  const { body } = await sentBody('openrouter', { ...limited, stream: true })
+  expect(body.max_completion_tokens).toBe(50)
+  expect(body).not.toHaveProperty('max_tokens')
+  expect(body).not.toHaveProperty('stream_options')
+})
+
+test('openai: max_completion_tokens and stream_options.include_usage', async () => {
+  const { body } = await sentBody('openai', { ...limited, stream: true })
+  expect(body.max_completion_tokens).toBe(50)
+  expect(body.stream_options).toEqual({ include_usage: true })
+})
+
+test('zenmux: its own URL, max_completion_tokens, no stream_options on a plain call', async () => {
+  const { url, body } = await sentBody('zenmux', limited)
+  expect(url).toBe('https://zenmux.ai/api/v1/chat/completions')
+  expect(body.max_completion_tokens).toBe(50)
+  expect(body).not.toHaveProperty('stream_options')
+})
+
+test('google: its own URL and max_tokens', async () => {
+  const { url, body } = await sentBody('google', limited)
+  expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions')
+  expect(body.max_tokens).toBe(50)
+  expect(body).not.toHaveProperty('max_completion_tokens')
+})
+
+test('a provider with no cost reader ignores a cost in the usage object', async () => {
+  const answer = JSON.stringify({ choices: [{ message: { content: 'x' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, cost: 9 } })
+  const { result } = await sentBody('openai', limited, answer)
+  if (result.kind !== 'json') throw new Error('expected json')
+  expect(result.usage.reportedCostUsd).toBeNull()
+})
+
+test('openrouter reads the cost in the usage object', async () => {
+  const answer = JSON.stringify({ choices: [{ message: { content: 'x' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1, cost: 0.00021 } })
+  const { result } = await sentBody('openrouter', limited, answer)
+  if (result.kind !== 'json') throw new Error('expected json')
+  expect(result.usage.reportedCostUsd).toBe(0.00021)
 })

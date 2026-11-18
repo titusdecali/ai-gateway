@@ -5,14 +5,14 @@ import { readUsage, type Usage } from '../cost'
  * object from its data lines. `done` resolves when the stream ends, the reader
  * cancels, or the upstream fails.
  */
-export function tapSSE(body: ReadableStream<Uint8Array>): { stream: ReadableStream<Uint8Array>; done: Promise<{ usage: Usage; aborted: boolean }> } {
+export function tapSSE(body: ReadableStream<Uint8Array>, reportedCost?: (usage: Record<string, unknown>) => number | null): { stream: ReadableStream<Uint8Array>; done: Promise<{ usage: Usage; aborted: boolean }> } {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
   let rawUsage: unknown
   let finish!: (v: { usage: Usage; aborted: boolean }) => void
   const done = new Promise<{ usage: Usage; aborted: boolean }>((r) => { finish = r })
-  const end = (aborted: boolean) => finish({ usage: readUsage(rawUsage), aborted })
+  const end = (aborted: boolean) => finish({ usage: readUsage(rawUsage, reportedCost), aborted })
 
   const scan = (text: string) => {
     buffer += text

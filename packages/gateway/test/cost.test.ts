@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest'
-import { costOf, readUsage } from '../src/cost'
+import { costOf, openRouterCost, readUsage } from '../src/cost'
 
 const price = { input_price: 1, output_price: 5, cached_input_price: 0.1 }
 
 test('reads OpenAI-format usage with cached tokens and reported cost', () => {
-  expect(readUsage({ prompt_tokens: 120, completion_tokens: 30, prompt_tokens_details: { cached_tokens: 20 }, cost: 0.00021 }))
+  expect(readUsage({ prompt_tokens: 120, completion_tokens: 30, prompt_tokens_details: { cached_tokens: 20 }, cost: 0.00021 }, openRouterCost))
     .toEqual({ inputTokens: 120, outputTokens: 30, cachedTokens: 20, reportedCostUsd: 0.00021 })
 })
 test('missing usage reads as zeros', () => {
@@ -32,9 +32,29 @@ test('a token count that is fractional, huge, negative or not a number reads as 
   expect(read(1234)).toMatchObject({ inputTokens: 1234, outputTokens: 1234, cachedTokens: 1234 })
 })
 test('a reported cost that is negative, infinite or NaN is ignored', () => {
-  for (const bad of [-0.1, Infinity, Number.NaN]) expect(readUsage({ cost: bad }).reportedCostUsd).toBeNull()
+  for (const bad of [-0.1, Infinity, Number.NaN]) expect(readUsage({ cost: bad }, openRouterCost).reportedCostUsd).toBeNull()
 })
 test('a bad catalog price gives cost 0, computed', () => {
   const c = costOf({ inputTokens: 100, outputTokens: 100, cachedTokens: 0, reportedCostUsd: null }, { ...price, input_price: Number.NaN })
   expect(c).toEqual({ costUsd: 0, costSource: 'computed' })
+})
+
+test('readUsage reports no cost unless a cost reader is given', () => {
+  expect(readUsage({ prompt_tokens: 1, completion_tokens: 1, cost: 0.5 }).reportedCostUsd).toBeNull()
+  expect(readUsage({ prompt_tokens: 1, completion_tokens: 1, cost: 0.5 }, openRouterCost).reportedCostUsd).toBe(0.5)
+})
+
+test.each([
+  [{ cost: 0.5 }, 0.5],
+  [{ cost: 0.5, is_byok: false }, 0.5],
+  [{ cost: 0.01, is_byok: true, cost_details: { upstream_inference_cost: 0.2 } }, 0.21],
+  [{ cost: 0.01, is_byok: true }, null], // the provider's share is unknown: compute from catalog prices
+  [{ cost: 0.01, is_byok: true, cost_details: { upstream_inference_cost: -1 } }, null],
+  [{ cost: -1 }, null],
+  [{ cost: '0.5' }, null],
+  [{}, null],
+])('openRouterCost(%j) is %j', (usage, expected) => {
+  const got = openRouterCost(usage as Record<string, unknown>)
+  if (expected === null) expect(got).toBeNull()
+  else expect(got).toBeCloseTo(expected, 10)
 })
