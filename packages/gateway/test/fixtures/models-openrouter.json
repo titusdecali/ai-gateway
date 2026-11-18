@@ -1,0 +1,18 @@
+{ "data": [
+  { "id": "anthropic/claude-haiku-5.5", "name": "Claude Haiku 5.5", "context_length": 200000,
+    "architecture": { "input_modalities": ["text", "image"], "output_modalities": ["text"] },
+    "pricing": { "prompt": "0.000001", "completion": "0.000005", "input_cache_read": "0.0000001" } },
+  { "id": "vendor/small:free", "name": "Small (free)", "context_length": 32000,
+    "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] },
+    "pricing": { "prompt": "0", "completion": "0" } },
+  { "id": "openrouter/auto", "name": "Auto Router", "context_length": 2000000,
+    "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] },
+    "pricing": { "prompt": "-1", "completion": "-1" } },
+  { "id": "vendor/odd", "name": "Odd", "context_length": 1000,
+    "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] },
+    "pricing": { "prompt": "abc", "completion": "0.000001" } },
+  { "id": "vendor/tiny", "name": "Tiny", "context_length": 8000,
+    "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] },
+    "pricing": { "prompt": "0.00000028", "completion": "0.0000011" } },
+  { "name": "No id" }
+], "total_count": 6, "links": { "next": null } }

@@ -1,0 +1,1 @@
+{ "data": [ { "type": "model", "id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "max_input_tokens": 500000, "max_tokens": 64000, "lifecycle": "active" } ], "first_id": "claude-opus-5-5", "last_id": "claude-opus-5-5", "has_more": true }

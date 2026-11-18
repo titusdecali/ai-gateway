@@ -1,0 +1,16 @@
+{ "data": [
+  { "id": "anthropic/claude-sonnet-4.5", "object": "model", "display_name": "Anthropic: Claude Sonnet 4.5",
+    "input_modalities": ["text", "image", "file"], "output_modalities": ["text"], "context_length": 200000,
+    "pricings": {
+      "prompt": [
+        { "value": 6, "unit": "perMTokens", "currency": "USD", "conditions": { "prompt_tokens": { "unit": "kTokens", "gte": 200 } } },
+        { "value": 3, "unit": "perMTokens", "currency": "USD", "conditions": { "prompt_tokens": { "unit": "kTokens", "gte": 0, "lt": 200 } } } ],
+      "completion": [
+        { "value": 15, "unit": "perMTokens", "currency": "USD", "conditions": { "prompt_tokens": { "unit": "kTokens", "gte": 0, "lt": 200 } } },
+        { "value": 22.5, "unit": "perMTokens", "currency": "USD", "conditions": { "prompt_tokens": { "unit": "kTokens", "gte": 200 } } } ],
+      "input_cache_read": [ { "value": 0.3, "unit": "perMTokens", "currency": "USD" } ] } },
+  { "id": "vendor/free-one", "context_length": 8000, "input_modalities": ["text"], "output_modalities": ["text"],
+    "pricings": { "prompt": [ { "value": 0, "unit": "perMTokens", "currency": "USD" } ], "completion": [ { "value": 0, "unit": "perMTokens", "currency": "USD" } ] } },
+  { "id": "vendor/per-second", "context_length": 8000, "input_modalities": ["text"], "output_modalities": ["text"],
+    "pricings": { "prompt": [ { "value": 1, "unit": "perSecond", "currency": "USD" } ], "completion": [ { "value": 1, "unit": "perMTokens", "currency": "EUR" } ] } }
+] }

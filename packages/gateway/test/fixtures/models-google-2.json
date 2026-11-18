@@ -1,0 +1,1 @@
+{ "models": [ { "name": "models/gemini-3-pro", "inputTokenLimit": 2000000, "supportedGenerationMethods": ["generateContent"] } ] }
