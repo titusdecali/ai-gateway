@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { openSqlite } from '../src/db/open'
-import { forDialect, migrate } from '../src/db/migrate'
+import { forDialect, migrate, MIGRATION_LOCK_KEY } from '../src/db/migrate'
+import { sql } from 'kysely'
 import { makeTestDb, model, TEST_PG_URL } from './helpers'
 
 test('migrate creates every table and is safe to run twice', async () => {
@@ -39,4 +40,35 @@ test('migration 0002 adds the routing tables and columns', async () => {
   await db.insertInto('catalog_models').values(model('openrouter/a/b')).execute()
   const m = await db.selectFrom('catalog_models').select(['quality_source', 'speed_source', 'price_source']).executeTakeFirstOrThrow()
   expect(m).toEqual({ quality_source: 'estimated', speed_source: 'estimated', price_source: 'provider' })
+})
+
+test.skipIf(!TEST_PG_URL)('postgres: two gateways that start together run each migration once', async () => {
+  const db = await makeTestDb({ migrate: false })
+  // Five starts at the same moment. Without the lock, they race on the same CREATE TABLE and fail.
+  const counts = await Promise.all([1, 2, 3, 4, 5].map(() => migrate(db, 'postgres')))
+  const total = (await sql<{ n: number }>`SELECT COUNT(*) AS n FROM _migrations`.execute(db)).rows[0]!.n
+  expect(counts.reduce((a, b) => a + b, 0)).toBe(Number(total))
+  expect(Number(total)).toBeGreaterThan(0)
+  expect(await migrate(db, 'postgres')).toBe(0)
+})
+
+test.skipIf(!TEST_PG_URL)('postgres: a migration waits while another connection holds the migration lock', async () => {
+  const db = await makeTestDb({ migrate: false })
+  let release!: () => void
+  const held = new Promise<void>((r) => { release = r })
+  let locked!: () => void
+  const gotLock = new Promise<void>((r) => { locked = r })
+  const holder = db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_KEY})`.execute(trx)
+    locked()
+    await held
+  })
+  await gotLock
+  let done = false
+  const run = migrate(db, 'postgres').then((n) => { done = true; return n })
+  await new Promise((r) => setTimeout(r, 300))
+  expect(done).toBe(false)
+  release()
+  await holder
+  expect(await run).toBeGreaterThan(0)
 })

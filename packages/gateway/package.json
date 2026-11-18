@@ -7,6 +7,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "dev": "tsx src/server.ts",
+    "build": "node esbuild.config.mjs",
+    "start": "node dist/server.js",
     "sync": "tsx scripts/sync-catalog.ts"
   },
   "dependencies": {
@@ -25,6 +27,7 @@
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22",
     "@types/nodemailer": "8.0.2",
+    "esbuild": "0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0"

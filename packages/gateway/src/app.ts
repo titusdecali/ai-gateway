@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { sql } from 'kysely'
 import { bodyLimit } from 'hono/body-limit'
 import { createAdminApp, type AdminApp } from './admin/app'
 import { defaultAdminRoutes } from './admin/routes'
@@ -11,6 +12,8 @@ import { handleCall, type Deps } from './pipeline'
 // Large enough for a long prompt with a few inline images.
 // Small enough that one request cannot fill memory.
 const MAX_BODY_BYTES = 10 * 1024 * 1024
+// A health check that waits longer than a load balancer or Docker would is no help. 3 s is under their usual 5 s limit.
+export const HEALTH_TIMEOUT_MS = 3000
 
 export interface AppOptions {
   maxBodyBytes?: number
@@ -33,7 +36,21 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
     ),
   })
 
-  app.get('/healthz', (c) => c.json({ ok: true }))
+  // One cheap query. A database that fails or is too slow makes the gateway unhealthy, so a host can restart it.
+  app.get('/healthz', async (c) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        sql`SELECT 1`.execute(deps.db),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), HEALTH_TIMEOUT_MS) }),
+      ])
+      return c.json({ ok: true })
+    } catch {
+      return c.json({ ok: false }, 503)
+    } finally {
+      clearTimeout(timer)
+    }
+  })
 
   // A body that is not JSON becomes `undefined`. The parser then rejects it as
   // envelope_invalid, inside handleCall, so the rejection is logged with the actor.

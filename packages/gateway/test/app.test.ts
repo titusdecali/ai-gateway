@@ -1,5 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { createApp } from '../src/app'
+import { Kysely, SqliteAdapter, SqliteIntrospector, SqliteQueryCompiler } from 'kysely'
+import { createApp, HEALTH_TIMEOUT_MS } from '../src/app'
+import type { DB } from '../src/db/types'
 import { fixture, makeDeps, seed } from './helpers'
 
 // Every test that spies on console.error is restored here, even when it fails.
@@ -26,6 +28,34 @@ test('GET /healthz', async () => {
   const res = await createApp(deps).request('/healthz')
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({ ok: true })
+})
+
+/** A database whose connection is never usable. `acquire` decides how it fails. */
+const brokenDb = (acquire: () => Promise<never>) => new Kysely<DB>({ dialect: {
+  createAdapter: () => new SqliteAdapter(), createQueryCompiler: () => new SqliteQueryCompiler(),
+  createIntrospector: (db) => new SqliteIntrospector(db),
+  createDriver: () => ({ init: async () => {}, acquireConnection: acquire, beginTransaction: async () => {}, commitTransaction: async () => {}, rollbackTransaction: async () => {}, releaseConnection: async () => {}, destroy: async () => {} }),
+} })
+
+test('GET /healthz answers 503 with ok:false when the database does not answer', async () => {
+  const { deps } = await makeDeps()
+  deps.db = brokenDb(async () => { throw new Error('connection refused') })
+  const res = await createApp(deps).request('/healthz')
+  expect(res.status).toBe(503)
+  expect(await res.json()).toEqual({ ok: false })
+})
+
+test('GET /healthz answers 503 when the database is too slow', async () => {
+  const { deps } = await makeDeps()
+  deps.db = brokenDb(() => new Promise<never>(() => {}))
+  vi.useFakeTimers()
+  try {
+    const pending = createApp(deps).request('/healthz')
+    await vi.advanceTimersByTimeAsync(HEALTH_TIMEOUT_MS + 1)
+    const res = await pending
+    expect(res.status).toBe(503)
+    expect(await res.json()).toEqual({ ok: false })
+  } finally { vi.useRealTimers() }
 })
 
 test('POST /v1/run returns the native answer', async () => {

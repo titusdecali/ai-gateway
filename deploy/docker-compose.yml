@@ -1,0 +1,52 @@
+# Run from the deploy folder:
+#   cp .env.example .env     (then fill in .env)
+#   docker compose up -d
+# Add  --profile dev  to also start Mailpit, a mailbox that catches every email the gateway sends.
+name: ai-gateway
+
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Secrets come from deploy/.env. This file holds none.
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://gateway:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}@postgres:5432/gateway
+      GW_MASTER_KEY: ${GW_MASTER_KEY:?Set GW_MASTER_KEY in deploy/.env}
+      PORT: "8787"
+    ports:
+      # Only this machine can reach it. Put Caddy, nginx, or a load balancer in front for other people.
+      - "127.0.0.1:8787:8787"
+    # The gateway waits up to 25 s for open requests when it stops. Docker must not kill it before that.
+    stop_grace_period: 30s
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: gateway
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway -d gateway"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    profiles: ["dev"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025" # the inbox you open in a browser
+      - "127.0.0.1:1025:1025" # SMTP
+
+volumes:
+  pgdata:

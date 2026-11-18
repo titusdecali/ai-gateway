@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+.git
+.env
+.env.*
+!.env.example
+!deploy/.env.example
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.sqlite
+docs
+.superpowers
+.taste-skill

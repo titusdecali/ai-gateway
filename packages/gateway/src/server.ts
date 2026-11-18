@@ -20,6 +20,7 @@ import { runJobs, type JobDeps } from './jobs'
 import type { Deps } from './pipeline'
 import { PROVIDERS } from './providers'
 import { openAICompatible } from './providers/openai-compatible'
+import { createShutdown, DeferredWork } from './shutdown'
 import { envMasterKey, type MasterKey } from './vault'
 
 function exitWith(message: string): never {
@@ -64,6 +65,8 @@ const db = isPostgres ? openPostgres(config.databaseUrl) : openSqlite(config.dat
 const applied = await migrate(db, isPostgres ? 'postgres' : 'sqlite')
 if (applied > 0) console.log(`Applied ${applied} database migration(s).`)
 
+// Every deferred promise is tracked, so a stop can wait for it.
+const work = new DeferredWork()
 const deps: Deps = {
   db,
   masterKey,
@@ -76,7 +79,7 @@ const deps: Deps = {
   // readConfig requires PUBLIC_URL whenever a provider is set.
   oidc: config.publicUrl ? buildOidcClients(config.oidc, config.publicUrl) : {},
   ...(devFake ? { catalogSources: { ...SOURCES, fake: fakeSource } } : {}),
-  defer: (p) => { p.catch((e) => console.error('Deferred work failed:', e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error')) },
+  defer: (p) => { work.add(p) },
 }
 
 // While no user exists, the first admin is created with a one-time code. It is printed here and nowhere else.
@@ -84,6 +87,8 @@ const setupCode = await ensureSetupCode(deps)
 if (setupCode) console.log(`Setup code: ${setupCode} (open ${config.publicUrl ?? `http://localhost:${config.port}`}/admin to finish setup)`)
 
 // The built dashboard. The folder is missing until `pnpm --filter @ai-gateway/dashboard build` has run.
+// The path works from the source (src/server.ts) and from the bundle (dist/server.js): both sit one
+// folder below packages/gateway, so the dashboard is two folders up from either. The Docker image keeps this layout.
 const DASHBOARD_DIR = fileURLToPath(new URL('../../dashboard/dist', import.meta.url))
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -128,5 +133,13 @@ async function tickJobs() {
     jobsRunning = false
   }
 }
-setInterval(() => { void tickJobs() }, JOBS_TICK_MS)
-void tickJobs()
+const jobsTimer = setInterval(() => { work.add(tickJobs()) }, JOBS_TICK_MS)
+work.add(tickJobs())
+
+// A stop (docker stop, a deploy, Ctrl-C) finishes open work first. Docker waits 10 s by default, so the compose file allows 30.
+const shutdown = createShutdown({
+  server, work, exit: (code) => process.exit(code),
+  stopTimers: () => clearInterval(jobsTimer),
+  closeDb: () => db.destroy(),
+})
+for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => { void shutdown() })

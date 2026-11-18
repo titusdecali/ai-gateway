@@ -26,10 +26,11 @@ afterEach(async () => {
   }
 })
 
-export async function makeTestDb(): Promise<Db> {
+export async function makeTestDb(opts: { migrate?: boolean } = {}): Promise<Db> {
+  const run = opts.migrate !== false
   if (!TEST_PG_URL) {
     const db = openSqlite(':memory:')
-    await migrate(db, 'sqlite')
+    if (run) await migrate(db, 'sqlite')
     return db
   }
   const schema = `gwtest_${randomUUID().replaceAll('-', '')}`
@@ -38,7 +39,7 @@ export async function makeTestDb(): Promise<Db> {
   const db = openPostgres(url.toString())
   await sql.raw(`CREATE SCHEMA ${schema}`).execute(db)
   openedPg.push({ db, schema })
-  await migrate(db, 'postgres')
+  if (run) await migrate(db, 'postgres')
   return db
 }
 
