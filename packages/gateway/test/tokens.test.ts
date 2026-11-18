@@ -21,6 +21,7 @@ test('created token starts with gw_, only its hash is stored, and it authenticat
 test('agent token needs an owner and carries it', async () => {
   const db = await makeTestDb()
   await expect(createToken(db, { ...human, actorType: 'agent', actorId: 'ci-bot' }, NOW)).rejects.toThrow(/owner/)
+  await db.insertInto('users').values({ id: 'u1', email: 'u1@example.com', name: 'U1', role: 'admin', created_at: NOW }).execute()
   const { token } = await createToken(db, { ...human, actorType: 'agent', actorId: 'ci-bot', ownerId: 'u1' }, NOW)
   expect(await authenticate(db, `Bearer ${token}`, NOW)).toMatchObject({ actorType: 'agent', actorId: 'ci-bot', ownerId: 'u1' })
 })

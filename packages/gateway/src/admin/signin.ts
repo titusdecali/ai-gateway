@@ -2,7 +2,7 @@ import { escapeHtml } from '../alerts/message'
 import type { Db } from '../db/types'
 import type { Deps } from '../pipeline'
 import { hashToken } from '../tokens'
-import { normalizeCode, normalizeEmail, randomCode } from './session'
+import { normalizeCode, normalizeEmail, randomCode, randomValue } from './session'
 
 // One-time codes: the setup code for the first admin, and sign-in codes sent by email.
 // Every code is stored as a hash. Limits are counted from rows, so they hold with more than one server.
@@ -103,5 +103,44 @@ export async function useSigninCode(deps: CodeDeps, typedEmail: string, typedCod
     return null
   }
   const user = await deps.db.selectFrom('users').select(['id', 'disabled_at']).where('email', '=', email).executeTakeFirst()
+  return user && user.disabled_at === null ? user.id : null
+}
+
+// OIDC sign-in. The state is stored as a hash, with the PKCE verifier and nonce, and works once.
+// Same length as a sign-in code: long enough to finish signing in at the provider.
+export const OIDC_STATE_TTL_MS = 10 * 60 * 1000
+
+const oidcStateHash = (provider: string, state: string) => hashToken(`oidc:${provider}:${state}`)
+
+/** Stores a new state and returns what the provider URL needs. */
+export async function createOidcState(deps: CodeDeps, provider: string): Promise<{ state: string; codeVerifier: string; nonce: string }> {
+  const made = { state: randomValue(), codeVerifier: randomValue(), nonce: randomValue() }
+  const now = deps.now()
+  await deps.db.insertInto('login_codes').values({
+    code_hash: await oidcStateHash(provider, made.state), email: '', purpose: 'oidc_state',
+    data: JSON.stringify({ provider, codeVerifier: made.codeVerifier, nonce: made.nonce }),
+    created_at: now, expires_at: now + OIDC_STATE_TTL_MS, used_at: null,
+  }).execute()
+  return made
+}
+
+/** Marks the state used and returns its stored values. Null when it is unknown, expired, or already used. */
+export async function useOidcState(deps: CodeDeps, provider: string, state: string): Promise<{ codeVerifier: string; nonce: string } | null> {
+  const now = deps.now()
+  const hash = await oidcStateHash(provider, state)
+  const r = await deps.db.updateTable('login_codes').set({ used_at: now })
+    .where('code_hash', '=', hash).where('purpose', '=', 'oidc_state')
+    .where('used_at', 'is', null).where('expires_at', '>', now).executeTakeFirst()
+  if (Number(r.numUpdatedRows) === 0) return null
+  const row = await deps.db.selectFrom('login_codes').select('data').where('code_hash', '=', hash).executeTakeFirst()
+  try {
+    const d = JSON.parse(row?.data ?? '') as { codeVerifier?: unknown; nonce?: unknown }
+    return typeof d.codeVerifier === 'string' && typeof d.nonce === 'string' ? { codeVerifier: d.codeVerifier, nonce: d.nonce } : null
+  } catch { return null }
+}
+
+/** The id of the enabled user with this email (any case), or null. */
+export async function enabledUserIdByEmail(db: Db, typedEmail: string): Promise<string | null> {
+  const user = await db.selectFrom('users').select(['id', 'disabled_at']).where('email', '=', normalizeEmail(typedEmail)).executeTakeFirst()
   return user && user.disabled_at === null ? user.id : null
 }

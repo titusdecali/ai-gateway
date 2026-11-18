@@ -1,4 +1,7 @@
+import { AdminInputError } from './catalog/admin'
+import { TIERS } from './catalog/tiers'
 import type { ActorType, Db } from './db/types'
+import { NAMESPACE_PATTERN } from './envelope'
 import { fail } from './errors'
 
 export interface NewToken {
@@ -37,8 +40,54 @@ function randomToken(): string {
   return 'gw_' + btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
+const CONTROL_CHARS = /[\x00-\x1f\x7f]/
+const NAMESPACE_PATTERN_HELP = 'Use "*", a name such as billing, or billing.*.'
+
+/** "*", "name", or "name.*", where name is a valid namespace name. */
+export function isValidNamespacePattern(p: string): boolean {
+  if (p === '*') return true
+  return NAMESPACE_PATTERN.test(p.endsWith('.*') ? p.slice(0, -2) : p)
+}
+
+function checkCap(value: number | null | undefined, which: string): void {
+  if (value === null || value === undefined) return
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new AdminInputError(`The ${which} cap must be a number of 0 or more.`)
+}
+
+/** Refuses a token the gateway should not create. Throws AdminInputError with a message for the person. */
+export async function validateNewToken(db: Db, t: NewToken, now: number): Promise<void> {
+  if (typeof t.label !== 'string' || t.label.trim() === '') throw new AdminInputError('The label must not be empty.')
+  if (CONTROL_CHARS.test(t.label)) throw new AdminInputError('The label must not hold control characters.')
+  if (t.actorType === 'agent') {
+    if (typeof t.actorId !== 'string' || t.actorId.trim() === '') throw new AdminInputError('The agent name must not be empty.')
+    if (CONTROL_CHARS.test(t.actorId)) throw new AdminInputError('The agent name must not hold control characters.')
+    if (!t.ownerId) throw new AdminInputError('An agent token needs an owner (a human user id).')
+    const owner = await db.selectFrom('users').select('id').where('id', '=', t.ownerId).executeTakeFirst()
+    if (!owner) throw new AdminInputError(`The owner "${t.ownerId}" is not a user.`)
+  } else if (t.ownerId) {
+    throw new AdminInputError('A human token has no owner. Leave the owner empty.')
+  }
+  if (t.expiresAt !== null && t.expiresAt !== undefined && (!Number.isFinite(t.expiresAt) || t.expiresAt <= now)) {
+    throw new AdminInputError('The expiry time is in the past.')
+  }
+  checkCap(t.dailyCapUsd, 'daily')
+  checkCap(t.monthlyCapUsd, 'monthly')
+  for (const p of t.allowedNamespaces) {
+    if (!isValidNamespacePattern(p)) throw new AdminInputError(`The namespace pattern "${p}" is not valid. ${NAMESPACE_PATTERN_HELP}`)
+  }
+  for (const tier of t.allowedTiers ?? []) {
+    if (!(TIERS as readonly string[]).includes(tier)) throw new AdminInputError(`The tier "${tier}" is not known. Use one of: ${TIERS.join(', ')}.`)
+  }
+  const models = [...new Set(t.allowedModels ?? [])]
+  if (models.length > 0) {
+    const found = new Set((await db.selectFrom('catalog_models').select('id').where('id', 'in', models).execute()).map((r) => r.id))
+    const missing = models.find((m) => !found.has(m))
+    if (missing !== undefined) throw new AdminInputError(`The model "${missing}" is not in the catalog.`)
+  }
+}
+
 export async function createToken(db: Db, t: NewToken, now: number): Promise<{ id: string; token: string }> {
-  if (t.actorType === 'agent' && !t.ownerId) throw new Error('An agent token needs an owner (a human user id).')
+  await validateNewToken(db, t, now)
   const id = crypto.randomUUID()
   const token = randomToken()
   await db.insertInto('gateway_tokens').values({
@@ -56,20 +105,33 @@ export async function createToken(db: Db, t: NewToken, now: number): Promise<{ i
 const INVALID_FIX = 'Send "Authorization: Bearer gw_...". Get a token with `gw token` or from an admin.'
 
 export async function authenticate(db: Db, authorization: string | undefined, now: number): Promise<AuthedToken> {
-  const m = /^Bearer (gw_[A-Za-z0-9_-]+)$/.exec(authorization ?? '')
+  const m = /^bearer (gw_[A-Za-z0-9_-]+)$/i.exec(authorization ?? '')
   if (!m) throw fail('token_invalid', 'No valid gateway token in the Authorization header.', INVALID_FIX)
   const row = await db.selectFrom('gateway_tokens').selectAll().where('token_hash', '=', await hashToken(m[1]!)).executeTakeFirst()
   if (!row || row.revoked_at !== null) throw fail('token_invalid', 'This gateway token is not known or was revoked.', INVALID_FIX)
   if (row.expires_at !== null && now >= row.expires_at) {
     throw fail('token_expired', 'This gateway token has expired.', 'Run `gw token` for a new one, or ask an admin.')
   }
+  // A scope that cannot be read gives no access.
+  const allowedNamespaces = storedList(row.allowed_namespaces)
+  const allowedTiers = row.allowed_tiers === null ? null : storedList(row.allowed_tiers)
+  const allowedModels = row.allowed_models === null ? null : storedList(row.allowed_models)
+  if (allowedNamespaces === null || (row.allowed_tiers !== null && allowedTiers === null) || (row.allowed_models !== null && allowedModels === null)) {
+    throw fail('token_invalid', 'The scope stored for this gateway token cannot be read, so the token has no access.', 'Ask an admin to make a new token.')
+  }
   return {
     id: row.id, actorType: row.actor_type, actorId: row.actor_id, ownerId: row.owner_id,
-    allowedNamespaces: JSON.parse(row.allowed_namespaces),
-    allowedTiers: row.allowed_tiers ? JSON.parse(row.allowed_tiers) : null,
-    allowedModels: row.allowed_models ? JSON.parse(row.allowed_models) : null,
+    allowedNamespaces, allowedTiers, allowedModels,
     dailyCapUsd: row.daily_cap_usd, monthlyCapUsd: row.monthly_cap_usd,
   }
+}
+
+/** A stored JSON list of strings, or null when the text is not one. */
+function storedList(text: string): string[] | null {
+  try {
+    const v: unknown = JSON.parse(text)
+    return Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : null
+  } catch { return null }
 }
 
 /** "billing.*" allows "billing" and every name under it. "*" allows all. Any other pattern is an exact match. */

@@ -10,6 +10,12 @@ const MIN_PORT = 1
 const MAX_PORT = 65535
 const DATABASE_URL_FORMS = /^(postgres:\/\/|postgresql:\/\/|sqlite:)/
 
+export type OidcSettings = {
+  google?: { clientId: string; clientSecret: string }
+  microsoft?: { tenant: string; clientId: string; clientSecret: string }
+  okta?: { domain: string; clientId: string; clientSecret: string }
+}
+
 export type ConfigResult =
   | {
       ok: true; databaseUrl: string; masterKey: string; port: number
@@ -18,6 +24,8 @@ export type ConfigResult =
       /** The From address of alert emails. */
       emailFrom: string | null
       email: EmailEnv
+      /** Sign-in providers whose variables are all set. */
+      oidc: OidcSettings
     }
   | { ok: false; message: string }
 
@@ -78,6 +86,44 @@ function readEmailSettings(env: Record<string, string | undefined>): EmailSettin
   return { ok: true, publicUrl, emailFrom, email }
 }
 
+// The domain and tenant become part of a URL, so only host-name characters.
+const HOST_NAME = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/
+// These tenants accept accounts from any organization, so their email claim proves nothing.
+const OPEN_MICROSOFT_TENANTS = ['common', 'organizations', 'consumers']
+
+type OidcResult = { ok: true; oidc: OidcSettings } | { ok: false; message: string }
+
+/** All of a provider's variables or none. Messages name variables and never print a value. */
+function readOidcSettings(env: Record<string, string | undefined>, publicUrl: string | null): OidcResult {
+  const providers = [
+    { name: 'Google', key: 'google', vars: ['OIDC_GOOGLE_CLIENT_ID', 'OIDC_GOOGLE_CLIENT_SECRET'] },
+    { name: 'Microsoft', key: 'microsoft', vars: ['OIDC_MICROSOFT_TENANT', 'OIDC_MICROSOFT_CLIENT_ID', 'OIDC_MICROSOFT_CLIENT_SECRET'] },
+    { name: 'Okta', key: 'okta', vars: ['OIDC_OKTA_DOMAIN', 'OIDC_OKTA_CLIENT_ID', 'OIDC_OKTA_CLIENT_SECRET'] },
+  ] as const
+  const oidc: OidcSettings = {}
+  for (const p of providers) {
+    const given = p.vars.filter((v) => set(env, v) !== undefined)
+    if (given.length === 0) continue
+    const missing = p.vars.filter((v) => set(env, v) === undefined)
+    if (missing.length > 0) return { ok: false, message: `${p.name} sign-in needs all of ${p.vars.join(', ')}. Missing: ${missing.join(', ')}.` }
+    if (publicUrl === null) return { ok: false, message: `${p.name} sign-in is set, so PUBLIC_URL is required. It builds the redirect address.` }
+    const v = (name: string) => set(env, name)!
+    if (p.key === 'google') oidc.google = { clientId: v('OIDC_GOOGLE_CLIENT_ID'), clientSecret: v('OIDC_GOOGLE_CLIENT_SECRET') }
+    if (p.key === 'microsoft') {
+      const tenant = v('OIDC_MICROSOFT_TENANT')
+      if (!HOST_NAME.test(tenant)) return { ok: false, message: 'OIDC_MICROSOFT_TENANT must be a tenant ID or a domain such as contoso.onmicrosoft.com.' }
+      if (OPEN_MICROSOFT_TENANTS.includes(tenant.toLowerCase())) return { ok: false, message: 'OIDC_MICROSOFT_TENANT must name one tenant, not common, organizations, or consumers.' }
+      oidc.microsoft = { tenant, clientId: v('OIDC_MICROSOFT_CLIENT_ID'), clientSecret: v('OIDC_MICROSOFT_CLIENT_SECRET') }
+    }
+    if (p.key === 'okta') {
+      const domain = v('OIDC_OKTA_DOMAIN')
+      if (!HOST_NAME.test(domain)) return { ok: false, message: 'OIDC_OKTA_DOMAIN must be a host name such as dev-123.okta.com, with no https:// or path.' }
+      oidc.okta = { domain, clientId: v('OIDC_OKTA_CLIENT_ID'), clientSecret: v('OIDC_OKTA_CLIENT_SECRET') }
+    }
+  }
+  return { ok: true, oidc }
+}
+
 /** Messages never contain the value of DATABASE_URL or GW_MASTER_KEY. */
 export function readConfig(env: Record<string, string | undefined>): ConfigResult {
   const databaseUrl = env.DATABASE_URL
@@ -96,5 +142,7 @@ export function readConfig(env: Record<string, string | undefined>): ConfigResul
   }
   const emailSettings = readEmailSettings(env)
   if (!emailSettings.ok) return emailSettings
-  return { ok: true, databaseUrl, masterKey, port, publicUrl: emailSettings.publicUrl, emailFrom: emailSettings.emailFrom, email: emailSettings.email }
+  const oidc = readOidcSettings(env, emailSettings.publicUrl)
+  if (!oidc.ok) return oidc
+  return { ok: true, databaseUrl, masterKey, port, publicUrl: emailSettings.publicUrl, emailFrom: emailSettings.emailFrom, email: emailSettings.email, oidc: oidc.oidc }
 }

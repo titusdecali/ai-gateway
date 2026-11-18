@@ -1,4 +1,5 @@
 import { serve } from '@hono/node-server'
+import { buildOidcClients } from './admin/oidc'
 import { ensureSetupCode } from './admin/signin'
 import { createApp } from './app'
 import { FAKE_PROVIDER_PORT, readConfig } from './config'
@@ -59,6 +60,8 @@ const deps: Deps = {
   email: emailSender,
   publicUrl: config.publicUrl,
   emailFrom: config.emailFrom,
+  // readConfig requires PUBLIC_URL whenever a provider is set.
+  oidc: config.publicUrl ? buildOidcClients(config.oidc, config.publicUrl) : {},
   defer: (p) => { p.catch((e) => console.error('Deferred work failed:', e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error')) },
 }
 

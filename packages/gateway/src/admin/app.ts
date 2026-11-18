@@ -1,11 +1,11 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import { AdminInputError } from '../catalog/admin'
 import { describeError, errorBody, fail, GatewayError } from '../errors'
 import type { Deps } from '../pipeline'
 import { csrfGuard, endSession, normalizeEmail, publicUser, readBody, requireRole, sessionUser, startSession, type AdminEnv } from './session'
-import { needsSetup, sendSigninCode, useSetupCode, useSigninCode } from './signin'
+import { createOidcState, enabledUserIdByEmail, needsSetup, sendSigninCode, useOidcState, useSetupCode, useSigninCode } from './signin'
 
 // Admin request bodies are small forms. 1 MB is far more than any of them needs.
 const MAX_ADMIN_BODY_BYTES = 1024 * 1024
@@ -73,6 +73,44 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
     if (!userId) throw fail('forbidden', 'The code is not right, or it has expired.', 'Ask for a new code and try again.')
     await startSession(deps, c, userId)
     return c.json({ ok: true })
+  })
+
+  // The provider for this path, or a 404. Own properties only, so "constructor" is not a provider.
+  const oidcFor = (name: string) => {
+    if (!deps.oidc || !Object.hasOwn(deps.oidc, name)) throw fail('not_found', 'This sign-in provider is not set up.', 'Use another way to sign in, or ask an admin to set the provider up.')
+    return deps.oidc[name]!
+  }
+  // A fixed code only. Nothing from the provider goes into the redirect.
+  const oidcFailed = (c: Context, code: 'not_invited' | 'email_not_verified' | 'state_invalid' | 'provider_error') => c.redirect(`/admin?signin_error=${code}`, 302)
+
+  app.get('/signin/oidc/:provider', async (c) => {
+    const provider = oidcFor(c.req.param('provider'))
+    const { state, codeVerifier, nonce } = await createOidcState(deps, c.req.param('provider'))
+    return c.redirect(provider.authUrl(state, codeVerifier, nonce).toString(), 302)
+  })
+
+  app.get('/signin/oidc/:provider/callback', async (c) => {
+    const name = c.req.param('provider')
+    const provider = oidcFor(name)
+    const state = c.req.query('state')
+    const code = c.req.query('code')
+    if (!state) return oidcFailed(c, 'state_invalid')
+    // The state is spent first, so a failed attempt cannot be retried with the same state.
+    const stored = await useOidcState(deps, name, state)
+    if (!stored) return oidcFailed(c, 'state_invalid')
+    if (!code || c.req.query('error')) return oidcFailed(c, 'provider_error')
+    let claims
+    try {
+      claims = await provider.exchange(code, stored.codeVerifier, stored.nonce)
+    } catch {
+      // Not logged: the message can hold provider text.
+      return oidcFailed(c, 'provider_error')
+    }
+    if (!claims.emailVerified || !claims.email) return oidcFailed(c, 'email_not_verified')
+    const userId = await enabledUserIdByEmail(deps.db, claims.email)
+    if (!userId) return oidcFailed(c, 'not_invited')
+    await startSession(deps, c, userId)
+    return c.redirect('/admin', 302)
   })
 
   app.post('/signout', async (c) => {

@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { createAdminApp, type AdminApp } from './admin/app'
+import { defaultAdminRoutes } from './admin/routes'
 import { parseNative, parseOpenAI } from './envelope'
 import { listModels, listTiers } from './discovery'
 import { describeError, errorBody, fail } from './errors'
@@ -48,7 +49,7 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
   app.get('/v1/tiers', (c) => listTiers(deps, c.req.header('authorization'), c.req.query('namespace')))
 
   // The admin API has its own guards and its own error handling.
-  app.route('/admin/api', createAdminApp(deps, options.adminRoutes))
+  app.route('/admin/api', createAdminApp(deps, [...(options.adminRoutes ?? []), ...defaultAdminRoutes(deps)]))
 
   // Last resort. handleCall already answers its own errors. Nothing from the error goes to the caller.
   app.onError((err, c) => {
