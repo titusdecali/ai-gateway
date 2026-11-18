@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { createAdminApp, type AdminApp } from './admin/app'
 import { defaultAdminRoutes } from './admin/routes'
+import { mountDashboard, type Dashboard } from './admin/static'
 import { parseNative, parseOpenAI } from './envelope'
 import { listModels, listTiers } from './discovery'
 import { describeError, errorBody, fail } from './errors'
@@ -15,6 +16,8 @@ export interface AppOptions {
   maxBodyBytes?: number
   /** Extra admin routes. Each function adds its routes to the admin app. */
   adminRoutes?: ((app: AdminApp) => void)[]
+  /** Built dashboard files. When missing, /admin answers a "not built" page. */
+  dashboard?: Dashboard
 }
 
 export function createApp(deps: Deps, options: AppOptions = {}): Hono {
@@ -50,6 +53,7 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
 
   // The admin API has its own guards and its own error handling.
   app.route('/admin/api', createAdminApp(deps, [...(options.adminRoutes ?? []), ...defaultAdminRoutes(deps)]))
+  mountDashboard(app, options.dashboard)
 
   // Last resort. handleCall already answers its own errors. Nothing from the error goes to the caller.
   app.onError((err, c) => {
