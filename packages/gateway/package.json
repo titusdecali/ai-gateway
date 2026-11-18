@@ -11,16 +11,19 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.6",
+    "aws4fetch": "1.0.20",
     "better-sqlite3": "^13.0.3",
     "hono": "^4.13.17",
     "kysely": "^0.29.8",
     "kysely-postgres-js": "^5.1.0",
+    "nodemailer": "10.5.0",
     "postgres": "^4.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22",
+    "@types/nodemailer": "8.0.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0"

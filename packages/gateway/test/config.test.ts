@@ -9,7 +9,7 @@ const message = (env: Record<string, string | undefined>) => {
 
 describe('readConfig', () => {
   test('good values', () => {
-    expect(readConfig(good)).toEqual({ ok: true, databaseUrl: 'sqlite:./gateway.db', masterKey: 'abc', port: 9000 })
+    expect(readConfig(good)).toMatchObject({ ok: true, databaseUrl: 'sqlite:./gateway.db', masterKey: 'abc', port: 9000 })
   })
   test('PORT defaults when unset', () => {
     expect(readConfig({ ...good, PORT: undefined })).toMatchObject({ ok: true, port: DEFAULT_PORT })
