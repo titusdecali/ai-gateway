@@ -7,12 +7,26 @@ export interface ProviderRequest {
   temperature: number | null
   stream: boolean
   passthrough: Record<string, unknown>
-  timeoutMs: number
+  timeouts: {
+    /** Non-streamed call: the longest wait for the whole answer. */
+    totalMs: number
+    /** Streamed call: the longest wait for the provider to start answering. */
+    firstByteMs: number
+    /** Streamed call: the longest gap between two chunks. */
+    idleMs: number
+  }
 }
+
+/**
+ * How a stream ended. `complete`: the provider closed it. `client_gone`: the caller stopped reading.
+ * `upstream_failed`: the provider sent an error, stalled, or the connection broke. `detail` is the
+ * provider's own text. It goes to the log row only.
+ */
+export interface StreamEnd { usage: Usage; end: 'complete' | 'client_gone' | 'upstream_failed'; detail?: string }
 
 export type ProviderResult =
   | { kind: 'json'; json: Record<string, unknown>; text: string; finishReason: string | null; usage: Usage }
-  | { kind: 'stream'; body: ReadableStream<Uint8Array>; done: Promise<{ usage: Usage; aborted: boolean }> }
+  | { kind: 'stream'; body: ReadableStream<Uint8Array>; done: Promise<StreamEnd> }
 
 export interface ProviderAdapter {
   id: string

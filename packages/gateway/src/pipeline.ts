@@ -19,8 +19,13 @@ export interface Deps {
   defer: (p: Promise<unknown>) => void
 }
 
-// Longest wait for a provider to answer. Long answers from large models can take over a minute.
-const PROVIDER_TIMEOUT_MS = 120_000
+// Non-streamed call: the whole answer. A long answer from a large model can take over a minute.
+const TOTAL_TIMEOUT_MS = 120_000
+// Streamed call: the wait for the provider to start answering.
+const FIRST_BYTE_TIMEOUT_MS = 60_000
+// Streamed call: the longest gap between two chunks. A reasoning model can pause for tens of seconds.
+const STREAM_IDLE_TIMEOUT_MS = 90_000
+export const TIMEOUTS = { totalMs: TOTAL_TIMEOUT_MS, firstByteMs: FIRST_BYTE_TIMEOUT_MS, idleMs: STREAM_IDLE_TIMEOUT_MS }
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -116,7 +121,7 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
     try {
       result = await deps.providers[model.provider]!.call({
         model: model.provider_model_id, messages: req.messages, maxOutputTokens: req.maxOutputTokens,
-        temperature: req.temperature, stream: req.stream, passthrough: req.passthrough, timeoutMs: PROVIDER_TIMEOUT_MS,
+        temperature: req.temperature, stream: req.stream, passthrough: req.passthrough, timeouts: TIMEOUTS,
       }, apiKey, deps.fetch)
     } catch (e) {
       if (!(e instanceof ProviderError)) throw e
@@ -136,9 +141,9 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
 
     // 7. Answer and log.
     if (result.kind === 'stream') {
-      deps.defer(result.done.then(async ({ usage, aborted }) => {
+      deps.defer(result.done.then(async ({ usage, end }) => {
         applyUsage(log, usage, model)
-        log.status = aborted ? 'aborted' : 'ok'
+        log.status = end === 'complete' ? 'ok' : 'aborted'
         await writeLog(deps.db, log, deps.now())
       }).catch((err: unknown) => { console.error(`gateway: could not write the log row for a streamed call. ${describeError(err)}`) }))
       return new Response(result.body, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-gw-model': model.id } })

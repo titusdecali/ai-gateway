@@ -2,11 +2,18 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import { openRouterCost } from '../src/cost'
 import { PROVIDERS } from '../src/providers'
-import { tapSSE } from '../src/providers/sse'
+import { openAIStreamReader, pipeSSE } from '../src/providers/sse'
 import { ProviderError, type ProviderRequest } from '../src/providers/types'
 
 const fx = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
-const req: ProviderRequest = { model: 'anthropic/claude-haiku-5.5', messages: [{ role: 'user', content: 'hi' }], maxOutputTokens: 800, temperature: null, stream: false, passthrough: { top_p: 0.9 }, timeoutMs: 1000 }
+const req: ProviderRequest = { model: 'anthropic/claude-haiku-5.5', messages: [{ role: 'user', content: 'hi' }], maxOutputTokens: 800, temperature: null, stream: false, passthrough: { top_p: 0.9 }, timeouts: { totalMs: 1000, firstByteMs: 1000, idleMs: 1000 } }
+
+const IDLE_MS = 5_000
+/** Pipes a provider stream the way the adapter does. */
+function tapSSE(body: ReadableStream<Uint8Array>, reportedCost?: (usage: Record<string, unknown>) => number | null) {
+  const reader = openAIStreamReader(reportedCost)
+  return pipeSSE(body, { idleTimeoutMs: IDLE_MS, onLine: reader.onLine, usage: reader.usage })
+}
 
 function chunked(text: string, size: number): ReadableStream<Uint8Array> {
   const bytes = new TextEncoder().encode(text)
@@ -44,7 +51,7 @@ test('tapSSE passes bytes through unchanged and reads usage, with chunks split a
   const text = fx('openrouter-stream.txt')
   const { stream, done } = tapSSE(chunked(text, 7), openRouterCost)
   expect(await new Response(stream).text()).toBe(text)
-  expect(await done).toEqual({ usage: { inputTokens: 120, outputTokens: 30, cachedTokens: 0, reportedCostUsd: 0.00021 }, aborted: false })
+  expect(await done).toEqual({ usage: { inputTokens: 120, outputTokens: 30, cachedTokens: 0, reportedCostUsd: 0.00021 }, end: 'complete' })
 })
 
 test('tapSSE reports aborted when the reader cancels early', async () => {
@@ -52,7 +59,7 @@ test('tapSSE reports aborted when the reader cancels early', async () => {
   const reader = stream.getReader()
   await reader.read()
   await reader.cancel()
-  expect((await done).aborted).toBe(true)
+  expect((await done).end).toBe('client_gone')
 })
 
 test('stream call returns the tapped stream', async () => {
@@ -120,14 +127,14 @@ test.each([['no choices field', '{"id":"x"}'], ['empty choices', '{"choices":[]}
 test('tapSSE reads a final usage line that has no trailing newline, bytes unchanged', async () => {
   const text = 'data: {"choices":[{"delta":{"content":"a"}}]}\n\ndata: {"usage":{"prompt_tokens":5,"completion_tokens":2,"cost":0.5}}'
   const { stream, done } = tapSSE(chunked(text, 9), openRouterCost)
-  expect(await new Response(stream).text()).toBe(text)
-  expect(await done).toEqual({ usage: { inputTokens: 5, outputTokens: 2, cachedTokens: 0, reportedCostUsd: 0.5 }, aborted: false })
+  expect(await new Response(stream).text()).toBe(text + '\n')
+  expect(await done).toEqual({ usage: { inputTokens: 5, outputTokens: 2, cachedTokens: 0, reportedCostUsd: 0.5 }, end: 'complete' })
 })
 
-test('tapSSE: an upstream error partway errors the output and done resolves aborted', async () => {
+test('tapSSE: an upstream error partway ends the output with the safe error and done resolves upstream_failed', async () => {
   const { stream, done } = tapSSE(fromParts([bytesOf('data: {"a":1}\n\n')], new Error('upstream died')))
-  await drain(stream)
-  expect((await done).aborted).toBe(true)
+  expect(new TextDecoder().decode(await drain(stream))).toContain('provider_error')
+  expect((await done).end).toBe('upstream_failed')
 })
 
 test('tapSSE skips a data line that is not JSON and still reads later usage', async () => {
@@ -244,4 +251,53 @@ test('openrouter reads the cost in the usage object', async () => {
   const { result } = await sentBody('openrouter', limited, answer)
   if (result.kind !== 'json') throw new Error('expected json')
   expect(result.usage.reportedCostUsd).toBe(0.00021)
+})
+
+// ---- timeouts ----
+/** A fetch that waits for the abort signal, then rejects with its reason. */
+const hangingFetch = (async (_u: string, init: RequestInit) => new Promise<Response>((_res, rej) => {
+  init.signal!.addEventListener('abort', () => rej(init.signal!.reason))
+})) as unknown as typeof fetch
+
+test('a non-streamed call that gets no answer within totalMs is a status-0 TimeoutError', async () => {
+  const e = await callWith(hangingFetch, { ...req, timeouts: { totalMs: 20, firstByteMs: 60_000, idleMs: 60_000 } })
+  expect(e).toBeInstanceOf(ProviderError)
+  expect(e.status).toBe(0); expect(e.detail).toContain('TimeoutError')
+})
+
+test('a streamed call that gets no headers within firstByteMs is a status-0 ProviderError', async () => {
+  const e = await callWith(hangingFetch, { ...req, stream: true, timeouts: { totalMs: 60_000, firstByteMs: 20, idleMs: 60_000 } })
+  expect(e).toBeInstanceOf(ProviderError)
+  expect(e.status).toBe(0)
+})
+
+test('a non-streamed body that never finishes is cut at totalMs as a status-0 ProviderError', async () => {
+  const fetchFn = (async (_u: string, init: RequestInit) => {
+    const body = new ReadableStream<Uint8Array>({
+      start(c) { init.signal!.addEventListener('abort', () => c.error(init.signal!.reason)) },
+    })
+    return new Response(body, { status: 200 })
+  }) as unknown as typeof fetch
+  const e = await callWith(fetchFn, { ...req, timeouts: { totalMs: 20, firstByteMs: 60_000, idleMs: 60_000 } })
+  expect(e).toBeInstanceOf(ProviderError)
+  expect(e.status).toBe(0)
+})
+
+test('a stream that outlives firstByteMs is not cut once it has started', async () => {
+  const fetchFn = (async () => {
+    let step = 0
+    const body = new ReadableStream<Uint8Array>({
+      async pull(c) {
+        if (step === 0) c.enqueue(bytesOf('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\n'))
+        else if (step === 1) { await new Promise((r) => setTimeout(r, 60)); c.enqueue(bytesOf('data: [DONE]\n\n')) }
+        else c.close()
+        step++
+      },
+    })
+    return new Response(body, { status: 200 })
+  }) as unknown as typeof fetch
+  const r = await PROVIDERS.openrouter!.call({ ...req, stream: true, timeouts: { totalMs: 60_000, firstByteMs: 20, idleMs: 1000 } }, 'k', fetchFn)
+  if (r.kind !== 'stream') throw new Error('expected stream')
+  expect(await new Response(r.body).text()).toBe('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n')
+  expect((await r.done).end).toBe('complete')
 })
