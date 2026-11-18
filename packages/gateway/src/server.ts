@@ -16,7 +16,8 @@ import type { Deps } from './pipeline'
 import { PROVIDERS } from './providers'
 import { openAICompatible } from './providers/openai-compatible'
 import { createShutdown, DeferredWork } from './shutdown'
-import { envMasterKey, type MasterKey } from './vault'
+import type { MasterKey } from './vault'
+import { masterKeyFromSpec } from './vault-kms'
 
 function exitWith(message: string): never {
   console.error(message)
@@ -28,7 +29,7 @@ const config = readConfig(process.env)
 if (!config.ok) exitWith(config.message)
 let masterKey: MasterKey
 try {
-  masterKey = await envMasterKey(config.masterKey)
+  masterKey = await masterKeyFromSpec(config.masterKey, { env: process.env, fetch: globalThis.fetch })
 } catch (e) {
   // The vault message never contains the key.
   exitWith(e instanceof Error ? e.message : 'GW_MASTER_KEY is not valid.')

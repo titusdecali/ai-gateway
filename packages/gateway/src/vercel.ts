@@ -11,7 +11,7 @@ import { openPostgres } from './db/open'
 import type { Deps } from './pipeline'
 import { PROVIDERS } from './providers'
 import { DeferredWork } from './shutdown'
-import { envMasterKey } from './vault'
+import { masterKeyFromSpec } from './vault-kms'
 
 // The Vercel function. Vercel starts a copy when traffic needs it and may freeze it between calls, so there
 // is no listening port and no timer. The scheduler calls POST /internal/jobs instead (see deploy/vercel.json).
@@ -28,7 +28,7 @@ async function start(): Promise<Ready> {
   const config = readConfig(process.env)
   if (!config.ok) throw new Error(config.message)
   if (config.databaseUrl.startsWith('sqlite:')) throw new Error('Vercel keeps no files between calls. Set DATABASE_URL to a Postgres URL.')
-  const masterKey = await envMasterKey(config.masterKey)
+  const masterKey = await masterKeyFromSpec(config.masterKey, { env: process.env, fetch: globalThis.fetch })
   const db = openPostgres(config.databaseUrl, { max: POOL_SIZE })
   const applied = await migrate(db, 'postgres')
   if (applied > 0) console.log(`Applied ${applied} database migration(s).`)
