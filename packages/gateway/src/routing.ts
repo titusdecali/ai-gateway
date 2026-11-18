@@ -15,6 +15,8 @@ export const GLOBAL_NAMESPACE = '*'
 /**
  * One usable key per provider. The newest active key wins. A draining key is used only when the
  * provider has no active key, and only until its drain time. Retired keys are never used.
+ * A draining key with no drain time (null) has no end time. It stays usable, only when the provider
+ * has no active key, until an admin retires it.
  */
 export async function usableKeys(db: Db, now: number): Promise<Map<string, ProviderKeyRow>> {
   const rows = await db.selectFrom('provider_keys').selectAll()

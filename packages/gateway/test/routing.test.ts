@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Db, KeyStatus } from '../src/db/types'
 import { PROVIDERS } from '../src/providers'
+import { DEFAULT_THRESHOLDS } from '../src/catalog/tiers'
 import { GLOBAL_NAMESPACE, readThresholds, routeFor, tierPlan, usableKeys, usableModels } from '../src/routing'
 import { setSetting } from '../src/settings'
 import type { Tier } from '../src/catalog/tiers'
@@ -146,4 +147,51 @@ test('routeFor: a pinned model that is not usable returns model_not_allowed', as
   const keys = await usableKeys(db, 0)
   await expect(routeFor(db, PROVIDERS, token, { tier: null, model: 'openrouter/x/nope', namespace: 'billing.invoice-summary' }, keys))
     .rejects.toMatchObject({ code: 'model_not_allowed' })
+})
+
+// ---- Fix round 1 ----
+
+test('usableKeys: a draining key with no drain time stays usable until it is retired', async () => {
+  const { db, deps } = await setup()
+  await db.deleteFrom('provider_keys').execute()
+  await putKey(db, 'k2', 'openrouter', 'draining', 2, null)
+  expect((await usableKeys(db, deps.now() + 10 * 365 * 24 * 3600 * 1000)).get('openrouter')?.id).toBe('k2')
+})
+test('usableKeys: with two draining keys, the newer one past its time is skipped and the older one is used', async () => {
+  const { db, deps } = await setup()
+  await db.deleteFrom('provider_keys').execute()
+  await putKey(db, 'k1', 'openrouter', 'draining', 1, deps.now() + 1000)
+  await putKey(db, 'k2', 'openrouter', 'draining', 2, deps.now())
+  expect((await usableKeys(db, deps.now())).get('openrouter')?.id).toBe('k1')
+})
+test('routeFor: a token allowedModels list leaves out the admin pin and nothing outside the list appears', async () => {
+  const { db, token, deps } = await setupTiers()
+  await db.insertInto('tier_settings').values({ namespace: '*', tier: 'smartest', pinned_model: X('d'), fallback_models: null, updated_at: deps.now() }).execute()
+  const limited = { ...token, allowedModels: [X('a'), X('b')] }
+  const got = await routeFor(db, PROVIDERS, limited, { tier: 'smartest', model: null, namespace: 'billing.invoice-summary' }, await usableKeys(db, deps.now()))
+  expect(got.map((m) => m.id)).toEqual([X('b'), X('a')])
+})
+test('routeFor: on the tier path, a namespace row applies to its own namespace only', async () => {
+  const { db, token, deps } = await setupTiers()
+  await db.insertInto('namespaces').values({ name: 'sales.report', created_at: deps.now(), log_text: 0, text_retention_days: null }).execute()
+  await db.insertInto('tier_settings').values({ namespace: 'billing.invoice-summary', tier: 'smartest', pinned_model: X('a'), fallback_models: null, updated_at: deps.now() }).execute()
+  const keys = await usableKeys(db, deps.now())
+  const own = await routeFor(db, PROVIDERS, token, { tier: 'smartest', model: null, namespace: 'billing.invoice-summary' }, keys)
+  const other = await routeFor(db, PROVIDERS, token, { tier: 'smartest', model: null, namespace: 'sales.report' }, keys)
+  expect(own[0]!.id).toBe(X('a'))
+  expect(other[0]!.id).toBe(X('d'))
+})
+test.each([
+  { name: 'saved value is an array', raw: '[1,2,3]' },
+  { name: 'saved score is above 100', raw: '{"fastCheapMinSpeed":101,"fastSmartMinSpeed":60,"fastSmartMinQuality":75}' },
+])('readThresholds: $name, so the defaults are used', async ({ raw }) => {
+  const { db } = await setup()
+  await db.insertInto('settings').values({ key: 'tiers.thresholds', value: raw, updated_at: 1 }).execute()
+  expect(await readThresholds(db)).toEqual(DEFAULT_THRESHOLDS)
+})
+test('tierPlan: an admin pin on fast-smart is not checked against the speed and quality thresholds', async () => {
+  const { db, usable, deps } = await setupTiers()
+  // Model a has quality 70, below the default fast-smart minimum of 75. Only the free tier checks a pin.
+  await db.insertInto('tier_settings').values({ namespace: '*', tier: 'fast-smart', pinned_model: X('a'), fallback_models: null, updated_at: deps.now() }).execute()
+  expect((await tierPlan(db, usable, 'fast-smart', 'billing.x')).map((m) => m.id)).toEqual(['a', 'd', 'c'].map(X))
 })
