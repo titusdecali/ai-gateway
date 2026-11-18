@@ -1,9 +1,51 @@
+import { readFileSync } from 'node:fs'
 import { openSqlite } from '../src/db/open'
 import { migrate } from '../src/db/migrate'
-import type { Db } from '../src/db/types'
+import type { CatalogModelRow, Db } from '../src/db/types'
+import type { Deps } from '../src/pipeline'
+import { PROVIDERS } from '../src/providers'
+import { createToken } from '../src/tokens'
+import { encryptSecret, envMasterKey, newMasterKeyBase64 } from '../src/vault'
+
+export const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
 
 export async function makeTestDb(): Promise<Db> {
   const db = openSqlite(':memory:')
   await migrate(db, 'sqlite')
   return db
+}
+
+export async function makeDeps(fetchImpl?: typeof fetch) {
+  let t = 1_700_000_000_000
+  const pending: Promise<unknown>[] = []
+  const deps: Deps = {
+    db: await makeTestDb(),
+    masterKey: await envMasterKey(newMasterKeyBase64()),
+    fetch: fetchImpl ?? ((async () => { throw new Error('test made a network call with no fake fetch') }) as unknown as typeof fetch),
+    now: () => t,
+    providers: PROVIDERS,
+    defer: (p) => { pending.push(p) },
+  }
+  return { deps, advance: (ms: number) => { t += ms }, settle: () => Promise.all(pending) }
+}
+
+export const model = (id: string, over: Partial<CatalogModelRow> = {}): CatalogModelRow => ({
+  id, provider: 'openrouter', provider_model_id: id.replace(/^openrouter\//, ''), context_window: 200000,
+  input_price: 1, output_price: 5, cached_input_price: 0.1, modalities: '["text"]', is_free: 0,
+  first_seen: 0, status: 'active', quality: 70, speed: 80, score_source: 'estimated', ...over,
+})
+
+/** One admin user, one namespace, one OpenRouter key, two models, one human token for billing.*. */
+export async function seed(deps: Deps) {
+  const now = deps.now()
+  await deps.db.insertInto('users').values({ id: 'u1', email: 'ada@example.com', name: 'Ada', role: 'admin', created_at: now }).execute()
+  await deps.db.insertInto('namespaces').values({ name: 'billing.invoice-summary', created_at: now, log_text: 0, text_retention_days: null }).execute()
+  const enc = await encryptSecret(deps.masterKey, 'sk-or-test-key-1234')
+  await deps.db.insertInto('provider_keys').values({ id: 'k1', provider: 'openrouter', label: 'main', ...enc, status: 'active', drain_until: null, created_at: now }).execute()
+  await deps.db.insertInto('catalog_models').values([
+    model('openrouter/anthropic/claude-haiku-5.5'),
+    model('openrouter/anthropic/claude-opus-5.5', { input_price: 15, output_price: 75, quality: 98, speed: 40 }),
+  ]).execute()
+  const { id, token } = await createToken(deps.db, { label: 'laptop', actorType: 'human', actorId: 'u1', allowedNamespaces: ['billing.*'] }, now)
+  return { token, tokenId: id, userId: 'u1' }
 }
