@@ -1,6 +1,6 @@
 import type { CallLogRow, Db } from './db/types'
 
-export interface Attempt { model: string; provider: string; status: number; error?: string }
+export interface Attempt { model: string; provider: string; status: number; error?: string; mayHaveBilled?: true }
 
 export type LogDraft = Omit<CallLogRow, 'latency_ms' | 'attempts' | 'attempt_count' | 'metadata'> & {
   attempts: Attempt[]

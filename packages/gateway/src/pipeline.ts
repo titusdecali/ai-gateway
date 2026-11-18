@@ -3,7 +3,7 @@ import type { CatalogModelRow, Db } from './db/types'
 import type { RunRequest } from './envelope'
 import { describeError, errorBody, fail, GatewayError } from './errors'
 import { newLogDraft, writeLog, type LogDraft } from './logs'
-import { ProviderError, type ProviderAdapter } from './providers/types'
+import { ProviderError, type ProviderAdapter, type ProviderResult } from './providers/types'
 import { releaseRequestId, reserveRequestId } from './request-ids'
 import { routeFor, usableKeys } from './routing'
 import { authenticate, namespaceAllowed, type AuthedToken } from './tokens'
@@ -39,8 +39,25 @@ function applyUsage(log: LogDraft, usage: Usage, model: CatalogModelRow) {
   log.cost_source = costSource
 }
 
+// A key prefix shorter than this at the end of the text is left alone. Shorter matches would
+// hit ordinary words, and 8 characters of a key are not enough to use it.
+const MIN_KEY_PREFIX = 8
+
+/** Removes the provider key from provider error text before it is stored, including a key cut off at the end. */
+function scrub(text: string, apiKey: string): string {
+  if (apiKey === '') return text
+  let out = text.replaceAll(apiKey, '[provider key]')
+  for (let n = Math.min(apiKey.length - 1, out.length); n >= MIN_KEY_PREFIX; n--) {
+    if (out.endsWith(apiKey.slice(0, n))) { out = out.slice(0, out.length - n) + '[provider key]'; break }
+  }
+  return out
+}
+
 export async function handleCall(deps: Deps, authorization: string | undefined, parse: () => RunRequest, shape: 'native' | 'openai'): Promise<Response> {
   const log = newLogDraft(deps.now())
+  let reserved: { tokenId: string; requestId: string } | null = null
+  // True once any attempt may have been billed, or the request may have been sent. The id then stays used.
+  let mayHaveBilled = false
   try {
     // 1. Who is calling. Expired tokens still name their actor in the log.
     let token: AuthedToken
@@ -79,8 +96,8 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
     const keys = await usableKeys(deps.db, log.time)
     const candidates = await routeFor(deps.db, deps.providers, token, req, keys)
 
-    const model = candidates[0]
-    if (!model) {
+    const first = candidates[0]
+    if (!first) {
       throw fail('no_model_available', req.tier ? `No active model fits tier "${req.tier}".` : 'No model is available.', 'Ask an admin to add a provider key and approve models at /admin/models.')
     }
 
@@ -88,38 +105,86 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
     if (!(await reserveRequestId(deps.db, token.id, req.requestId, log.time))) {
       throw fail('request_id_reused', `request_id "${req.requestId}" was already used by this token in the last 24 hours.`, 'Send a new UUID as request_id for every call.')
     }
-    const key = keys.get(model.provider)!
-    Object.assign(log, { provider: model.provider, provider_key_label: key.label, model: model.id })
+    reserved = { tokenId: token.id, requestId: req.requestId }
 
-    // 6. Call the provider. Plan 2 adds fallback to the next candidate here.
-    const apiKey = await decryptSecret(deps.masterKey, key)
-    let result
-    try {
-      result = await deps.providers[model.provider]!.call({
-        model: model.provider_model_id, messages: req.messages, maxOutputTokens: req.maxOutputTokens,
-        temperature: req.temperature, stream: req.stream, passthrough: req.passthrough, timeouts: TIMEOUTS,
-      }, apiKey, deps.fetch)
-    } catch (e) {
-      if (!(e instanceof ProviderError)) throw e
-      // The provider's own text stays in the log. It is not sent to the caller.
-      log.attempts.push({ model: model.id, provider: model.provider, status: e.status, error: apiKey === '' ? e.detail : e.detail.replaceAll(apiKey, '[provider key]') })
-      log.status = 'failed'
-      // The id is released only when the provider clearly did not do the work: it returned an HTTP error
-      // status or an error object. Status 0 (timeout, dropped connection) and a 200 answer that could not
-      // be used (e.answered) keep the id reserved, because the provider may have billed the call.
-      if (e.status !== 0 && !e.answered) await releaseRequestId(deps.db, token.id, req.requestId)
-      if (e.answered) {
-        throw fail('provider_error', 'The provider answered, but the answer could not be used.', 'Send a new request_id to try again. The provider may have charged for the first attempt.')
+    // 6. Call the provider. On a 5xx, 429, timeout, or unusable answer, try the next candidate.
+    let model = first
+    let result: ProviderResult | undefined
+    let lastError: ProviderError | undefined
+    let apiKey = ''
+    let keyFailure = false
+    for (const candidate of candidates) {
+      model = candidate
+      const key = keys.get(candidate.provider)!
+      Object.assign(log, { provider: candidate.provider, provider_key_label: key.label, model: candidate.id })
+      try {
+        apiKey = await decryptSecret(deps.masterKey, key)
+      } catch (e) {
+        // This key cannot be read. Skip the candidate. Nothing was sent, so nothing was billed.
+        console.error(`gateway: could not read a provider key. ${describeError(e)}`)
+        log.attempts.push({ model: candidate.id, provider: candidate.provider, status: 0, error: 'the gateway could not read this provider key' })
+        keyFailure = true
+        continue
       }
-      throw fail('provider_error', e.status === 0 ? 'The provider did not answer in time.' : `The provider returned HTTP ${e.status}.`, 'Try again. If it keeps failing, check the provider status page or the call log.')
+      try {
+        result = await deps.providers[candidate.provider]!.call({
+          model: candidate.provider_model_id, messages: req.messages, maxOutputTokens: req.maxOutputTokens,
+          temperature: req.temperature, stream: req.stream, passthrough: req.passthrough, timeouts: TIMEOUTS,
+        }, apiKey, deps.fetch)
+        // The provider did the work.
+        mayHaveBilled = true
+        log.attempts.push({ model: candidate.id, provider: candidate.provider, status: 200 })
+        break
+      } catch (e) {
+        if (!(e instanceof ProviderError)) {
+          // The request may have been sent.
+          mayHaveBilled = true
+          throw e
+        }
+        // The provider's own text stays in the log. It is not sent to the caller.
+        log.attempts.push({ model: candidate.id, provider: candidate.provider, status: e.status, error: scrub(e.detail, apiKey), ...(e.status === 0 || e.answered ? { mayHaveBilled: true as const } : {}) })
+        lastError = e
+        if (e.status === 0 || e.answered) mayHaveBilled = true
+        if (!e.retryable) break
+      }
     }
-    log.attempts.push({ model: model.id, provider: model.provider, status: 200 })
+
+    if (!result) {
+      log.status = 'failed'
+      const release = () => releaseRequestId(deps.db, token.id, req.requestId).catch((err: unknown) => { console.error(`gateway: could not free the request_id. ${describeError(err)}`) })
+      if (!lastError) {
+        // Every candidate was skipped because its key could not be read.
+        await release()
+        reserved = null
+        throw fail('internal_error', 'The gateway hit an internal error.', 'Try again. If it keeps failing, tell an admin and give them the request_id.')
+      }
+      const e = lastError
+      // The id is released only when no attempt can have been billed, so a retry with the same id is safe.
+      if (!mayHaveBilled) {
+        await release()
+        reserved = null
+      }
+      const what = e.answered ? 'The provider answered, but the answer could not be used.'
+        : e.status === 0 ? 'The provider did not answer in time.'
+        : `The provider returned HTTP ${e.status}.`
+      throw fail('provider_error', what, mayHaveBilled
+        ? 'Send a new request_id to try again. A provider may have charged for this attempt.'
+        : 'Try again. If it keeps failing, check the provider status page or the call log.')
+    }
 
     // 7. Answer and log.
     if (result.kind === 'stream') {
-      deps.defer(result.done.then(async ({ usage, end }) => {
-        applyUsage(log, usage, model)
-        log.status = end === 'complete' ? 'ok' : 'aborted'
+      const streamed = model
+      const streamKey = apiKey
+      deps.defer(result.done.then(async ({ usage, end, detail }) => {
+        applyUsage(log, usage, streamed)
+        if (end === 'complete') log.status = 'ok'
+        else if (end === 'client_gone') log.status = 'aborted'
+        else {
+          log.status = 'failed'
+          log.error_code = 'provider_error'
+          log.attempts[log.attempts.length - 1] = { model: streamed.id, provider: streamed.provider, status: 200, error: scrub(detail ?? 'the stream failed', streamKey) }
+        }
         await writeLog(deps.db, log, deps.now())
       }).catch((err: unknown) => { console.error(`gateway: could not write the log row for a streamed call. ${describeError(err)}`) }))
       return new Response(result.body, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-gw-model': model.id } })
@@ -145,6 +210,10 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
       // Print the error name and message only. Never the request body, a token, or a key.
       console.error(`gateway: internal error. ${describeError(e)}`)
       log.status = 'failed'
+      // No provider was reached, so nothing was billed. Free the id so the caller can try again with it.
+      if (reserved && !mayHaveBilled) {
+        await releaseRequestId(deps.db, reserved.tokenId, reserved.requestId).catch(() => {})
+      }
     }
     log.error_code = err.code
     try {
