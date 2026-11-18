@@ -1,0 +1,26 @@
+const STATUS = {
+  envelope_invalid: 400, namespace_missing: 400, namespace_not_registered: 400,
+  tier_and_model_both_set: 400, tier_unknown: 400,
+  token_invalid: 401, token_expired: 401,
+  token_scope_denied: 403, model_not_allowed: 403, rule_blocked: 403,
+  request_id_reused: 409, budget_exceeded: 429,
+  provider_error: 502, no_model_available: 503,
+} as const
+
+export type ErrorCode = keyof typeof STATUS
+
+export class GatewayError extends Error {
+  readonly status: number
+  constructor(readonly code: ErrorCode, message: string, readonly fix: string) {
+    super(message)
+    this.status = STATUS[code]
+  }
+}
+
+export function fail(code: ErrorCode, message: string, fix: string): GatewayError {
+  return new GatewayError(code, message, fix)
+}
+
+export function errorBody(e: GatewayError) {
+  return { error: { code: e.code, message: e.message, fix: e.fix } }
+}
