@@ -123,10 +123,13 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
       // The provider's own text stays in the log. It is not sent to the caller.
       log.attempts.push({ model: model.id, provider: model.provider, status: e.status, error: apiKey === '' ? e.detail : e.detail.replaceAll(apiKey, '[provider key]') })
       log.status = 'failed'
-      // The provider answered with an HTTP status, so it did not do the work: the caller may retry
-      // with the same request_id. Status 0 is a timeout or a dropped connection. The provider may
-      // have done and billed the work, so the id stays reserved.
-      if (e.status !== 0) await releaseRequestId(deps.db, token.id, req.requestId)
+      // The id is released only when the provider clearly did not do the work: it returned an HTTP error
+      // status or an error object. Status 0 (timeout, dropped connection) and a 200 answer that could not
+      // be used (e.answered) keep the id reserved, because the provider may have billed the call.
+      if (e.status !== 0 && !e.answered) await releaseRequestId(deps.db, token.id, req.requestId)
+      if (e.answered) {
+        throw fail('provider_error', 'The provider answered, but the answer could not be used.', 'Send a new request_id to try again. The provider may have charged for the first attempt.')
+      }
       throw fail('provider_error', e.status === 0 ? 'The provider did not answer in time.' : `The provider returned HTTP ${e.status}.`, 'Try again. If it keeps failing, check the provider status page or the call log.')
     }
     log.attempts.push({ model: model.id, provider: model.provider, status: 200 })

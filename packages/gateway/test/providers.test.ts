@@ -169,3 +169,24 @@ test('the fetch call receives an abort signal', async () => {
   await callWith((async (_u: string, init: RequestInit) => { signal = init.signal; return new Response(fx('openrouter-chat.json')) }) as unknown as typeof fetch)
   expect(signal).toBeInstanceOf(AbortSignal)
 })
+
+test.each([
+  ['invalid JSON', 'not json'],
+  ['a body that is not an object', '[1,2]'],
+  ['no choices', '{"id":"x"}'],
+])('a 200 answer with %s is marked answered', async (_n, body) => {
+  const e = await callWith(okJson(body))
+  expect(e).toBeInstanceOf(ProviderError)
+  expect(e.answered).toBe(true)
+})
+
+test('answered is false for HTTP 500, a timeout, and a 200 body with an error object', async () => {
+  const e500 = await callWith(okJson('down', 500))
+  const timeout = await callWith((async () => { throw new DOMException('timed out', 'TimeoutError') }) as unknown as typeof fetch)
+  const errBody = await callWith(okJson('{"error":{"code":429,"message":"slow down"}}'))
+  const errNoCode = await callWith(okJson('{"error":{"message":"bad"}}'))
+  for (const e of [e500, timeout, errBody, errNoCode]) {
+    expect(e).toBeInstanceOf(ProviderError)
+    expect(e.answered).toBe(false)
+  }
+})

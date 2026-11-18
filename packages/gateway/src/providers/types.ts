@@ -22,9 +22,15 @@ export interface ProviderAdapter {
 export class ProviderError extends Error {
   /** True for 5xx, 429, and timeouts: the cases where the gateway tries the next model. */
   readonly retryable: boolean
-  constructor(readonly status: number, readonly detail: string) {
+  /**
+   * True when the provider returned HTTP 200 but the answer could not be used,
+   * so the provider may have billed the call.
+   */
+  readonly answered: boolean
+  constructor(readonly status: number, readonly detail: string, answered = false) {
     super(`provider returned ${status || 'no response'}`)
     this.name = 'ProviderError'
+    this.answered = answered
     this.retryable = status === 0 || status === 429 || status >= 500
   }
 }

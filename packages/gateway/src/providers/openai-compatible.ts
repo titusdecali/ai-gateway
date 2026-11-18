@@ -51,8 +51,8 @@ export function openAICompatible(cfg: { id: string; baseUrl: string }): Provider
       let raw: string
       try { raw = await res.text() } catch (e) { throw networkError(e) }
       let parsed: unknown
-      try { parsed = JSON.parse(raw) } catch { throw new ProviderError(UNUSABLE_ANSWER_STATUS, 'invalid JSON in provider answer') }
-      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new ProviderError(UNUSABLE_ANSWER_STATUS, 'invalid JSON in provider answer')
+      try { parsed = JSON.parse(raw) } catch { throw new ProviderError(UNUSABLE_ANSWER_STATUS, 'invalid JSON in provider answer', true) }
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new ProviderError(UNUSABLE_ANSWER_STATUS, 'invalid JSON in provider answer', true)
       const json = parsed as Record<string, unknown>
       const err = json.error
       if (typeof err === 'object' && err !== null) {
@@ -60,7 +60,7 @@ export function openAICompatible(cfg: { id: string; baseUrl: string }): Provider
         const status = typeof code === 'number' && code >= 400 && code <= 599 ? code : UNUSABLE_ANSWER_STATUS
         throw new ProviderError(status, (typeof message === 'string' ? message : 'provider returned an error object').slice(0, ERROR_DETAIL_MAX))
       }
-      if (!Array.isArray(json.choices) || json.choices.length === 0) throw new ProviderError(UNUSABLE_ANSWER_STATUS, 'provider answer has no choices')
+      if (!Array.isArray(json.choices) || json.choices.length === 0) throw new ProviderError(UNUSABLE_ANSWER_STATUS, 'provider answer has no choices', true)
       const choice = (json.choices as { message?: { content?: unknown }; finish_reason?: string }[])[0]
       return {
         kind: 'json', json,

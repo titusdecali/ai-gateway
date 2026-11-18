@@ -383,3 +383,28 @@ test('request_id reuse at 24 hours minus 1 ms is refused; at 24 hours plus 1 ms 
   advance(2)
   expect((await run(deps, token, e)).status).toBe(200)
 })
+
+test('provider answered 200 with an unusable body: request_id stays reserved, retry gets 409, provider called once', async () => {
+  let calls = 0
+  const { deps } = await makeDeps((async () => { calls++; return new Response('not json', { status: 200 }) }) as unknown as typeof fetch)
+  const { token } = await seed(deps)
+  const e = envelope({ request_id: 'unusable-id' })
+  const first = await run(deps, token, e)
+  expect(first.status).toBe(502)
+  const body = await first.json() as any
+  expect(body.error.code).toBe('provider_error')
+  expect(body.error.message).toBe('The provider answered, but the answer could not be used.')
+  expect(body.error.fix).toBe('Send a new request_id to try again. The provider may have charged for the first attempt.')
+  expect((await run(deps, token, e)).status).toBe(409)
+  expect(calls).toBe(1)
+})
+
+test('provider 200 with an error object: request_id is released, retry is allowed, provider called twice', async () => {
+  let calls = 0
+  const { deps } = await makeDeps((async () => { calls++; return new Response('{"error":{"code":429,"message":"slow down"}}', { status: 200 }) }) as unknown as typeof fetch)
+  const { token } = await seed(deps)
+  const e = envelope({ request_id: 'errobj-id' })
+  expect((await run(deps, token, e)).status).toBe(502)
+  expect((await run(deps, token, e)).status).toBe(502)
+  expect(calls).toBe(2)
+})
