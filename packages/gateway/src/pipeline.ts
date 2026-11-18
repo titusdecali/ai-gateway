@@ -5,7 +5,7 @@ import type { RunRequest } from './envelope'
 import { errorBody, fail, GatewayError } from './errors'
 import { newLogDraft, writeLog, type LogDraft } from './logs'
 import { ProviderError, type ProviderAdapter } from './providers/types'
-import { reserveRequestId } from './request-ids'
+import { releaseRequestId, reserveRequestId } from './request-ids'
 import { authenticate, namespaceAllowed, type AuthedToken } from './tokens'
 import { decryptSecret, type MasterKey } from './vault'
 
@@ -88,18 +88,24 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
       throw fail('token_scope_denied', `This token may not use tier "${req.tier}".`, `Allowed tiers: ${token.allowedTiers.join(', ')}.`)
     }
 
+    // A token limited to some tiers may pin a model only when it has a model list.
+    // A model outside that list is refused later as model_not_allowed.
+    if (req.model !== null && token.allowedTiers !== null && token.allowedModels === null) {
+      throw fail('token_scope_denied', `This token is limited to tiers and may not pin model "${req.model}".`, `Use one of the allowed tiers: ${token.allowedTiers.join(', ')}. To pin a model, ask an admin to add it to the token's allowed models.`)
+    }
+
     // 4. Which model.
     const keys = await usableKeys(deps.db)
     const candidates = await pickCandidates(deps, token, req, keys)
 
-    // 5. Each request_id is used once per token per 24 hours.
-    if (!(await reserveRequestId(deps.db, token.id, req.requestId, log.time))) {
-      throw fail('request_id_reused', `request_id "${req.requestId}" was already used by this token in the last 24 hours.`, 'Send a new UUID as request_id for every call.')
-    }
-
     const model = candidates[0]
     if (!model) {
       throw fail('no_model_available', req.tier ? `No active model fits tier "${req.tier}".` : 'No model is available.', 'Ask an admin to add a provider key and approve models at /admin/models.')
+    }
+
+    // 5. Each request_id is used once per token per 24 hours. Rejected calls above do not use it up.
+    if (!(await reserveRequestId(deps.db, token.id, req.requestId, log.time))) {
+      throw fail('request_id_reused', `request_id "${req.requestId}" was already used by this token in the last 24 hours.`, 'Send a new UUID as request_id for every call.')
     }
     const key = keys.get(model.provider)!
     Object.assign(log, { provider: model.provider, provider_key_label: key.label, model: model.id })
@@ -115,8 +121,10 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
     } catch (e) {
       if (!(e instanceof ProviderError)) throw e
       // The provider's own text stays in the log. It is not sent to the caller.
-      log.attempts.push({ model: model.id, provider: model.provider, status: e.status, error: e.detail.replaceAll(apiKey, '[provider key]') })
+      log.attempts.push({ model: model.id, provider: model.provider, status: e.status, error: apiKey === '' ? e.detail : e.detail.replaceAll(apiKey, '[provider key]') })
       log.status = 'failed'
+      // A failed call may be retried with the same request_id.
+      await releaseRequestId(deps.db, token.id, req.requestId)
       throw fail('provider_error', e.status === 0 ? 'The provider did not answer in time.' : `The provider returned HTTP ${e.status}.`, 'Try again. If it keeps failing, check the provider status page or the call log.')
     }
     log.attempts.push({ model: model.id, provider: model.provider, status: 200 })
@@ -127,7 +135,7 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
         applyUsage(log, usage, model)
         log.status = aborted ? 'aborted' : 'ok'
         await writeLog(deps.db, log, deps.now())
-      }))
+      }).catch((err: unknown) => { console.error('gateway: could not write the log row for a streamed call', err) }))
       return new Response(result.body, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-gw-model': model.id } })
     }
     applyUsage(log, result.usage, model)
@@ -140,9 +148,19 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
       usage: { input_tokens: log.input_tokens, output_tokens: log.output_tokens, cached_tokens: log.cached_tokens, cost_usd: log.cost_usd, cost_source: log.cost_source },
     })
   } catch (e) {
-    if (!(e instanceof GatewayError)) throw e
-    log.error_code = e.code
-    await writeLog(deps.db, log, deps.now())
-    return json(errorBody(e), e.status)
+    const err = e instanceof GatewayError ? e : fail('internal_error', 'The gateway hit an internal error.', 'Try again. If it keeps failing, tell an admin and give them the request_id.')
+    if (!(e instanceof GatewayError)) {
+      // Log the error object only. Never the request body, a token, or a key.
+      console.error('gateway: internal error', e)
+      log.status = 'failed'
+    }
+    log.error_code = err.code
+    try {
+      await writeLog(deps.db, log, deps.now())
+    } catch (writeErr) {
+      // The caller still gets the answer when the log write fails.
+      console.error('gateway: could not write the log row', writeErr)
+    }
+    return json(errorBody(err), err.status)
   }
 }

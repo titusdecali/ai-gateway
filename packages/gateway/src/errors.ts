@@ -5,6 +5,7 @@ const STATUS = {
   token_scope_denied: 403, model_not_allowed: 403, rule_blocked: 403,
   request_id_reused: 409, budget_exceeded: 429,
   provider_error: 502, no_model_available: 503,
+  internal_error: 500,
 } as const
 
 export type ErrorCode = keyof typeof STATUS

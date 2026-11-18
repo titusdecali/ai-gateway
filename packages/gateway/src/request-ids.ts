@@ -20,3 +20,8 @@ export async function reserveRequestId(db: Db, tokenId: string, requestId: strin
     .executeTakeFirst()
   return Number(renewed.numUpdatedRows) > 0
 }
+
+/** Frees the id after a provider failure, so the caller can retry with the same id. */
+export async function releaseRequestId(db: Db, tokenId: string, requestId: string): Promise<void> {
+  await db.deleteFrom('request_ids').where('token_id', '=', tokenId).where('request_id', '=', requestId).execute()
+}
