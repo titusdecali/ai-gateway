@@ -17,6 +17,13 @@ declare module 'vue-router' {
 export const routes: RouteRecordRaw[] = [
   { path: '/signin', name: 'signin', component: () => import('./pages/SignIn.vue'), meta: { title: 'Sign in', public: true } },
   { path: '/setup', name: 'setup', component: () => import('./pages/Setup.vue'), meta: { title: 'Set up', public: true } },
+  // Task 2: overview and logs. First in the list, so an admin or a viewer lands on the overview.
+  { path: '/overview', name: 'overview', component: () => import('./pages/Overview.vue'), meta: { title: 'Overview', nav: { label: 'Overview', icon: 'M3 13.5h10M4.5 11V8M8 11V3.5M11.5 11V6', roles: ['admin', 'viewer'] } } },
+  { path: '/logs', name: 'logs', component: () => import('./pages/Logs.vue'), meta: { title: 'Logs', nav: { label: 'Logs', icon: 'M3 4h10M3 8h10M3 12h6', roles: ['admin', 'viewer'] } } },
+  // Task 4: alerts, rules, settings.
+  { path: '/alerts', name: 'alerts', component: () => import('./pages/Alerts.vue'), meta: { title: 'Alerts', nav: { label: 'Alerts', icon: 'M8 2.5A3.5 3.5 0 0 0 4.5 6v2.5L3 11h10l-1.5-2.5V6A3.5 3.5 0 0 0 8 2.5zM6.5 13a1.5 1.5 0 0 0 3 0', roles: ['admin'] } } },
+  { path: '/rules', name: 'rules', component: () => import('./pages/Rules.vue'), meta: { title: 'Rules', nav: { label: 'Rules', icon: 'M8 2l5 2v4c0 3-2.2 5.2-5 6-2.8-.8-5-3-5-6V4z', roles: ['admin'] } } },
+  { path: '/settings', name: 'settings', component: () => import('./pages/Settings.vue'), meta: { title: 'Settings', nav: { label: 'Settings', icon: 'M3 4h6M12 4h1M3 8h1M7 8h6M3 12h7M10.5 2.5v3M5.5 6.5v3M11.5 10.5v3' } } },
   { path: '/', name: 'home', component: { render: () => null } },
   { path: '/:rest(.*)*', redirect: '/' },
 ]
@@ -33,8 +40,9 @@ export async function guard(to: RouteLocationNormalized): Promise<string | { pat
   if (state.needsSetup) return to.name === 'setup' ? null : '/setup'
   if (!state.signedIn || !state.user) {
     if (to.name === 'signin') return null
-    // Only the path goes into the URL, never a code or a token.
-    return to.fullPath === '/' || to.name === 'setup' ? '/signin' : { path: '/signin', query: { next: to.path } }
+    // The path and its query go into the URL, so an alert email's Logs link still opens its view after
+    // sign-in. Page queries hold filters only, never a code or a token.
+    return to.fullPath === '/' || to.name === 'setup' ? '/signin' : { path: '/signin', query: { next: to.fullPath } }
   }
   if (to.name === 'signin' || to.name === 'home') return homeFor(state.user.role)
   return null

@@ -1,0 +1,697 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { api, ApiError } from '../api'
+import {
+  alertSentence, eventLogsQuery, limitText, SCOPE_NOUN,
+  type AlertEvent, type AlertKind, type AlertRule, type Metric, type ScopeType, type TimeWindow, type UnusualSettings,
+} from '../alert-text'
+import GwButton from '../components/GwButton.vue'
+import GwField from '../components/GwField.vue'
+import GwPanel from '../components/GwPanel.vue'
+import GwSelect, { type GwOption } from '../components/GwSelect.vue'
+import GwShell from '../components/GwShell.vue'
+import GwTable, { type GwColumn } from '../components/GwTable.vue'
+import { count, DASH, money, plural, shortTime } from '../format'
+import { toast } from '../toast'
+import './config-pages.css'
+
+// Alerts. The screen's question: "What will email us, and what did?"
+// Three tabs, kept in the URL (?tab=): the alert rules and caps in one table, the unusual-usage
+// check, and the history of alert events with whether each email went out. The open rule is in the
+// URL too (?rule=<id> or ?rule=new), so a link opens the same panel.
+//
+// The rule panel writes the rule as one sentence while it is filled in (alert-text.ts). A cap's
+// sentence says that calls are blocked when it is reached.
+
+type Tab = 'rules' | 'unusual' | 'history'
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'rules', label: 'Rules' },
+  { id: 'unusual', label: 'Unusual usage' },
+  { id: 'history', label: 'History' },
+]
+// One page of history. The gateway allows up to 200.
+const HISTORY_PAGE = 50
+// The gateway's own limit on addresses per rule (MAX_RECIPIENTS in src/alerts/rules.ts).
+const MAX_RECIPIENTS = 20
+
+const route = useRoute()
+const router = useRouter()
+const tab = computed<Tab>(() => (TABS.some((t) => t.id === route.query.tab) ? (route.query.tab as Tab) : 'rules'))
+
+// ---- data
+const rules = ref<AlertRule[]>([])
+const rulesLoading = ref(true)
+const rulesError = ref<ApiError | null>(null)
+
+const events = ref<AlertEvent[]>([])
+const eventsCursor = ref<string | null>(null)
+const eventsLoading = ref(true)
+const eventsMore = ref(false)
+const eventsError = ref<ApiError | null>(null)
+
+const unusual = ref<UnusualSettings | null>(null)
+const unusualError = ref<ApiError | null>(null)
+
+const suggestions = ref<Record<string, string[]>>({})
+
+const asError = (e: unknown, what: string) => (e instanceof ApiError ? e : new ApiError(0, 'unknown', `The ${what} did not load.`, 'Try again.'))
+
+async function loadRules() {
+  rulesLoading.value = true
+  rulesError.value = null
+  try {
+    rules.value = (await api<{ rules: AlertRule[] }>('/alert-rules')).rules
+  } catch (e) {
+    rulesError.value = asError(e, 'alert rules')
+  } finally {
+    rulesLoading.value = false
+  }
+}
+
+async function loadEvents(more = false) {
+  if (more) eventsMore.value = true
+  else eventsLoading.value = true
+  eventsError.value = null
+  try {
+    const page = await api<{ events: AlertEvent[]; nextCursor: string | null }>('/alert-events', {
+      query: { limit: HISTORY_PAGE, cursor: more ? eventsCursor.value : null },
+    })
+    events.value = more ? [...events.value, ...page.events] : page.events
+    eventsCursor.value = page.nextCursor
+  } catch (e) {
+    eventsError.value = asError(e, 'alert history')
+  } finally {
+    eventsLoading.value = false
+    eventsMore.value = false
+  }
+}
+
+async function loadUnusual() {
+  unusualError.value = null
+  try {
+    unusual.value = await api<UnusualSettings>('/unusual')
+    resetUnusualForm()
+  } catch (e) {
+    unusualError.value = asError(e, 'unusual-usage settings')
+  }
+}
+
+async function loadSuggestions() {
+  // Names seen in recent calls, offered while typing a scope. A failure only loses the suggestions.
+  try {
+    const f = await api<{ namespaces: string[]; actors: string[]; owners: string[]; providers: string[]; models: string[] }>('/filters')
+    suggestions.value = { namespace: f.namespaces, actor: f.actors, owner: f.owners, provider: f.providers, model: f.models }
+  } catch { /* the field still takes any name */ }
+}
+
+onMounted(() => {
+  void loadRules()
+  void loadEvents()
+  void loadUnusual()
+  void loadSuggestions()
+})
+
+// ---- title row
+const ruleById = computed(() => new Map(rules.value.map((r) => [r.id, r])))
+const onCount = computed(() => rules.value.filter((r) => r.enabled))
+const finding = computed(() => {
+  if (rulesLoading.value) return 'Alert rules, caps, and the emails they sent.'
+  if (rulesError.value) return 'The alert rules did not load.'
+  const alerts = onCount.value.filter((r) => r.kind === 'alert').length
+  const caps = onCount.value.length - alerts
+  const on = rules.value.length === 0 ? 'No alert rules yet' : `${plural(alerts, 'alert rule')} and ${plural(caps, 'cap')} on`
+  const last = events.value[0]
+  if (!last) return `${on}. Nothing has fired yet.`
+  if (!last.emailed) return `${on}. The last alert, ${shortTime(last.time)}, was not emailed: ${last.emailError ?? 'no reason recorded'}.`
+  return `${on}. The last alert email went out ${shortTime(last.time)}.`
+})
+
+function onTab(id: Tab) {
+  void router.replace({ query: { ...route.query, tab: id === 'rules' ? undefined : id } })
+}
+
+function onTabKey(e: KeyboardEvent) {
+  const i = TABS.findIndex((t) => t.id === tab.value)
+  const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+  if (!step) return
+  e.preventDefault()
+  const next = TABS[(i + step + TABS.length) % TABS.length]!
+  onTab(next.id)
+  document.getElementById(`tab-${next.id}`)?.focus()
+}
+
+// ---- rules table
+const columns: GwColumn<AlertRule>[] = [
+  { key: 'name', label: 'Rule', phone: 'main', width: '52%' },
+  { key: 'kind', label: 'Kind', format: (r) => (r.kind === 'cap' ? 'Cap' : 'Alert') },
+  { key: 'threshold', label: 'Limit', numeric: true, phone: 'main', format: (r) => limitText(r.metric, r.threshold, r.window) },
+  { key: 'enabled', label: 'Status', format: (r) => (r.enabled ? 'On' : 'Off') },
+]
+
+const toggling = ref<string | null>(null)
+async function onToggle(r: AlertRule) {
+  toggling.value = r.id
+  const next = !r.enabled
+  try {
+    await api(`/alert-rules/${encodeURIComponent(r.id)}`, { method: 'PATCH', body: { enabled: next } })
+    r.enabled = next
+    toast(`${r.name} is ${next ? 'on' : 'off'}`)
+  } catch (e) {
+    toast(e instanceof ApiError ? e.message : 'The rule did not change.', 'error')
+  } finally {
+    toggling.value = null
+  }
+}
+
+// ---- the rule panel
+interface AlertForm {
+  name: string; kind: AlertKind; scopeType: ScopeType; each: boolean; scopeValue: string
+  metric: Metric; window: TimeWindow; threshold: string; recipients: string; notifyOwner: boolean; enabled: boolean
+}
+const blankForm = (): AlertForm => ({
+  name: '', kind: 'alert', scopeType: 'actor', each: true, scopeValue: '', metric: 'spend', window: 'day',
+  threshold: '', recipients: '', notifyOwner: false, enabled: true,
+})
+const form = reactive<AlertForm>(blankForm())
+const formError = ref<ApiError | string | null>(null)
+const saving = ref(false)
+const confirmDelete = ref(false)
+const deleting = ref(false)
+
+const openId = computed(() => (typeof route.query.rule === 'string' ? route.query.rule : null))
+const editing = computed(() => (openId.value && openId.value !== 'new' ? ruleById.value.get(openId.value) ?? null : null))
+const panelOpen = computed(() => openId.value === 'new' || editing.value !== null)
+
+function fillForm() {
+  Object.assign(form, blankForm())
+  formError.value = null
+  confirmDelete.value = false
+  const r = editing.value
+  if (!r) return
+  Object.assign(form, {
+    name: r.name, kind: r.kind, scopeType: r.scopeType, each: r.scopeValue === '*', scopeValue: r.scopeValue === '*' ? '' : (r.scopeValue ?? ''),
+    metric: r.metric, window: r.window, threshold: String(r.threshold), recipients: r.recipients.join(', '), notifyOwner: r.notifyOwner, enabled: r.enabled,
+  })
+}
+// Refill only when another rule opens, so a late list load never wipes what is being typed.
+watch([openId, () => editing.value?.id], fillForm, { immediate: true })
+
+function openPanel(id: string) {
+  void router.replace({ query: { ...route.query, tab: undefined, rule: id } })
+}
+function onNew() { openPanel('new') }
+function onSelect(r: AlertRule) { openPanel(r.id) }
+function onClosePanel() {
+  void router.replace({ query: { ...route.query, rule: undefined } })
+}
+
+const SCOPE_OPTIONS: GwOption[] = [
+  { value: 'all', label: 'The whole gateway' },
+  { value: 'namespace', label: 'Namespace' },
+  { value: 'actor', label: 'Actor', hint: 'a person or an agent' },
+  { value: 'owner', label: 'Owner', hint: 'the agents a person owns' },
+  { value: 'provider', label: 'Provider' },
+  { value: 'model', label: 'Model' },
+]
+const scopeNoun = computed(() => (form.scopeType === 'all' ? '' : SCOPE_NOUN[form.scopeType]))
+const ownerScope = computed(() => form.scopeType === 'actor' || form.scopeType === 'owner')
+
+const recipientList = computed(() => form.recipients.split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean))
+const thresholdNumber = computed(() => {
+  const n = Number(form.threshold.replace(/[$,\s]/g, ''))
+  return form.threshold.trim() !== '' && Number.isFinite(n) && n > 0 ? n : null
+})
+const scopeValueOut = computed(() => (form.scopeType === 'all' ? null : form.each ? '*' : form.scopeValue.trim()))
+
+const sentence = computed(() => alertSentence({
+  kind: form.kind, scopeType: form.scopeType, scopeValue: scopeValueOut.value, metric: form.metric, window: form.window,
+  threshold: thresholdNumber.value, recipients: recipientList.value, notifyOwner: form.notifyOwner && ownerScope.value,
+}))
+
+function setKind(k: AlertKind) { form.kind = k }
+function setMetric(m: Metric) { form.metric = m }
+function setWindow(w: TimeWindow) { form.window = w }
+function setEach(each: boolean) { form.each = each }
+function setScope(v: string) {
+  form.scopeType = v as ScopeType
+  if (!ownerScope.value) form.notifyOwner = false
+}
+
+/** What is still missing, named, so a save can say what to fill in. */
+function missing(): string[] {
+  const out: string[] = []
+  if (form.name.trim() === '') out.push('a name')
+  if (form.scopeType !== 'all' && !form.each && form.scopeValue.trim() === '') out.push(`the ${scopeNoun.value}'s name`)
+  if (thresholdNumber.value === null) out.push(form.metric === 'spend' ? 'the amount' : 'the number of calls')
+  if (recipientList.value.length === 0 && !(form.notifyOwner && ownerScope.value)) out.push('at least one email address')
+  return out
+}
+
+async function onSave() {
+  formError.value = null
+  const gaps = missing()
+  if (gaps.length) { formError.value = `Add ${gaps.join(', ')}.`; return }
+  if (recipientList.value.length > MAX_RECIPIENTS) { formError.value = `A rule can email at most ${MAX_RECIPIENTS} addresses.`; return }
+  const body = {
+    name: form.name.trim(), kind: form.kind, scopeType: form.scopeType, scopeValue: scopeValueOut.value,
+    metric: form.metric, window: form.window, threshold: thresholdNumber.value!, recipients: recipientList.value,
+    notifyOwner: form.notifyOwner && ownerScope.value, enabled: form.enabled,
+  }
+  saving.value = true
+  try {
+    if (editing.value) await api(`/alert-rules/${encodeURIComponent(editing.value.id)}`, { method: 'PATCH', body })
+    else await api('/alert-rules', { body })
+    toast(`Saved: ${sentence.value}`)
+    onClosePanel()
+    await loadRules()
+  } catch (e) {
+    formError.value = e instanceof ApiError ? e : 'The rule was not saved.'
+  } finally {
+    saving.value = false
+  }
+}
+
+function onAskDelete() { confirmDelete.value = true }
+function onKeep() { confirmDelete.value = false }
+async function onDelete() {
+  const r = editing.value
+  if (!r) return
+  deleting.value = true
+  try {
+    await api(`/alert-rules/${encodeURIComponent(r.id)}`, { method: 'DELETE' })
+    toast(`Deleted ${r.name}`)
+    onClosePanel()
+    await loadRules()
+  } catch (e) {
+    formError.value = e instanceof ApiError ? e : 'The rule was not deleted.'
+  } finally {
+    deleting.value = false
+  }
+}
+
+// ---- unusual usage
+const uForm = reactive({ enabled: true, multiplier: '', floor: '' })
+const uSaving = ref(false)
+const uError = ref<ApiError | string | null>(null)
+const uSaved = ref('')
+function resetUnusualForm() {
+  const u = unusual.value
+  if (!u) return
+  uForm.enabled = u.enabled
+  uForm.multiplier = String(u.multiplier)
+  uForm.floor = String(u.floorUsd)
+}
+const uMultiplier = computed(() => { const n = Number(uForm.multiplier); return uForm.multiplier.trim() !== '' && Number.isFinite(n) ? n : null })
+const uFloor = computed(() => { const n = Number(uForm.floor.replace(/[$,\s]/g, '')); return uForm.floor.trim() !== '' && Number.isFinite(n) ? n : null })
+const uSentence = computed(() => {
+  if (!uForm.enabled) return 'Off. No unusual-usage emails are sent. Alert rules and caps still run.'
+  const m = uMultiplier.value
+  const f = uFloor.value
+  return `An hour is unusual when a namespace or an actor spends more than its usual amount for that hour plus ${m ?? '…'} times the usual spread, and more than ${f === null ? '…' : money(f)}.`
+})
+
+function onUnusualToggle() { uForm.enabled = !uForm.enabled }
+async function onSaveUnusual() {
+  uSaved.value = ''
+  uError.value = null
+  const m = uMultiplier.value
+  const f = uFloor.value
+  if (m === null || m <= 1) { uError.value = 'The multiplier must be a number above 1.'; return }
+  if (f === null || f < 0) { uError.value = 'The floor must be $0 or more.'; return }
+  uSaving.value = true
+  try {
+    await api('/unusual', { method: 'PUT', body: { enabled: uForm.enabled, multiplier: m, floorUsd: f } })
+    unusual.value = { enabled: uForm.enabled, multiplier: m, floorUsd: f }
+    uSaved.value = uForm.enabled ? `Saved. Unusual usage is checked every hour.` : 'Saved. Unusual usage is off.'
+  } catch (e) {
+    uError.value = e instanceof ApiError ? e : 'The settings were not saved.'
+  } finally {
+    uSaving.value = false
+  }
+}
+
+// ---- history
+const EVENT_TEXT: Record<AlertEvent['kind'], string> = { breach: 'Passed', recovery: 'Cleared', unusual: 'Unusual' }
+const historyColumns: GwColumn<AlertEvent>[] = [
+  { key: 'time', label: 'Time', format: (e) => shortTime(e.time), width: '120px' },
+  { key: 'ruleId', label: 'Rule and scope', phone: 'main' },
+  { key: 'kind', label: 'Event', format: (e) => EVENT_TEXT[e.kind] },
+  { key: 'value', label: 'Value', numeric: true, phone: 'main', format: (e) => valueText(e, e.value) },
+  { key: 'emailed', label: 'Email', format: (e) => (e.emailed ? 'Sent' : `Not sent: ${e.emailError ?? 'no reason recorded'}`) },
+  { key: 'link', label: '', format: () => '' },
+]
+
+function ruleOf(e: AlertEvent): AlertRule | null {
+  return e.ruleId ? ruleById.value.get(e.ruleId) ?? null : null
+}
+function ruleName(e: AlertEvent): string {
+  if (e.kind === 'unusual') return 'Unusual usage'
+  return ruleOf(e)?.name ?? 'A deleted rule'
+}
+function valueText(e: AlertEvent, n: number): string {
+  const metric = e.kind === 'unusual' ? 'spend' : ruleOf(e)?.metric
+  if (metric === 'spend') return money(n)
+  if (metric === 'calls') return count(n)
+  return Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : DASH
+}
+function logsLink(e: AlertEvent) {
+  return { path: '/logs', query: eventLogsQuery(e, ruleOf(e)?.window ?? null) }
+}
+// The last few events, for the Rules tab. The full list is the History tab.
+const RECENT_COUNT = 4
+const recent = computed(() => events.value.slice(0, RECENT_COUNT))
+function onMoreEvents() { void loadEvents(true) }
+function onRetryRules() { void loadRules() }
+function onRetryEvents() { void loadEvents() }
+function onRetryUnusual() { void loadUnusual() }
+</script>
+
+<template>
+  <GwShell>
+    <div class="cfg">
+      <header class="title-row">
+        <div>
+          <h1>Alerts</h1>
+          <p class="sub">{{ finding }}</p>
+        </div>
+        <GwButton variant="primary" @click="onNew">New alert rule</GwButton>
+      </header>
+
+      <div class="tabs" role="tablist" aria-label="Alerts" @keydown="onTabKey">
+        <button
+          v-for="t in TABS" :id="`tab-${t.id}`" :key="t.id" type="button" role="tab"
+          :aria-selected="tab === t.id" :aria-controls="`pane-${t.id}`" :tabindex="tab === t.id ? 0 : -1" @click="onTab(t.id)"
+        >
+          {{ t.label }}<span v-if="t.id === 'rules' && !rulesLoading && !rulesError" class="count">{{ count(rules.length) }}</span><span v-if="t.id === 'unusual' && unusual" class="count">{{ unusual.enabled ? 'On' : 'Off' }}</span>
+        </button>
+      </div>
+
+      <!-- Rules -->
+      <section v-if="tab === 'rules'" id="pane-rules" role="tabpanel" aria-labelledby="tab-rules" class="pane">
+        <div class="panel table-panel">
+          <GwTable
+            :columns="columns" :rows="rules" :loading="rulesLoading" :error="rulesError" :loading-rows="4"
+            caption="Alert rules and caps" empty-text="No alert rules yet. Add one to get an email when spend or calls pass a limit."
+            selectable :selected-key="openId" @select="onSelect" @retry="onRetryRules"
+          >
+            <template #cell-name="{ row }">
+              <span class="rule-name">{{ row.name }}</span>
+              <span class="sub sentence-sub">{{ alertSentence(row) }}</span>
+            </template>
+            <template #cell-kind="{ row }">
+              <span class="pill">{{ row.kind === 'cap' ? 'Cap' : 'Alert' }}</span>
+            </template>
+            <template #cell-threshold="{ row }">
+              <span class="nowrap">{{ limitText(row.metric, row.threshold, row.window) }}</span>
+            </template>
+            <template #cell-enabled="{ row }">
+              <input
+                type="checkbox" role="switch" class="switch" :checked="row.enabled" :disabled="toggling === row.id"
+                :aria-label="`${row.name} is ${row.enabled ? 'on' : 'off'}`" @click.stop="onToggle(row)" @keydown.stop
+              />
+            </template>
+            <template #empty>
+              <GwButton variant="outline" @click="onNew">New alert rule</GwButton>
+            </template>
+          </GwTable>
+        </div>
+        <div class="below">
+          <section class="panel recent" aria-labelledby="recent-title">
+            <header>
+              <h2 id="recent-title">Last alerts</h2>
+              <button type="button" class="card-link" @click="onTab('history')">All history</button>
+            </header>
+            <ul v-if="eventsLoading" class="rows" aria-busy="true">
+              <li v-for="i in 3" :key="i" class="row"><span class="skeleton line" /></li>
+            </ul>
+            <div v-else-if="eventsError" class="block-error inline" role="alert">
+              <p><span class="err-dot" aria-hidden="true" />{{ eventsError.message }}</p>
+              <button type="button" class="card-link" @click="onRetryEvents">Retry</button>
+            </div>
+            <p v-else-if="events.length === 0" class="empty">Nothing has fired yet. Alerts, caps and unusual usage show here when they do.</p>
+            <ul v-else class="rows">
+              <li v-for="e in recent" :key="e.id" class="row recent-row">
+                <span class="recent-main">
+                  <span class="rule-name">{{ ruleName(e) }}</span>
+                  <span class="sub">{{ e.scope }} · {{ EVENT_TEXT[e.kind].toLowerCase() }} at {{ valueText(e, e.value) }}, limit {{ valueText(e, e.threshold) }}</span>
+                </span>
+                <span class="recent-side">
+                  <span class="num">{{ shortTime(e.time) }}</span>
+                  <span class="sub">{{ e.emailed ? 'Emailed' : 'Not emailed' }}</span>
+                </span>
+              </li>
+            </ul>
+          </section>
+          <aside class="explain" aria-labelledby="count-title">
+            <h2 id="count-title">How limits count</h2>
+            <ul>
+              <li>Spend is counted from recorded calls, in calendar windows in UTC. A day starts at 00:00 UTC.</li>
+              <li>Calls already running when a cap is reached still finish, so spend can pass a cap by their cost.</li>
+              <li>A failed attempt that a provider may have billed is not counted.</li>
+              <li>Each scope gets at most one email an hour.</li>
+            </ul>
+          </aside>
+        </div>
+      </section>
+
+      <!-- Unusual usage -->
+      <section v-else-if="tab === 'unusual'" id="pane-unusual" role="tabpanel" aria-labelledby="tab-unusual" class="pane">
+        <div v-if="unusualError" class="panel block-error" role="alert">
+          <p><span class="err-dot" aria-hidden="true" />{{ unusualError.message }} <span class="muted">{{ unusualError.fix }}</span></p>
+          <button type="button" class="card-link" @click="onRetryUnusual">Retry</button>
+        </div>
+        <div v-else class="unusual-grid">
+          <form class="panel unusual-form" novalidate @submit.prevent="onSaveUnusual">
+            <div class="switch-row">
+              <div>
+                <h2 id="u-title">Unusual-usage alerts are {{ uForm.enabled ? 'on' : 'off' }}</h2>
+                <p class="muted">Checked once an hour, on the hour that just ended.</p>
+              </div>
+              <input type="checkbox" role="switch" class="switch" :checked="uForm.enabled" :disabled="!unusual" aria-labelledby="u-title" @change="onUnusualToggle" />
+            </div>
+            <div class="field-pair">
+              <GwField label="Multiplier" hint="How many times the usual spread an hour may pass. Higher sends fewer emails.">
+                <template #default="{ id, describedBy }">
+                  <input :id="id" v-model="uForm.multiplier" class="input num" inputmode="decimal" :disabled="!unusual || !uForm.enabled" :aria-describedby="describedBy" />
+                </template>
+              </GwField>
+              <GwField label="Floor" hint="An hour under this spend never alerts, however unusual.">
+                <template #default="{ id, describedBy }">
+                  <div class="with-prefix">
+                    <span class="prefix" aria-hidden="true">$</span>
+                    <input :id="id" v-model="uForm.floor" class="input num" inputmode="decimal" :disabled="!unusual || !uForm.enabled" :aria-describedby="describedBy" />
+                  </div>
+                </template>
+              </GwField>
+            </div>
+            <p class="sentence" aria-live="polite">{{ uSentence }}</p>
+            <p v-if="uError" class="form-error" role="alert">
+              {{ typeof uError === 'string' ? uError : uError.message }} <span v-if="typeof uError !== 'string'" class="fix">{{ uError.fix }}</span>
+            </p>
+            <div class="form-foot">
+              <p class="result" aria-live="polite">{{ uSaved }}</p>
+              <GwButton type="submit" variant="outline" :busy="uSaving" :disabled="!unusual">Save</GwButton>
+            </div>
+          </form>
+          <aside class="explain">
+            <h2>How it works</h2>
+            <ul>
+              <li>Each namespace and each actor is compared with its own spend in the same hour on each of the last four weeks.</li>
+              <li>The email goes to every admin, and to an agent’s owner when the actor is an agent.</li>
+              <li>A new namespace or actor needs two weeks of its own history first, so it gets no unusual-usage alert for about two weeks.</li>
+              <li>When past weeks were flat, any rise above the floor alerts.</li>
+            </ul>
+          </aside>
+        </div>
+      </section>
+
+      <!-- History -->
+      <section v-else id="pane-history" role="tabpanel" aria-labelledby="tab-history" class="pane">
+        <div class="panel table-panel">
+          <GwTable
+            :columns="historyColumns" :rows="events" :loading="eventsLoading" :error="eventsError" :loading-rows="6"
+            caption="Alert history" empty-text="No alerts have fired yet. Rules, caps, and unusual usage write here when they do."
+            @retry="onRetryEvents"
+          >
+            <template #cell-ruleId="{ row }">
+              <span class="rule-name">{{ ruleName(row) }}</span>
+              <span class="sub">{{ row.scope }}</span>
+            </template>
+            <template #cell-kind="{ row }">
+              <span class="pill" :class="{ neg: row.kind === 'breach' && ruleOf(row)?.kind === 'cap' }">{{ EVENT_TEXT[row.kind] }}</span>
+            </template>
+            <template #cell-value="{ row }">
+              <span>{{ valueText(row, row.value) }}</span>
+              <span class="sub">limit {{ valueText(row, row.threshold) }}</span>
+            </template>
+            <template #cell-emailed="{ row }">
+              <span v-if="row.emailed">Sent</span>
+              <span v-else class="not-sent">Not sent<span class="sub">{{ row.emailError ?? 'no reason recorded' }}</span></span>
+            </template>
+            <template #cell-link="{ row }">
+              <RouterLink class="card-link" :to="logsLink(row)">Calls</RouterLink>
+            </template>
+          </GwTable>
+          <div v-if="eventsCursor" class="more">
+            <GwButton variant="outline" :busy="eventsMore" @click="onMoreEvents">Load more</GwButton>
+          </div>
+        </div>
+      </section>
+
+      <GwPanel :open="panelOpen" :title="editing ? 'Edit alert rule' : 'New alert rule'" @close="onClosePanel">
+        <form id="alert-form" class="rule-form" novalidate @submit.prevent="onSave">
+          <p class="sentence" aria-live="polite">
+            {{ sentence }}
+            <span v-if="form.kind === 'cap'" class="why">Calls in this scope are blocked from the moment the cap is reached until the {{ form.window }} ends or an admin raises the cap.</span>
+          </p>
+
+          <GwField label="Name" hint="Shown in the email subject.">
+            <template #default="{ id, describedBy }">
+              <input :id="id" v-model="form.name" class="input" maxlength="100" autocomplete="off" :aria-describedby="describedBy" />
+            </template>
+          </GwField>
+
+          <div class="field">
+            <span id="kind-label" class="label">Kind</span>
+            <div class="segmented" role="group" aria-labelledby="kind-label">
+              <button type="button" :aria-pressed="form.kind === 'alert'" @click="setKind('alert')">Alert</button>
+              <button type="button" :aria-pressed="form.kind === 'cap'" @click="setKind('cap')">Cap</button>
+            </div>
+            <p class="hint">{{ form.kind === 'cap' ? 'A cap emails and blocks calls.' : 'An alert only emails. Calls go on.' }}</p>
+          </div>
+
+          <GwField label="Watch">
+            <template #default="{ id, describedBy }">
+              <GwSelect :id="id" :model-value="form.scopeType" :options="SCOPE_OPTIONS" :aria-describedby="describedBy" @update:model-value="setScope" />
+            </template>
+          </GwField>
+
+          <div v-if="form.scopeType !== 'all'" class="field">
+            <span id="which-label" class="label">Which {{ scopeNoun }}</span>
+            <div class="segmented" role="group" aria-labelledby="which-label">
+              <button type="button" :aria-pressed="form.each" @click="setEach(true)">Each one on its own</button>
+              <button type="button" :aria-pressed="!form.each" @click="setEach(false)">One by name</button>
+            </div>
+            <template v-if="!form.each">
+              <input
+                v-model="form.scopeValue" class="input" :list="`suggest-${form.scopeType}`" autocomplete="off"
+                :aria-label="`The ${scopeNoun}'s name`" :placeholder="form.scopeType === 'owner' ? 'User id' : `${scopeNoun} name`"
+              />
+              <datalist :id="`suggest-${form.scopeType}`">
+                <option v-for="s in suggestions[form.scopeType] ?? []" :key="s" :value="s" />
+              </datalist>
+            </template>
+          </div>
+
+          <div class="field-pair">
+            <div class="field">
+              <span id="metric-label" class="label">Measure</span>
+              <div class="segmented" role="group" aria-labelledby="metric-label">
+                <button type="button" :aria-pressed="form.metric === 'spend'" @click="setMetric('spend')">Spend</button>
+                <button type="button" :aria-pressed="form.metric === 'calls'" @click="setMetric('calls')">Calls</button>
+              </div>
+            </div>
+            <div class="field">
+              <span id="window-label" class="label">Per</span>
+              <div class="segmented" role="group" aria-labelledby="window-label">
+                <button type="button" :aria-pressed="form.window === 'hour'" @click="setWindow('hour')">Hour</button>
+                <button type="button" :aria-pressed="form.window === 'day'" @click="setWindow('day')">Day</button>
+                <button type="button" :aria-pressed="form.window === 'month'" @click="setWindow('month')">Month</button>
+              </div>
+            </div>
+          </div>
+
+          <GwField :label="form.metric === 'spend' ? 'Amount' : 'Number of calls'" hint="Windows are calendar windows in UTC.">
+            <template #default="{ id, describedBy }">
+              <div class="with-prefix">
+                <span v-if="form.metric === 'spend'" class="prefix" aria-hidden="true">$</span>
+                <input :id="id" v-model="form.threshold" class="input num" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy" />
+              </div>
+            </template>
+          </GwField>
+
+          <GwField label="Email" hint="Addresses separated by commas, up to 20.">
+            <template #default="{ id, describedBy }">
+              <input :id="id" v-model="form.recipients" class="input" type="text" inputmode="email" autocomplete="off" :aria-describedby="describedBy" />
+            </template>
+          </GwField>
+          <label v-if="ownerScope" class="check">
+            <input v-model="form.notifyOwner" type="checkbox" />
+            <span>Also email the owner of the agent</span>
+          </label>
+          <label v-if="editing" class="check">
+            <input v-model="form.enabled" type="checkbox" />
+            <span>Rule is on</span>
+          </label>
+
+          <p v-if="formError" class="form-error" role="alert">
+            {{ typeof formError === 'string' ? formError : formError.message }} <span v-if="typeof formError !== 'string'" class="fix">{{ formError.fix }}</span>
+          </p>
+
+          <div v-if="editing" class="danger-zone">
+            <template v-if="!confirmDelete">
+              <p>Deleting stops this rule’s emails{{ editing.kind === 'cap' ? ' and lifts its block' : '' }}. Its history stays.</p>
+              <div><GwButton variant="danger" @click="onAskDelete">Delete rule</GwButton></div>
+            </template>
+            <template v-else>
+              <p>Delete “{{ editing.name }}”? This cannot be undone.</p>
+              <div class="confirm-row">
+                <GwButton variant="danger" :busy="deleting" @click="onDelete">Delete</GwButton>
+                <GwButton variant="ghost" @click="onKeep">Keep it</GwButton>
+              </div>
+            </template>
+          </div>
+        </form>
+        <template #footer>
+          <GwButton variant="ghost" @click="onClosePanel">Cancel</GwButton>
+          <GwButton variant="primary" type="submit" form="alert-form" :busy="saving">{{ editing ? 'Save rule' : 'Add rule' }}</GwButton>
+        </template>
+      </GwPanel>
+    </div>
+  </GwShell>
+</template>
+
+<style scoped>
+.pane { display: grid; gap: var(--gap); }
+.table-panel { padding: 8px var(--card-pad); }
+.rule-name { font-weight: 500; }
+.nowrap { white-space: nowrap; }
+.sentence-sub { max-width: 64ch; font-size: 13px; line-height: 19px; }
+.below { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gap); align-items: start; }
+.recent .rows { margin-top: -8px; }
+.recent-row { justify-content: space-between; }
+.recent-main { display: grid; min-width: 0; }
+.recent-side { display: grid; flex: none; text-align: right; }
+.sub { color: var(--muted); font-size: 13px; line-height: 19px; }
+.recent .empty { min-height: 64px; }
+.block-error.inline { margin: 0; }
+.skeleton.line { width: 50%; }
+.more { display: flex; justify-content: center; padding: 12px 0 8px; }
+.not-sent { color: var(--text); }
+
+.unusual-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gap); align-items: start; }
+.unusual-form { display: grid; gap: 20px; }
+.unusual-form h2 { font-size: var(--fs-section); line-height: 24px; font-weight: 600; }
+.explain { padding: var(--card-pad); }
+.explain h2 { font-size: var(--fs-body); font-weight: 600; margin-bottom: 8px; }
+.explain ul { display: grid; gap: 8px; padding-left: 18px; color: var(--muted); }
+
+.rule-form { display: grid; gap: 16px; }
+.label { font-weight: 500; }
+.field .hint { color: var(--muted); font-size: var(--fs-small); line-height: 18px; }
+.with-prefix { position: relative; }
+.with-prefix .prefix { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.with-prefix .prefix + .input { padding-left: 26px; }
+.form-error { color: var(--negative); font-size: var(--fs-small); line-height: 18px; }
+.form-error .fix { color: var(--text); }
+.form-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.result { color: var(--muted); }
+.confirm-row { display: flex; gap: 8px; }
+
+@media (max-width: 860px) {
+  .unusual-grid, .below { grid-template-columns: minmax(0, 1fr); }
+  .explain { padding: 0 4px; }
+  .tabs { overflow-x: auto; }
+}
+</style>

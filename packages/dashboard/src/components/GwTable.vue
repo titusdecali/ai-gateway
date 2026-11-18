@@ -37,7 +37,12 @@ const props = withDefaults(defineProps<{
   selectedKey?: string | null
   /** Rows of grey bars while loading. */
   loadingRows?: number
-}>(), { rowKey: 'id', loading: false, error: null, selectable: false, selectedKey: null, loadingRows: 5 })
+  /**
+   * Optional: the phone's second line as plain parts, joined with "·", in place of the
+   * "label value" pairs. For a table whose values read without their labels.
+   */
+  phoneSub?: ((row: T) => string[]) | null
+}>(), { rowKey: 'id', loading: false, error: null, selectable: false, selectedKey: null, loadingRows: 5, phoneSub: null })
 
 const emit = defineEmits<{ select: [row: T]; retry: [] }>()
 
@@ -57,6 +62,7 @@ function keyOf(row: T): string {
 
 /** The phone's second line: "label value" pairs. Each pair stays on one line, with its "·" in front. */
 function subLine(row: T): string[] {
+  if (props.phoneSub) return props.phoneSub(row).map((part, i) => `${i > 0 ? '· ' : ''}${part}`)
   return props.columns.filter((c, i) => i > 0 && c.phone !== 'main').map((c, i) => `${i > 0 ? '· ' : ''}${c.label} ${text(row, c)}`)
 }
 

@@ -6,7 +6,18 @@ import type { CallAttempt } from '../api'
 // hollow dot with its status marks an attempt that failed. A fallback reads at a glance.
 // Used by the setup wizard's test call, and by Logs and the Overview in later tasks.
 //   <GwAttemptTrail :attempts="row.attempts" />
-defineProps<{ attempts: CallAttempt[] }>()
+// `compact` drops the provider part of each model name ("claude-haiku-4-5", not
+// "anthropic/claude-haiku-4-5") for narrow rows. The full name stays in the spoken text and the tooltip.
+const props = withDefaults(defineProps<{ attempts: CallAttempt[]; compact?: boolean }>(), { compact: false })
+
+function shown(a: CallAttempt): string {
+  return props.compact ? a.model.slice(a.model.indexOf('/') + 1) : a.model
+}
+
+function tip(a: CallAttempt): string | undefined {
+  if (!props.compact) return a.error ?? undefined
+  return a.error ? `${a.model}: ${a.error}` : a.model
+}
 
 /** What a failed attempt's status means, in a few words. */
 function failure(a: CallAttempt): string {
@@ -24,10 +35,10 @@ function spoken(a: CallAttempt): string {
 <template>
   <ol class="trail" aria-label="Attempts, in order">
     <li v-if="attempts.length === 0" class="none">No provider was called.</li>
-    <li v-for="(a, i) in attempts" :key="i" :class="a.status === 200 && !a.error ? 'ok' : 'failed'" :title="a.error ?? undefined">
+    <li v-for="(a, i) in attempts" :key="i" :class="a.status === 200 && !a.error ? 'ok' : 'failed'" :title="tip(a)">
       <span class="visually-hidden">{{ spoken(a) }}</span>
       <span aria-hidden="true" class="dot" />
-      <span aria-hidden="true" class="model">{{ a.model }}</span>
+      <span aria-hidden="true" class="model">{{ shown(a) }}</span>
       <span v-if="!(a.status === 200 && !a.error)" aria-hidden="true" class="status">{{ failure(a) }}</span>
     </li>
   </ol>
