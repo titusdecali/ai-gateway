@@ -102,9 +102,11 @@ export async function routeFor(db: Db, providers: Record<string, ProviderAdapter
     plan = await tierPlan(db, usable, req.tier!, req.namespace)
   }
   if (plan.length > 0) return plan
-  // Nothing is left. Find out whether a cap is the reason.
-  if (blocked && !noneBlocked(blocked) && (await routeFor(db, providers, token, req, keys).then((p) => p.length > 0, () => false))) {
-    throw blockedError(blocked)
+  // Nothing is left. When the call would have a model without the caps, a cap is the reason.
+  // Name the cap that removed the first model this call would have used.
+  if (blocked && !noneBlocked(blocked)) {
+    const open = await routeFor(db, providers, token, req, keys).catch(() => [])
+    if (open.length > 0) throw blockedError(blocked, open[0])
   }
   if (req.model !== null) throw fail('model_not_allowed', `Model "${req.model}" is not available to this token.`, 'Call GET /v1/models to list the models this token may use.')
   return plan

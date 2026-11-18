@@ -8,7 +8,7 @@ export type ScopeType = 'all' | 'namespace' | 'actor' | 'owner' | 'provider' | '
 export type Metric = 'spend' | 'calls'
 export type TimeWindow = 'hour' | 'day' | 'month'
 /** value is null only for type 'all'. */
-export interface Scope { type: ScopeType; value: string | null }
+export interface Scope { type: ScopeType; value: string | null; /** Namespace only: match the exact name, not its children. */ exact?: true }
 
 type LogColumn = 'namespace' | 'actor_id' | 'owner_id' | 'provider' | 'model'
 
@@ -46,7 +46,7 @@ function scopeFilter(eb: Eb, scope: Scope): Expression<SqlBool> {
   if (scope.type === 'all') return sql<SqlBool>`1 = 1`
   if (scope.value === null) throw new Error(`scope '${scope.type}' needs a value`)
   const column = SCOPE_COLUMN[scope.type]
-  if (scope.type !== 'namespace') return eb(column, '=', scope.value)
+  if (scope.type !== 'namespace' || scope.exact) return eb(column, '=', scope.value)
   // substr instead of LIKE, so '_' and '%' in a name need no escaping.
   const prefix = `${scope.value}.`
   return eb.or([

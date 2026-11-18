@@ -21,13 +21,17 @@ export function budgetError(hit: BudgetHit): GatewayError {
   return fail(
     'budget_exceeded',
     `The ${hit.window} budget for ${hit.scopeText} is used up.`,
-    `It resets at ${new Date(hit.resetAt).toISOString()} UTC. An admin can raise the cap.`,
+    `It resets at ${new Date(hit.resetAt).toISOString().slice(0, 19)}Z. An admin can raise the cap.`,
   )
 }
 
-/** The first blocked name's cap, as an error. Used when routing is left with no candidate. */
-export function blockedError(blocked: Blocked): GatewayError {
-  const hit = blocked.hits.values().next().value
+/**
+ * The error for a call whose models were all cut by caps. It names the cap that removed `first`,
+ * the first model this call would have used: the model's own cap, else its provider's cap.
+ */
+export function blockedError(blocked: Blocked, first?: { id: string; provider: string }): GatewayError {
+  const hit = (first && (blocked.hits.get(`model:${first.id}`) ?? blocked.hits.get(`provider:${first.provider}`)))
+    ?? blocked.hits.values().next().value
   // A Blocked with names always has a hit. This guards a hand-built value.
   return hit ? budgetError(hit) : fail('internal_error', 'The gateway hit an internal error.', 'Try again.')
 }
@@ -36,9 +40,12 @@ export const noneBlocked = (b: Blocked | undefined): boolean => !b || (b.provide
 
 /** Every enabled cap rule. One small query. Pass the result to the two functions below to avoid a second query. */
 export async function loadCapRules(db: Db): Promise<AlertRuleRow[]> {
-  return db.selectFrom('alert_rules').selectAll()
+  const rows = await db.selectFrom('alert_rules').selectAll()
     .where('kind', '=', 'cap').where('enabled', '=', 1)
     .orderBy('created_at').orderBy('id').execute()
+  // Bad data is skipped: a threshold of 0 or less would block every call, and a scope that needs a
+  // value but has none cannot be measured. Neither is what an admin means, so neither blocks.
+  return rows.filter((r) => r.threshold > 0 && (r.scope_type === 'all' || r.scope_value !== null))
 }
 
 const hitFor = (rule: Pick<AlertRuleRow, 'time_window'>, now: number, scopeText: string): BudgetHit =>
@@ -70,7 +77,7 @@ export async function checkBudgets(
     if (text === null) continue
     const from = windowStart(now, rule.time_window)
     const to = nextWindowStart(now, rule.time_window)
-    const used = await usedBy(db, rule, text.value, from, to)
+    const used = await usedBy(db, rule, text.value, from, to, text.exact)
     if (used >= rule.threshold) throw budgetError(hitFor(rule, now, text.text))
   }
 }
@@ -79,7 +86,7 @@ export async function checkBudgets(
  * What a cap rule means for this call: the value to measure and the words for the error.
  * Null when the rule does not cover this call, and for provider and model rules.
  */
-function coverText(rule: AlertRuleRow, token: AuthedToken, namespace: string, owner: string | null): { value: string | null; text: string } | null {
+function coverText(rule: AlertRuleRow, token: AuthedToken, namespace: string, owner: string | null): { value: string | null; text: string; exact?: true } | null {
   const v = rule.scope_value
   switch (rule.scope_type) {
     case 'all':
@@ -89,7 +96,8 @@ function coverText(rule: AlertRuleRow, token: AuthedToken, namespace: string, ow
       const name = v === '*' ? namespace : v
       // "billing" covers "billing" and "billing.*", not "billing2".
       if (namespace !== name && !namespace.startsWith(`${name}.`)) return null
-      return { value: name, text: `namespace "${name}"` }
+      // A '*' rule is for this exact namespace. Spend of its children belongs to the children.
+      return { value: name, text: `namespace "${name}"`, ...(v === '*' ? { exact: true as const } : {}) }
     }
     case 'actor':
       if (v === null || (v !== '*' && v !== token.actorId)) return null
@@ -102,7 +110,7 @@ function coverText(rule: AlertRuleRow, token: AuthedToken, namespace: string, ow
   }
 }
 
-async function usedBy(db: Db, rule: AlertRuleRow, value: string | null, from: number, to: number): Promise<number> {
+async function usedBy(db: Db, rule: AlertRuleRow, value: string | null, from: number, to: number, exact?: true): Promise<number> {
   if (rule.scope_type === 'owner' && value !== null) {
     // A human's own calls have no owner_id, so they are counted by actor id. An agent's calls carry its owner.
     const [agents, own] = await Promise.all([
@@ -111,7 +119,7 @@ async function usedBy(db: Db, rule: AlertRuleRow, value: string | null, from: nu
     ])
     return agents + own
   }
-  return measure(db, { type: rule.scope_type, value }, rule.metric, from, to)
+  return measure(db, { type: rule.scope_type, value, ...(exact ? { exact } : {}) }, rule.metric, from, to)
 }
 
 /**

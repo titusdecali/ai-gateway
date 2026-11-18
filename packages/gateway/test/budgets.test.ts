@@ -101,7 +101,7 @@ test('a cap rule on all blocks every call, with a reset time in the fix text and
   const { error } = await res.json() as any
   expect(error.code).toBe('budget_exceeded')
   expect(error.message).toBe('The day budget for the whole business is used up.')
-  expect(error.fix).toBe('It resets at 2023-11-15T00:00:00.000Z UTC. An admin can raise the cap.')
+  expect(error.fix).toBe('It resets at 2023-11-15T00:00:00Z. An admin can raise the cap.')
   expect(error.message + error.fix).not.toMatch(/\$|10/)
 })
 
@@ -110,7 +110,7 @@ test('a monthly rule resets at the first of next month', async () => {
   await addRule(deps.db, { scope_type: 'all', time_window: 'month', threshold: 10 })
   await addRow(deps.db, { cost_usd: 10, time: YESTERDAY })
   const { error } = await (await run(deps, token, envelope())).json() as any
-  expect(error.fix).toContain('2023-12-01T00:00:00.000Z')
+  expect(error.fix).toContain('It resets at 2023-12-01T00:00:00Z.')
 })
 
 test('a namespace cap covers child namespaces, not a sibling or a name that only starts the same', async () => {
@@ -129,6 +129,13 @@ test('a namespace cap on a sibling prefix does not block', async () => {
   // "billing.invoice" must not cover "billing.invoice-summary".
   await addRule(deps.db, { scope_type: 'namespace', scope_value: 'billing.invoice', threshold: 10 })
   await addRow(deps.db, { namespace: 'billing.invoice-summary', cost_usd: 10, time: DAY_START + 5 })
+  expect((await run(deps, token, envelope())).status).toBe(200)
+})
+
+test('a namespace cap on "billing" does not count spend in "billing2"', async () => {
+  const { deps, token } = await setup()
+  await addRule(deps.db, { scope_type: 'namespace', scope_value: 'billing', threshold: 10 })
+  await addRow(deps.db, { namespace: 'billing2', cost_usd: 99, time: DAY_START + 5 })
   expect((await run(deps, token, envelope())).status).toBe(200)
 })
 
@@ -294,5 +301,53 @@ test('the request_id of a blocked call can be used again', async () => {
 test('with no token caps and no cap rules, a call is unaffected', async () => {
   const { deps, token } = await setup()
   await addRow(deps.db, { cost_usd: 1000, time: DAY_START + 5 })
+  expect((await run(deps, token, envelope())).status).toBe(200)
+})
+
+test('a namespace * cap counts the exact namespace only, not its children', async () => {
+  const { deps, token } = await setup()
+  await addRule(deps.db, { scope_type: 'namespace', scope_value: '*', threshold: 10 })
+  await addRow(deps.db, { namespace: 'billing.invoice-summary.x', cost_usd: 99, time: DAY_START + 5 })
+  expect((await run(deps, token, envelope())).status).toBe(200)
+  await addRow(deps.db, { namespace: 'billing.invoice-summary', cost_usd: 10, time: DAY_START + 6 })
+  expect((await run(deps, token, envelope())).status).toBe(429)
+})
+
+test('when caps leave no model, the error names the cap that removed this call\'s first model', async () => {
+  const { deps, token } = await setup()
+  await deps.db.updateTable('catalog_models').set({ status: 'retired' }).where('id', '=', OPUS).execute()
+  // An unrelated capped model (day window), and the provider that holds the only usable model (month window).
+  await addRule(deps.db, { scope_type: 'model', scope_value: 'some/other-model', threshold: 1, time_window: 'day' })
+  await addRule(deps.db, { scope_type: 'provider', scope_value: 'openrouter', threshold: 10, time_window: 'month' })
+  await addRow(deps.db, { model: 'some/other-model', provider: 'x', cost_usd: 1, time: DAY_START + 5 })
+  await addRow(deps.db, { provider: 'openrouter', cost_usd: 10, time: YESTERDAY })
+  const { error } = await (await run(deps, token, envelope())).json() as any
+  expect(error.message).toBe('The month budget for provider "openrouter" is used up.')
+  expect(error.fix).toBe('It resets at 2023-12-01T00:00:00Z. An admin can raise the cap.')
+})
+
+test('an hour-window cap resets at the next full hour', async () => {
+  const { deps, token } = await setup()
+  await addRule(deps.db, { scope_type: 'all', time_window: 'hour', threshold: 10 })
+  await addRow(deps.db, { cost_usd: 10, time: 1_700_000_000_000 - 1000 })
+  const { error } = await (await run(deps, token, envelope())).json() as any
+  expect(error.message).toBe('The hour budget for the whole business is used up.')
+  expect(error.fix).toBe('It resets at 2023-11-14T23:00:00Z. An admin can raise the cap.')
+})
+
+test('a cap rule with threshold 0 or less is skipped as bad data', async () => {
+  const { deps, token } = await setup()
+  await addRule(deps.db, { scope_type: 'all', threshold: 0 })
+  await addRule(deps.db, { scope_type: 'all', threshold: -5 })
+  expect((await run(deps, token, envelope())).status).toBe(200)
+})
+
+test('a cap rule with a missing scope value is skipped as bad data', async () => {
+  const { deps, token } = await setup()
+  await deps.db.insertInto('catalog_models').values(model('other/cheap-1', { provider: 'other', provider_model_id: 'cheap-1' })).execute()
+  for (const t of ['namespace', 'actor', 'owner', 'provider', 'model']) {
+    await addRule(deps.db, { scope_type: t, scope_value: null, threshold: 1 })
+  }
+  await addRow(deps.db, { cost_usd: 99, time: DAY_START + 5 })
   expect((await run(deps, token, envelope())).status).toBe(200)
 })

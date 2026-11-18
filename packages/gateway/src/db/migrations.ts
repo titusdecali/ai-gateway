@@ -78,6 +78,7 @@ export const MIGRATIONS: { id: string; statements: string[] }[] = [
       `CREATE TABLE job_runs (name TEXT PRIMARY KEY, last_run INTEGER NOT NULL, locked_until INTEGER NOT NULL)`,
       `CREATE INDEX alert_events_time ON alert_events (time)`,
       `CREATE INDEX call_logs_owner_time ON call_logs (owner_id, time)`,
+      `CREATE INDEX call_logs_token_time ON call_logs (token_id, time)`,
     ],
   },
 ]
