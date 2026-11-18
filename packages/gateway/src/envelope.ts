@@ -5,6 +5,10 @@ import { fail } from './errors'
 const NAMESPACE = /^[a-z0-9-]+(\.[a-z0-9-]+){0,4}$/
 // The brief sets 2 KB for metadata.
 const METADATA_MAX_BYTES = 2048
+// Long enough for a UUID with a prefix. Short enough to index.
+const REQUEST_ID_MAX_LENGTH = 200
+const NATIVE_KEYS = new Set(['envelope_version', 'namespace', 'tier', 'model', 'request_id', 'purpose', 'input', 'metadata'])
+const NATIVE_INPUT_KEYS = new Set(['messages', 'max_output_tokens', 'temperature', 'stream'])
 const DOCS = 'See docs/envelope.md'
 
 export interface RunRequest {
@@ -18,12 +22,12 @@ export interface RunRequest {
   temperature: number | null
   stream: boolean
   metadata: Record<string, unknown> | null
-  /** Extra OpenAI fields (top_p, tools, ...) sent to the provider unchanged. */
+  /** Allow-listed OpenAI fields sent to the provider unchanged. */
   passthrough: Record<string, unknown>
 }
 
 const message = z.object({ role: z.string().min(1), content: z.unknown() }).loose()
-const messages = z.array(message).min(1)
+const messages = z.array(message.refine((m) => Object.hasOwn(m, 'content'))).min(1)
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -53,7 +57,7 @@ function checkTierOrModel(tier: unknown, model: unknown): { tier: Tier | null; m
 }
 
 function checkRequestId(id: unknown): string {
-  if (typeof id !== 'string' || id.length < 1 || id.length > 200) {
+  if (typeof id !== 'string' || id.length < 1 || id.length > REQUEST_ID_MAX_LENGTH) {
     throw fail('envelope_invalid', 'The request has no valid request_id.', 'Set "request_id" (or the X-GW-Request-Id header) to a new UUID for every call.')
   }
   return id
@@ -74,10 +78,16 @@ function optionalNumber(v: unknown, name: string): number | null {
 export function parseNative(body: unknown): RunRequest {
   if (!isObject(body)) throw fail('envelope_invalid', 'The body is not a JSON object.', `Send a JSON envelope. ${DOCS}`)
   if (body.envelope_version !== '1') throw fail('envelope_invalid', 'envelope_version must be "1".', 'Set "envelope_version": "1".')
+  for (const k of Object.keys(body)) {
+    if (!NATIVE_KEYS.has(k)) throw fail('envelope_invalid', `Unknown field "${k}".`, `Allowed fields: ${[...NATIVE_KEYS].join(', ')}.`)
+  }
   const namespace = checkNamespace(body.namespace)
   const { tier, model } = checkTierOrModel(body.tier, body.model)
   const requestId = checkRequestId(body.request_id)
   if (!isObject(body.input)) throw fail('envelope_invalid', '"input" is missing.', 'Send "input": { "messages": [...] }.')
+  for (const k of Object.keys(body.input)) {
+    if (!NATIVE_INPUT_KEYS.has(k)) throw fail('envelope_invalid', `Unknown field "input.${k}".`, `Allowed input fields: ${[...NATIVE_INPUT_KEYS].join(', ')}.`)
+  }
   const msgs = checkMessages(body.input.messages)
   let metadata: Record<string, unknown> | null = null
   if (body.metadata !== undefined && body.metadata !== null) {
@@ -99,8 +109,13 @@ export function parseNative(body: unknown): RunRequest {
   }
 }
 
-// Fields the gateway sets itself on the provider request.
-const OPENAI_OWNED = new Set(['model', 'messages', 'max_tokens', 'max_completion_tokens', 'temperature', 'stream', 'stream_options'])
+// Only these fields reach the provider. Provider routing fields such as
+// models, provider, route, plugins, and transforms are dropped. A caller could
+// use them to send the call to a model the gateway did not choose.
+const OPENAI_PASSTHROUGH = [
+  'top_p', 'tools', 'tool_choice', 'parallel_tool_calls', 'response_format', 'stop', 'seed',
+  'presence_penalty', 'frequency_penalty', 'logit_bias', 'logprobs', 'top_logprobs', 'user', 'reasoning_effort',
+] as const
 
 export function parseOpenAI(body: unknown, header: (name: string) => string | undefined): RunRequest {
   if (!isObject(body)) throw fail('envelope_invalid', 'The body is not a JSON object.', 'Send an OpenAI chat completions body.')
@@ -110,10 +125,10 @@ export function parseOpenAI(body: unknown, header: (name: string) => string | un
   const { tier, model } = tierHeader ? checkTierOrModel(tierHeader, null) : checkTierOrModel(null, body.model)
   const requestId = checkRequestId(header('X-GW-Request-Id'))
   const passthrough: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(body)) if (!OPENAI_OWNED.has(k)) passthrough[k] = v
+  for (const k of OPENAI_PASSTHROUGH) if (Object.hasOwn(body, k)) passthrough[k] = body[k]
   return {
     namespace, tier, model, requestId,
-    purpose: header('X-GW-Purpose') ?? null,
+    purpose: header('X-GW-Purpose') || null,
     messages: checkMessages(body.messages),
     maxOutputTokens: optionalNumber(body.max_completion_tokens ?? body.max_tokens, 'max_tokens'),
     temperature: optionalNumber(body.temperature, 'temperature'),

@@ -31,11 +31,29 @@ describe('parseNative', () => {
     ['metadata over 2 KB', { ...ok, metadata: { a: 'x'.repeat(2100) } }, 'envelope_invalid'],
   ])('%s -> %s', (_n, body, expected) => { expect(code(() => parseNative(body))).toBe(expected) })
   test('every error has a fix hint and a status', () => {
-    try { parseNative({}) } catch (e) {
-      const g = e as GatewayError
-      expect(g.fix.length).toBeGreaterThan(0)
-      expect(g.status).toBe(400)
-    }
+    let caught: unknown
+    try { parseNative({}) } catch (e) { caught = e }
+    expect(caught).toBeInstanceOf(GatewayError)
+    const g = caught as GatewayError
+    expect(g.name).toBe('GatewayError')
+    expect(g.fix.length).toBeGreaterThan(0)
+    expect(g.status).toBe(400)
+  })
+  test.each([
+    ['unknown top-level key', { ...ok, extra: 1 }],
+    ['unknown input key', { ...ok, input: { ...ok.input, extra: 1 } }],
+    ['message without content key', { ...ok, input: { messages: [{ role: 'user' }] } }],
+  ])('%s -> envelope_invalid', (_n, body) => { expect(code(() => parseNative(body))).toBe('envelope_invalid') })
+  test('content null and array content are accepted', () => {
+    expect(parseNative({ ...ok, input: { messages: [{ role: 'assistant', content: null }] } }).messages).toHaveLength(1)
+    expect(parseNative({ ...ok, input: { messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] } }).messages).toHaveLength(1)
+  })
+  test('temperature and stream stay allowed inside input', () => {
+    const r = parseNative({ ...ok, input: { ...ok.input, temperature: 0.2, stream: true } })
+    expect(r).toMatchObject({ temperature: 0.2, stream: true })
+  })
+  test('request_id over 200 characters is rejected', () => {
+    expect(code(() => parseNative({ ...ok, request_id: 'x'.repeat(201) }))).toBe('envelope_invalid')
   })
 })
 
@@ -54,4 +72,25 @@ describe('parseOpenAI', () => {
   test('missing namespace header', () => { expect(code(() => parseOpenAI(body, h({ 'x-gw-request-id': 'r' })))).toBe('namespace_missing') })
   test('missing request id header', () => { expect(code(() => parseOpenAI(body, h({ 'x-gw-namespace': 'billing.x' })))).toBe('envelope_invalid') })
   test('unknown tier header', () => { expect(code(() => parseOpenAI(body, h({ 'x-gw-namespace': 'billing.x', 'x-gw-request-id': 'r', 'x-gw-tier': 'zzz' })))).toBe('tier_unknown') })
+  test('missing message content key is rejected', () => {
+    const b = { ...body, messages: [{ role: 'user' }] }
+    expect(code(() => parseOpenAI(b, h({ 'x-gw-namespace': 'billing.x', 'x-gw-request-id': 'r', 'x-gw-tier': 'free' })))).toBe('envelope_invalid')
+  })
+  test('null and array content are accepted', () => {
+    const hh = h({ 'x-gw-namespace': 'billing.x', 'x-gw-request-id': 'r', 'x-gw-tier': 'free' })
+    expect(parseOpenAI({ ...body, messages: [{ role: 'assistant', content: null }] }, hh).messages).toHaveLength(1)
+    expect(parseOpenAI({ ...body, messages: [{ role: 'user', content: [{ type: 'text', text: 'x' }] }] }, hh).messages).toHaveLength(1)
+  })
+  test('passthrough is an allow-list', () => {
+    const raw = JSON.parse('{"model":"m","messages":[{"role":"user","content":"hi"}],"top_p":0.5,"tools":[],"models":["a"],"provider":{"order":["x"]},"route":"fallback","transforms":["t"],"plugins":[1],"unknown_field":1,"__proto__":{"polluted":true}}')
+    const r = parseOpenAI(raw, h({ 'x-gw-namespace': 'billing.x', 'x-gw-request-id': 'r' }))
+    expect(r.passthrough).toEqual({ top_p: 0.5, tools: [] })
+    expect(Object.keys(r.passthrough)).not.toContain('__proto__')
+    expect(Object.getPrototypeOf(r.passthrough)).toBe(Object.prototype)
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+  })
+  test('empty purpose header gives null', () => {
+    const r = parseOpenAI(body, h({ 'x-gw-namespace': 'billing.x', 'x-gw-request-id': 'r', 'x-gw-purpose': '' }))
+    expect(r.purpose).toBeNull()
+  })
 })

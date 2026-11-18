@@ -13,6 +13,7 @@ export class GatewayError extends Error {
   readonly status: number
   constructor(readonly code: ErrorCode, message: string, readonly fix: string) {
     super(message)
+    this.name = 'GatewayError'
     this.status = STATUS[code]
   }
 }
