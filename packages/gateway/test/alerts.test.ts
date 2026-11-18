@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { ALERT_EMAIL_COOLDOWN_MS, evaluateRules } from '../src/alerts/evaluate'
-import { alertEmail } from '../src/alerts/message'
+import { alertEmail, money } from '../src/alerts/message'
 import { createAlertRule, type NewAlertRule } from '../src/alerts/rules'
 import { EmailError } from '../src/email/types'
 import { windowStart } from '../src/spend'
@@ -10,6 +10,12 @@ import type { Deps } from '../src/pipeline'
 const FROM = 'gateway@example.com'
 const T0 = 1_700_000_000_000 // 2023-11-14T22:13:20Z
 const DAY = 86_400_000
+
+test.each([
+  [0, '$0.00'], [12.345, '$12.35'], [0.01, '$0.01'], [0.004, '$0.004'], [0.000024, '$0.000024'], [0.00012345, '$0.00012'], [50, '$50.00'],
+])('money(%d) is %s', (n, text) => {
+  expect(money(n)).toBe(text)
+})
 const rule = (over: Partial<NewAlertRule> = {}): NewAlertRule => ({
   name: 'Daily spend', kind: 'alert', scopeType: 'all', scopeValue: null, metric: 'spend', window: 'day',
   threshold: 10, recipients: ['boss@example.com'], notifyOwner: false, ...over,
@@ -371,4 +377,21 @@ test('a calls rule lists the busiest, not the biggest spenders', async () => {
   const t = mail.sent[0]!.text
   expect(t.indexOf('busy: 4 calls')).toBeGreaterThan(-1)
   expect(t.indexOf('busy')).toBeLessThan(t.indexOf('rich'))
+})
+
+test('a sender that keeps failing leaves one breach event, updated on each run', async () => {
+  const { deps, mail, advance } = await setup()
+  await createAlertRule(deps.db, rule(), T0)
+  await spend(deps, 15)
+  mail.failWith(new EmailError('HTTP 503'))
+  for (let i = 0; i < 3; i++) { await evaluateRules(deps, FROM); advance(5 * 60_000) }
+  const failing = await events(deps)
+  expect(failing).toHaveLength(1)
+  expect(failing[0]).toMatchObject({ kind: 'breach', emailed: 0, email_error: 'HTTP 503' })
+  // When the sender works again, the same event is marked as sent.
+  mail.failWith(null)
+  expect((await evaluateRules(deps, FROM)).emails).toBe(1)
+  const after = await events(deps)
+  expect(after).toHaveLength(1)
+  expect(after[0]).toMatchObject({ kind: 'breach', emailed: 1, email_error: null })
 })

@@ -19,7 +19,15 @@ export interface AlertFacts {
   topActors: { key: string; spend: number; calls: number }[]
 }
 
-export const money = (n: number) => `$${n.toFixed(2)}`
+/**
+ * Money for an email. Two decimals, except an amount under one cent, which is shown with enough
+ * decimals to see it. One AI call often costs a fraction of a cent, and "$0.00" would read as nothing.
+ */
+export function money(n: number): string {
+  if (n === 0 || Math.abs(n) >= 0.01) return `$${n.toFixed(2)}`
+  // Two significant digits, at most 8 decimals, no trailing zeros.
+  return `$${Number(n.toPrecision(2)).toFixed(8).replace(/0+$/, '')}`
+}
 const amount = (metric: Metric, n: number) => (metric === 'spend' ? money(n) : `${Math.round(n)} ${Math.round(n) === 1 ? 'call' : 'calls'}`)
 
 /** Replaces every character that has a meaning in HTML text or in a quoted attribute. */

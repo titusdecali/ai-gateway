@@ -205,10 +205,23 @@ async function notify(c: Ctx, kind: 'breach' | 'recovery', restore: number | nul
       error = e instanceof EmailError ? e.message : 'send failed'
     }
   }
-  await db.insertInto('alert_events').values({
-    id: crypto.randomUUID(), time: now, state_key: c.key, rule_id: rule.id, kind, scope: scopeText(rule.scope_type, c.scopeValue),
-    value: c.value, threshold: rule.threshold, emailed: emailed ? 1 : 0, email_error: emailed ? null : error,
-  }).execute()
+  // A breach whose email did not go out is tried again on every run. Those tries update the one
+  // unsent event of this window, so a sender that keeps failing does not add a row every 5 minutes.
+  const pending = kind === 'breach'
+    ? await db.selectFrom('alert_events').select('id')
+      .where('state_key', '=', c.key).where('kind', '=', 'breach').where('emailed', '=', 0).where('time', '>=', c.ws)
+      .orderBy('time', 'desc').limit(1).executeTakeFirst()
+    : undefined
+  if (pending) {
+    await db.updateTable('alert_events')
+      .set({ time: now, value: c.value, threshold: rule.threshold, emailed: emailed ? 1 : 0, email_error: emailed ? null : error })
+      .where('id', '=', pending.id).execute()
+  } else {
+    await db.insertInto('alert_events').values({
+      id: crypto.randomUUID(), time: now, state_key: c.key, rule_id: rule.id, kind, scope: scopeText(rule.scope_type, c.scopeValue),
+      value: c.value, threshold: rule.threshold, emailed: emailed ? 1 : 0, email_error: emailed ? null : error,
+    }).execute()
+  }
   if (!emailed && kind === 'breach') {
     await db.updateTable('alert_state').set({ last_email_at: restore }).where('state_key', '=', c.key).where('last_email_at', '=', now).execute()
   }
