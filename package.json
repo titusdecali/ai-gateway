@@ -1,0 +1,8 @@
+{
+  "name": "ai-gateway",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.1.2",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "pnpm -r test" }
+}

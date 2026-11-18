@@ -1,0 +1,17 @@
+packages:
+  - packages/*
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true
+# The pinned versions are under 7 days old. Allow these packages only.
+minimumReleaseAgeExclude:
+  - postgres
+  - better-sqlite3
+  - '@hono/node-server'
+  - hono
+  - kysely
+  - kysely-postgres-js
+  - zod
+  - tsx
+  - typescript
+  - vitest
