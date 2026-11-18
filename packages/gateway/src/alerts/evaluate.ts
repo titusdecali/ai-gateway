@@ -58,10 +58,10 @@ async function evaluateRule(deps: AlertDeps, from: string | null, rule: AlertRul
   for (const c of checks) await checkOne(deps, from, rule, c.scopeValue, c.value, states.get(stateKey(rule, c.scopeValue)), ws, result)
 }
 
-type NewState = Omit<AlertStateRow, 'state_key'>
+export type NewState = Omit<AlertStateRow, 'state_key'>
 
 /** Writes the new state only if the row still holds the values this run read. Returns true when this run won. */
-async function claim(db: Db, key: string, old: AlertStateRow | undefined, next: NewState): Promise<boolean> {
+export async function claim(db: Db, key: string, old: AlertStateRow | undefined, next: NewState): Promise<boolean> {
   if (!old) {
     const r = await db.insertInto('alert_state').values({ state_key: key, ...next })
       .onConflict((oc) => oc.column('state_key').doNothing()).executeTakeFirst()
