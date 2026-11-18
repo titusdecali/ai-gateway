@@ -1,3 +1,4 @@
+import { inChunks, insertRowsPerStatement } from '../db/d1'
 import type { CatalogModelRow, ModelStatus } from '../db/types'
 import type { Deps } from '../pipeline'
 import { usableKeys } from '../routing'
@@ -112,16 +113,18 @@ export async function syncCatalog(deps: SyncDeps, sources: Record<string, Catalo
         entry.updated++
       }
     }
-    for (let i = 0; i < inserts.length; i += INSERT_BATCH) {
+    // D1 binds at most 100 values per statement, so a row of 16 columns gives 6 rows per INSERT there.
+    const perInsert = insertRowsPerStatement(deps.db, inserts[0] ? Object.keys(inserts[0]).length : 1, INSERT_BATCH)
+    for (let i = 0; i < inserts.length; i += perInsert) {
       // A row with the same id may have been added since the read above. Keep it.
-      await deps.db.insertInto('catalog_models').values(inserts.slice(i, i + INSERT_BATCH)).onConflict((oc) => oc.column('id').doNothing()).execute()
+      await deps.db.insertInto('catalog_models').values(inserts.slice(i, i + perInsert)).onConflict((oc) => oc.column('id').doNothing()).execute()
     }
     entry.added = inserts.length
     const listed = new Set(models.map((m) => m.providerModelId))
     const gone = [...existing.values()].filter((r) => r.status !== 'retired' && !listed.has(r.provider_model_id)).map((r) => r.id)
     // An empty list would make `in ()`, which Postgres refuses.
     if (gone.length > 0) {
-      await deps.db.updateTable('catalog_models').set({ status: 'retired' }).where('id', 'in', gone).execute()
+      for (const ids of inChunks(gone)) await deps.db.updateTable('catalog_models').set({ status: 'retired' }).where('id', 'in', ids).execute()
       entry.retired = gone.length
     }
   }
@@ -144,6 +147,16 @@ export async function syncCatalog(deps: SyncDeps, sources: Record<string, Catalo
       }
     }
   }
+  // Models with the same new score are updated together, in groups of ids. One UPDATE per model would be
+  // thousands of statements after a wide change, and D1 limits the queries one request may make.
+  const qualityGroups = new Map<string, { set: Partial<CatalogModelRow>; ids: string[] }>()
+  const speedGroups = new Map<string, { set: Partial<CatalogModelRow>; ids: string[] }>()
+  const group = (groups: typeof qualityGroups, set: Partial<CatalogModelRow>, id: string) => {
+    const key = JSON.stringify(set)
+    const g = groups.get(key)
+    if (g) g.ids.push(id)
+    else groups.set(key, { set, ids: [id] })
+  }
   for (const row of await deps.db.selectFrom('catalog_models').selectAll().where('status', '!=', 'retired').execute()) {
     const estimate = estimateScores(row)
     const next: Partial<CatalogModelRow> = {}
@@ -162,9 +175,15 @@ export async function syncCatalog(deps: SyncDeps, sources: Record<string, Catalo
     if (row.speed_source !== 'admin' && (row.speed !== estimate.speed || row.speed_source !== 'estimated')) {
       Object.assign(nextSpeed, { speed: estimate.speed, speed_source: 'estimated' })
     }
-    // Two updates, each guarded in SQL: an admin may save a score after this row was read.
-    if (Object.keys(next).length > 0) await deps.db.updateTable('catalog_models').set(next).where('id', '=', row.id).where('quality_source', '!=', 'admin').execute()
-    if (Object.keys(nextSpeed).length > 0) await deps.db.updateTable('catalog_models').set(nextSpeed).where('id', '=', row.id).where('speed_source', '!=', 'admin').execute()
+    if (Object.keys(next).length > 0) group(qualityGroups, next, row.id)
+    if (Object.keys(nextSpeed).length > 0) group(speedGroups, nextSpeed, row.id)
+  }
+  // Each update is guarded in SQL: an admin may save a score after the rows were read.
+  for (const g of qualityGroups.values()) {
+    for (const ids of inChunks(g.ids)) await deps.db.updateTable('catalog_models').set(g.set).where('id', 'in', ids).where('quality_source', '!=', 'admin').execute()
+  }
+  for (const g of speedGroups.values()) {
+    for (const ids of inChunks(g.ids)) await deps.db.updateTable('catalog_models').set(g.set).where('id', 'in', ids).where('speed_source', '!=', 'admin').execute()
   }
 
   await setSetting(deps.db, 'catalog.last_sync', report, now)

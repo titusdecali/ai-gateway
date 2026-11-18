@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { sql } from 'kysely'
 import { afterEach } from 'vitest'
+import { openD1 } from '../src/db/d1'
+import { migrateD1 } from '../src/db/migrate-d1'
 import { openPostgres, openSqlite } from '../src/db/open'
+import { fakeD1 } from './fake-d1'
 import { migrate } from '../src/db/migrate'
 import type { CatalogModelRow, Db } from '../src/db/types'
 import type { EmailMessage } from '../src/email/types'
@@ -26,8 +29,16 @@ afterEach(async () => {
   }
 })
 
+/** Set TEST_D1=1 to run every test that uses makeTestDb on the D1 dialect, against a fake D1 with D1's limits. */
+export const TEST_D1 = process.env.TEST_D1 === '1'
+
 export async function makeTestDb(opts: { migrate?: boolean } = {}): Promise<Db> {
   const run = opts.migrate !== false
+  if (TEST_D1) {
+    const d1 = fakeD1()
+    if (run) await migrateD1(d1)
+    return openD1(d1)
+  }
   if (!TEST_PG_URL) {
     const db = openSqlite(':memory:')
     if (run) await migrate(db, 'sqlite')

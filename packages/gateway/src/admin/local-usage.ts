@@ -1,5 +1,6 @@
 import { sql } from 'kysely'
 import { z } from 'zod'
+import { insertRowsPerStatement } from '../db/d1'
 import type { Db } from '../db/types'
 
 // Usage that a machine reports for its local coding agents. The gateway does not measure it, so it
@@ -58,8 +59,10 @@ export async function storeLocalUsage(db: Db, userId: string, rows: LocalUsageIn
     .where('user_id', '=', userId).where('day', '>=', days[0]!).where('day', '<=', days[days.length - 1]!).execute()
   const had = new Set(have.map((r) => JSON.stringify([r.day, r.tool, r.model])))
   const replaced = unique.filter((r) => had.has(JSON.stringify([r.day, r.tool, r.model]))).length
-  for (let i = 0; i < unique.length; i += WRITE_CHUNK) {
-    await db.insertInto('local_usage').values(unique.slice(i, i + WRITE_CHUNK).map((r) => ({
+  // 11 columns per row. D1 binds at most 100 values per statement, so it takes 9 rows at a time.
+  const perInsert = insertRowsPerStatement(db, 11, WRITE_CHUNK)
+  for (let i = 0; i < unique.length; i += perInsert) {
+    await db.insertInto('local_usage').values(unique.slice(i, i + perInsert).map((r) => ({
       user_id: userId, day: r.day, tool: r.tool, model: r.model,
       input_tokens: r.inputTokens, output_tokens: r.outputTokens, cache_read_tokens: r.cacheReadTokens, cache_write_tokens: r.cacheWriteTokens,
       cost_usd: r.costUsd, source: SOURCE_CLI, reported_at: now,

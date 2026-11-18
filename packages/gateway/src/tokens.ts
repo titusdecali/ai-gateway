@@ -1,6 +1,7 @@
 import { sql } from 'kysely'
 import { AdminInputError } from './catalog/admin'
 import { TIERS } from './catalog/tiers'
+import { inChunks } from './db/d1'
 import type { ActorType, Db } from './db/types'
 import { NAMESPACE_PATTERN } from './envelope'
 import { fail } from './errors'
@@ -81,7 +82,9 @@ export async function validateNewToken(db: Db, t: NewToken, now: number): Promis
   }
   const models = [...new Set(t.allowedModels ?? [])]
   if (models.length > 0) {
-    const found = new Set((await db.selectFrom('catalog_models').select('id').where('id', 'in', models).execute()).map((r) => r.id))
+    const found = new Set<string>()
+    // A list can hold 200 models. D1 binds at most 100 values per statement, so ask in groups.
+    for (const ids of inChunks(models)) for (const r of await db.selectFrom('catalog_models').select('id').where('id', 'in', ids).execute()) found.add(r.id)
     const missing = models.find((m) => !found.has(m))
     if (missing !== undefined) throw new AdminInputError(`The model "${missing}" is not in the catalog.`)
   }

@@ -2,6 +2,7 @@ import { PostgresAdapter } from 'kysely'
 import { sql } from 'kysely'
 import { AdminInputError } from '../catalog/admin'
 import { TIERS } from '../catalog/tiers'
+import { isD1 } from '../db/d1'
 import type { Db, ProviderKeyRow, Role, TokenRow, UserRow } from '../db/types'
 import { NAMESPACE_PATTERN } from '../envelope'
 import { fail } from '../errors'
@@ -209,7 +210,10 @@ export async function updateUser(db: Db, id: string, patch: { name?: string; rol
   if (Object.keys(set).length === 0) throw new AdminInputError('Send name, role, disabled, or a mix.')
   const isActiveAdmin = user.role === 'admin' && user.disabled_at === null
   const staysActiveAdmin = (set.role ?? user.role) === 'admin' && (set.disabled_at === undefined ? user.disabled_at === null : set.disabled_at === null)
-  await db.transaction().execute(async (trx) => {
+  // D1 has no interactive transactions. The guarded UPDATE below is one statement, so it is atomic by itself.
+  // Only the session cleanup after it runs apart, and it is safe to run twice.
+  const inTransaction = <T,>(run: (trx: Db) => Promise<T>) => (isD1(db) ? run(db) : db.transaction().execute(run))
+  await inTransaction(async (trx) => {
     // Postgres runs writes side by side. Locking the active admin rows first makes two requests that
     // each remove the other admin wait for each other. SQLite runs one write at a time and has no such lock.
     if (isPostgres(db)) await trx.selectFrom('users').select('id').where('role', '=', 'admin').where('disabled_at', 'is', null).forUpdate().execute()

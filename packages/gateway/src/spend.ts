@@ -1,4 +1,5 @@
 import { sql, type Expression, type ExpressionBuilder, type SqlBool } from 'kysely'
+import { IN_LIST_CHUNK } from './db/d1'
 import type { DB, Db } from './db/types'
 
 // Every spend and call-count query lives here. Alerts, caps, and reports read call_logs only through this file.
@@ -95,8 +96,8 @@ export async function measureEach(
   return out
 }
 
-// A few hundred keys per query stay far under the bind-parameter limit of both databases (SQLite 32766, Postgres 65535).
-const FIRST_TIME_CHUNK = 500
+// Keys per query. 90 stays under the bind-parameter limit of every database (D1 100, SQLite 32766, Postgres 65535).
+const FIRST_TIME_CHUNK = IN_LIST_CHUNK
 
 /** The time of the oldest log row of each key, one grouped query per chunk of keys. Keys with no rows are absent. Never sends an empty list. */
 export async function firstTimes(db: Db, type: 'namespace' | 'actor', keys: string[]): Promise<Map<string, number>> {

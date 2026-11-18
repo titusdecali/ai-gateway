@@ -1,3 +1,4 @@
+import { isD1 } from './db/d1'
 import type { Db } from './db/types'
 import { decryptSecret, encryptSecret, isV2, type MasterKey } from './vault'
 
@@ -47,13 +48,17 @@ export async function rotateMasterKey(db: Db, oldKey: MasterKey, newKey: MasterK
     report.rewrapped++
   }
 
-  await db.transaction().execute(async (trx) => {
+  // D1 has no interactive transactions. Each UPDATE is guarded by the old values, and a run that stops half way
+  // is finished by running it again: rows already moved are found by the new key.
+  const apply = async (trx: Db) => {
     for (const u of updates) {
       // The old values are in the WHERE, so a row changed since it was read is not overwritten.
       const r = await trx.updateTable('provider_keys').set({ ciphertext: u.ciphertext, wrapped_key: u.wrapped_key })
         .where('id', '=', u.row.id).where('ciphertext', '=', u.row.ciphertext).where('wrapped_key', '=', u.row.wrapped_key).executeTakeFirst()
-      if (Number(r.numUpdatedRows) !== 1) throw new Error(`The provider key "${u.row.label}" (${u.row.id}) changed while rotating. Nothing was written. Run it again.`)
+      if (Number(r.numUpdatedRows) !== 1) throw new Error(`The provider key "${u.row.label}" (${u.row.id}) changed while rotating. Run it again.`)
     }
-  })
+  }
+  if (isD1(db)) await apply(db)
+  else await db.transaction().execute(apply)
   return report
 }
