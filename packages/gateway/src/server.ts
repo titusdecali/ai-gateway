@@ -4,6 +4,9 @@ import { FAKE_PROVIDER_PORT, readConfig } from './config'
 import { openRouterCost } from './cost'
 import { migrate } from './db/migrate'
 import { openPostgres, openSqlite } from './db/open'
+import { pickHttpSender, type EmailEnv, type EmailSender } from './email/index'
+import { smtpSender } from './email/smtp'
+import { runJobs, type JobDeps } from './jobs'
 import type { Deps } from './pipeline'
 import { PROVIDERS } from './providers'
 import { openAICompatible } from './providers/openai-compatible'
@@ -32,6 +35,15 @@ const providers = devFake
   ? { ...PROVIDERS, fake: openAICompatible({ id: 'fake', baseUrl: `http://localhost:${FAKE_PROVIDER_PORT}/v1`, maxTokensField: 'max_completion_tokens', streamUsageOption: false, reportedCost: openRouterCost }) }
   : PROVIDERS
 
+// Sender order: Resend, Postmark, SMTP, SES. pickHttpSender never returns SMTP, so SMTP is placed here.
+function pickSender(env: EmailEnv, fetchFn: typeof fetch): EmailSender | null {
+  if (env.resendApiKey || env.postmarkServerToken) return pickHttpSender({ resendApiKey: env.resendApiKey, postmarkServerToken: env.postmarkServerToken }, fetchFn)
+  if (env.smtpUrl) return smtpSender(env.smtpUrl)
+  return pickHttpSender({ ses: env.ses }, fetchFn)
+}
+const emailSender = pickSender(config.email, globalThis.fetch)
+if (emailSender && !config.emailFrom) console.warn('Email credentials are set but EMAIL_FROM is not. Alerts are recorded without email.')
+
 const isPostgres = !config.databaseUrl.startsWith('sqlite:')
 const db = isPostgres ? openPostgres(config.databaseUrl) : openSqlite(config.databaseUrl.replace(/^sqlite:/, ''))
 const applied = await migrate(db, isPostgres ? 'postgres' : 'sqlite')
@@ -43,8 +55,8 @@ const deps: Deps = {
   fetch: globalThis.fetch,
   now: () => Date.now(),
   providers,
-  email: null, // A later task wires the email sender and PUBLIC_URL.
-  publicUrl: null,
+  email: emailSender,
+  publicUrl: config.publicUrl,
   defer: (p) => { p.catch((e) => console.error('Deferred work failed:', e instanceof Error ? `${e.name}: ${e.message}` : 'unknown error')) },
 }
 
@@ -54,3 +66,23 @@ const server = serve({ fetch: createApp(deps).fetch, port: config.port }, () => 
 server.on('error', (e: NodeJS.ErrnoException) => {
   exitWith(e.code === 'EADDRINUSE' ? `Port ${config.port} is already in use. Set PORT to a free port.` : `Could not start the server: ${e.code ?? e.name}.`)
 })
+
+// Jobs are checked once a minute. Each job skips itself unless it is due (alerts 5 minutes, sync 6 hours, daily jobs).
+const JOBS_TICK_MS = 60_000
+const jobDeps: JobDeps = { db, masterKey, fetch: deps.fetch, now: deps.now, email: deps.email, publicUrl: deps.publicUrl, emailFrom: config.emailFrom }
+// A run can last longer than one tick. A second run must not start while the first is open.
+let jobsRunning = false
+async function tickJobs() {
+  if (jobsRunning) return
+  jobsRunning = true
+  try {
+    await runJobs(jobDeps)
+  } catch (e) {
+    // Name only: the message could hold a secret.
+    console.error('Background jobs failed:', e instanceof Error ? e.name : 'unknown error')
+  } finally {
+    jobsRunning = false
+  }
+}
+setInterval(() => { void tickJobs() }, JOBS_TICK_MS)
+void tickJobs()
