@@ -15,6 +15,15 @@ export interface LoginCodeRow {
   purpose: 'signin' | 'setup' | 'oidc_state' | 'wrong_try'
   data: string | null; created_at: number; expires_at: number; used_at: number | null
 }
+export interface LocalUsageRow {
+  user_id: string; day: string; tool: string; model: string
+  input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number
+  cost_usd: number; source: string; reported_at: number
+}
+export interface CliLoginRow {
+  code_hash: string; user_code: string; user_id: string | null; session_hash: string | null
+  created_at: number; expires_at: number; approved_at: number | null; claimed_at: number | null
+}
 export interface UserGrantRow {
   user_id: string
   allowed_namespaces: string       // JSON array of patterns
@@ -141,6 +150,8 @@ export interface DB {
   sessions: SessionRow
   login_codes: LoginCodeRow
   user_grants: UserGrantRow
+  local_usage: LocalUsageRow
+  cli_logins: CliLoginRow
 }
 
 export type Db = Kysely<DB>

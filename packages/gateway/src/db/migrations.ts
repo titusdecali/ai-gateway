@@ -113,4 +113,23 @@ export const MIGRATIONS: { id: string; statements: string[] }[] = [
       `CREATE INDEX login_codes_email ON login_codes (email, purpose, created_at)`,
     ],
   },
+  {
+    id: '0006_local_usage',
+    statements: [
+      // Usage that a machine reports for its local coding agents. The gateway does not measure it.
+      // day is UTC, YYYY-MM-DD. One row per user, day, tool, and model: a new import of a day replaces it.
+      `CREATE TABLE local_usage (
+        user_id TEXT NOT NULL, day TEXT NOT NULL, tool TEXT NOT NULL, model TEXT NOT NULL,
+        input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, cache_read_tokens INTEGER NOT NULL,
+        cache_write_tokens INTEGER NOT NULL, cost_usd REAL NOT NULL, source TEXT NOT NULL, reported_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, day, tool, model))`,
+      `CREATE INDEX local_usage_day ON local_usage (day)`,
+      // A command-line sign-in request. code_hash is the hash of the device code the CLI holds.
+      // user_code is what the person compares in the browser. session_hash is the hash of the session given out.
+      `CREATE TABLE cli_logins (
+        code_hash TEXT PRIMARY KEY, user_code TEXT NOT NULL, user_id TEXT, session_hash TEXT,
+        created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, approved_at INTEGER, claimed_at INTEGER)`,
+      `CREATE INDEX cli_logins_user_code ON cli_logins (user_code)`,
+    ],
+  },
 ]

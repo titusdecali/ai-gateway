@@ -64,6 +64,7 @@ async function purgeOldRows(deps: JobDeps) {
   // Sign-in sessions and one-time codes that have run out.
   await deps.db.deleteFrom('sessions').where('expires_at', '<', now).execute()
   await deps.db.deleteFrom('login_codes').where('expires_at', '<', now).execute()
+  await deps.db.deleteFrom('cli_logins').where('expires_at', '<', now).execute()
   const ids = await deps.db.deleteFrom('request_ids').where('time', '<', now - REQUEST_ID_WINDOW_MS).executeTakeFirst()
   return { callLogs: Number(logs.numDeletedRows), alertEvents: Number(events.numDeletedRows), requestIds: Number(ids.numDeletedRows) }
 }

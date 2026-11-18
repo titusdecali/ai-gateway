@@ -1,6 +1,7 @@
 import { sql, type Expression, type ExpressionBuilder, type SqlBool } from 'kysely'
 import type { CallLogRow, CallStatus, DB, Db } from '../db/types'
 import { fail } from '../errors'
+import { topLocalUsage, type LocalUsageLine } from './local-usage'
 import { RULES_NAMESPACE } from '../rules/run'
 import { COUNTED_STATUSES } from '../spend'
 
@@ -179,7 +180,8 @@ export interface Overview {
   /** True when more rows had attempts than the scan cap, so failedAttempts counts only the newest rows. */
   attemptsSampled: boolean
   ruleChecks: { spend: number; calls: number }
-  localUsage: never[]
+  /** Reported by each machine. Not measured by the gateway, so it is not in totals, caps, or alerts. */
+  localUsage: LocalUsageLine[]
 }
 
 async function topBy(db: Db, f: ReportFilter, column: 'namespace' | 'actor_id' | 'model', limit: number, rules: RuleRows = 'auto') {
@@ -292,7 +294,7 @@ async function providers(db: Db, f: ReportFilter, attemptScanCap: number): Promi
 }
 
 export async function overview(db: Db, f: ReportFilter, opts: { attemptScanCap?: number } = {}): Promise<Overview> {
-  const [t, namespaces, actors, models, owners, provs, rc] = await Promise.all([
+  const [t, namespaces, actors, models, owners, provs, rc, localUsage] = await Promise.all([
     db.selectFrom('call_logs').where((eb) => where(eb, f, 'include'))
       .select((eb) => [
         spendSum(eb).as('spend'), callCount().as('calls'), countWhen(isError).as('errors'), countWhen(isFallback).as('fallbacks'),
@@ -303,6 +305,7 @@ export async function overview(db: Db, f: ReportFilter, opts: { attemptScanCap?:
     topBy(db, f, 'namespace', TOP_N), topBy(db, f, 'actor_id', TOP_N, 'include'), topBy(db, f, 'model', TOP_N),
     agentsByOwner(db, f), providers(db, f, opts.attemptScanCap ?? ATTEMPT_SCAN_CAP),
     db.selectFrom('call_logs').where((eb) => where(eb, f, 'only')).select((eb) => [spendSum(eb).as('spend'), callCount().as('calls')]).executeTakeFirst(),
+    topLocalUsage(db, f.from, f.to),
   ])
   return {
     totals: {
@@ -315,7 +318,7 @@ export async function overview(db: Db, f: ReportFilter, opts: { attemptScanCap?:
     topModels: models.map((r) => ({ model: r.key, spend: r.spend, calls: r.calls })),
     agentsByOwner: owners, providers: provs.list, attemptsSampled: provs.sampled,
     ruleChecks: { spend: num(rc?.spend), calls: num(rc?.calls) },
-    localUsage: [],
+    localUsage,
   }
 }
 

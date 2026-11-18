@@ -14,6 +14,9 @@ export const SESSION_TTL_MS = 12 * 60 * 60 * 1000
 
 export type AdminEnv = { Variables: { user: UserRow } }
 
+/** A session sent in the Authorization header starts with this, so it is never mistaken for a gateway token (`gw_`). */
+export const HEADER_SESSION_PREFIX = 'gws_'
+
 const RANK: Record<Role, number> = { viewer: 1, engineer: 2, admin: 3 }
 
 /** 32 random bytes as base64url text. Used for session values and OIDC state. */
@@ -45,23 +48,41 @@ export const normalizeEmail = (text: string) => text.trim().toLowerCase()
 
 const isSecure = (deps: Pick<Deps, 'publicUrl'>, c: Context) => (deps.publicUrl ?? c.req.url).startsWith('https://')
 
+/** Stores a new session for the user and returns its value. Only the hash is kept. */
+export async function createSession(deps: Pick<Deps, 'db' | 'now'>, userId: string, prefix = ''): Promise<{ value: string; hash: string; expiresAt: number }> {
+  const value = `${prefix}${randomValue()}`
+  const now = deps.now()
+  const hash = await hashToken(value)
+  const expiresAt = now + SESSION_TTL_MS
+  await deps.db.insertInto('sessions').values({ id_hash: hash, user_id: userId, created_at: now, expires_at: expiresAt }).execute()
+  return { value, hash, expiresAt }
+}
+
 /** Creates a session for the user and sets the cookie. */
 export async function startSession(deps: Pick<Deps, 'db' | 'now' | 'publicUrl'>, c: Context, userId: string): Promise<void> {
-  const value = randomValue()
-  const now = deps.now()
-  await deps.db.insertInto('sessions').values({ id_hash: await hashToken(value), user_id: userId, created_at: now, expires_at: now + SESSION_TTL_MS }).execute()
+  const { value } = await createSession(deps, userId)
   setCookie(c, SESSION_COOKIE, value, { httpOnly: true, sameSite: 'Lax', secure: isSecure(deps, c), path: '/admin', maxAge: SESSION_TTL_MS / 1000 })
 }
 
 export async function endSession(deps: Pick<Deps, 'db'>, c: Context): Promise<void> {
-  const value = getCookie(c, SESSION_COOKIE)
+  const value = headerSession(c) ?? getCookie(c, SESSION_COOKIE)
   if (value) await deps.db.deleteFrom('sessions').where('id_hash', '=', await hashToken(value)).execute()
   deleteCookie(c, SESSION_COOKIE, { path: '/admin' })
 }
 
-/** The signed-in user of this request, or null. A disabled user and an expired session give null. */
+/** The session value in `Authorization: Bearer gws_...`, or null when the request has no such header. */
+export function headerSession(c: Context): string | null {
+  const m = /^Bearer (gws_\S+)$/.exec(c.req.header('authorization') ?? '')
+  return m ? m[1]! : null
+}
+
+/**
+ * The signed-in user of this request, or null. A disabled user and an expired session give null.
+ * A header session wins over a cookie. When the header is there, the cookie is not looked at, so a
+ * request that skipped the CSRF check because of the header is never judged by its cookie.
+ */
 export async function sessionUser(db: Db, c: Context, now: number): Promise<UserRow | null> {
-  const value = getCookie(c, SESSION_COOKIE)
+  const value = headerSession(c) ?? getCookie(c, SESSION_COOKIE)
   if (!value) return null
   const session = await db.selectFrom('sessions').select(['user_id', 'expires_at']).where('id_hash', '=', await hashToken(value)).executeTakeFirst()
   if (!session || session.expires_at <= now) return null
@@ -88,6 +109,8 @@ export function requireRole(deps: Pick<Deps, 'db' | 'now'>, min: Role): Middlewa
 export function csrfGuard(deps: Pick<Deps, 'publicUrl'>): MiddlewareHandler {
   return async (c, next) => {
     if (c.req.method === 'GET' || c.req.method === 'HEAD' || c.req.method === 'OPTIONS') return next()
+    // A browser cannot add an Authorization header to a request from another site, so a header session is safe without the check.
+    if (headerSession(c) !== null) return next()
     const denied = fail('csrf', 'This request was refused.', 'Send the header "x-gw-csrf: 1" from the same site as the gateway.')
     if (c.req.header('x-gw-csrf') !== '1') throw denied
     const origin = c.req.header('origin')
