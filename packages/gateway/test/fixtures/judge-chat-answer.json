@@ -1,0 +1,7 @@
+{
+  "id": "gen-judge-1",
+  "object": "chat.completion",
+  "model": "anthropic/claude-haiku-5.5",
+  "choices": [{ "index": 0, "message": { "role": "assistant", "content": "{\"r1\":{\"breaks_rule\":true,\"confidence\":0.9},\"r2\":{\"breaks_rule\":false,\"confidence\":0.8}}" }, "finish_reason": "stop" }],
+  "usage": { "prompt_tokens": 210, "completion_tokens": 40, "total_tokens": 250, "cost": 0.00003 }
+}

@@ -1,0 +1,1 @@
+{"id":"gen-dec-1","model":"typesafe/jev-1.13-20260917","provider":"TypeSafe","answers":{"r1":{"type":"noul","noul":0.98},"r2":{"type":"noul","noul":0.04}},"usage":{"input_tokens":275,"output_tokens":20,"cost":0.00003}}
