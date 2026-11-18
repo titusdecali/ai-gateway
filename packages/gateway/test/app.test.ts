@@ -1,9 +1,18 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { createApp } from '../src/app'
 import { fixture, makeDeps, seed } from './helpers'
 
 const okFetch = (async () => new Response(fixture('openrouter-chat.json'), { status: 200 })) as unknown as typeof fetch
 const streamFetch = (async () => new Response(fixture('openrouter-stream.txt'), { status: 200 })) as unknown as typeof fetch
+// Delivers the stream fixture one SSE event per chunk, so a test can read part of the body.
+const chunkedStreamFetch = (async () => {
+  const parts = fixture('openrouter-stream.txt').split(/(?<=\n\n)/).filter((p) => p.length > 0)
+  const enc = new TextEncoder()
+  let i = 0
+  return new Response(new ReadableStream<Uint8Array>({
+    pull(ctrl) { if (i < parts.length) ctrl.enqueue(enc.encode(parts[i++])); else ctrl.close() },
+  }), { status: 200 })
+}) as unknown as typeof fetch
 const post = (app: ReturnType<typeof createApp>, path: string, token: string, body: unknown, headers: Record<string, string> = {}) =>
   app.request(path, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) })
 const native = { envelope_version: '1', namespace: 'billing.invoice-summary', tier: 'fast-cheap', request_id: 'r1', input: { messages: [{ role: 'user', content: 'hi' }] } }
@@ -53,19 +62,33 @@ test('missing namespace returns namespace_missing on both endpoints', async () =
   const b = await post(createApp(deps), '/v1/chat/completions', token, { model: 'x', messages: [{ role: 'user', content: 'hi' }] }, { 'x-gw-request-id': 'r3' })
   expect((await a.json() as any).error.code).toBe('namespace_missing')
   expect((await b.json() as any).error.code).toBe('namespace_missing')
+  expect(await deps.db.selectFrom('call_logs').select('error_code').execute()).toEqual([{ error_code: 'namespace_missing' }, { error_code: 'namespace_missing' }])
 })
 
 test('streaming: bytes pass through and one log row is written after the stream ends', async () => {
-  const { deps, settle } = await makeDeps(streamFetch)
+  const { deps, settle } = await makeDeps(chunkedStreamFetch)
   const { token } = await seed(deps)
   const res = await post(createApp(deps), '/v1/chat/completions', token, { model: 'x', stream: true, messages: [{ role: 'user', content: 'hi' }] }, gw)
   expect(res.headers.get('content-type')).toBe('text/event-stream')
-  expect(await deps.db.selectFrom('call_logs').selectAll().execute()).toEqual([])
-  expect(await res.text()).toBe(fixture('openrouter-stream.txt'))
+  const rows = () => deps.db.selectFrom('call_logs').selectAll().execute()
+  expect(await rows()).toEqual([])
+  const reader = res.body!.getReader()
+  const first = await reader.read()
+  expect(first.done).toBe(false)
+  const dec = new TextDecoder()
+  let text = dec.decode(first.value, { stream: true })
+  expect(text.length).toBeLessThan(fixture('openrouter-stream.txt').length)
+  expect(await rows()).toEqual([])
+  for (;;) {
+    const r = await reader.read()
+    if (r.done) break
+    text += dec.decode(r.value, { stream: true })
+  }
+  expect(text).toBe(fixture('openrouter-stream.txt'))
   await settle()
-  const rows = await deps.db.selectFrom('call_logs').selectAll().execute()
-  expect(rows).toHaveLength(1)
-  expect(rows[0]).toMatchObject({ status: 'ok', input_tokens: 120, output_tokens: 30, cost_usd: 0.00021, cost_source: 'provider_reported' })
+  const done = await rows()
+  expect(done).toHaveLength(1)
+  expect(done[0]).toMatchObject({ status: 'ok', input_tokens: 120, output_tokens: 30, cost_usd: 0.00021, cost_source: 'provider_reported' })
 })
 
 test('streaming on the native endpoint with input.stream', async () => {
@@ -78,10 +101,53 @@ test('streaming on the native endpoint with input.stream', async () => {
 })
 
 test('a client that disconnects mid-stream still gets one log row, status aborted', async () => {
-  const { deps, settle } = await makeDeps(streamFetch)
+  const { deps, settle } = await makeDeps(chunkedStreamFetch)
   const { token } = await seed(deps)
   const res = await post(createApp(deps), '/v1/chat/completions', token, { model: 'x', stream: true, messages: [{ role: 'user', content: 'hi' }] }, gw)
-  await res.body!.cancel()
+  const rows = () => deps.db.selectFrom('call_logs').select('status').execute()
+  expect(await rows()).toEqual([])
+  const reader = res.body!.getReader()
+  expect((await reader.read()).done).toBe(false)
+  expect(await rows()).toEqual([])
+  await reader.cancel()
   await settle()
-  expect(await deps.db.selectFrom('call_logs').select('status').execute()).toEqual([{ status: 'aborted' }])
+  expect(await rows()).toEqual([{ status: 'aborted' }])
+})
+
+const bigBody = { ...native, input: { messages: [{ role: 'user', content: 'x'.repeat(500) }] } }
+
+test('a body over the size limit gets 413 envelope_invalid and no log row', async () => {
+  const { deps } = await makeDeps(okFetch)
+  const { token } = await seed(deps)
+  const app = createApp(deps, { maxBodyBytes: 100 })
+  for (const path of ['/v1/run', '/v1/chat/completions']) {
+    const res = await post(app, path, token, bigBody, gw)
+    expect(res.status).toBe(413)
+    expect(await res.json()).toEqual({ error: { code: 'envelope_invalid', message: 'The request body is larger than 10 MB.', fix: 'Send a smaller request. Move large files out of the prompt.' } })
+  }
+  expect(await deps.db.selectFrom('call_logs').selectAll().execute()).toEqual([])
+})
+
+test('an error that escapes the routes becomes a 500 internal_error without the error text', async () => {
+  const { deps } = await makeDeps(okFetch)
+  const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const app = createApp(deps)
+  app.get('/boom', () => { throw new Error('secret db detail') })
+  const res = await app.request('/boom')
+  expect(res.status).toBe(500)
+  const text = await res.text()
+  expect(JSON.parse(text)).toEqual({ error: { code: 'internal_error', message: 'The gateway hit an internal error.', fix: 'Try again. If it keeps failing, tell an admin and give them the request_id.' } })
+  expect(text).not.toContain('secret db detail')
+  expect(spy).toHaveBeenCalledTimes(1)
+  spy.mockRestore()
+})
+
+test('unknown paths and methods get a 404 JSON error', async () => {
+  const { deps } = await makeDeps(okFetch)
+  const app = createApp(deps)
+  for (const path of ['/v1/run', '/nope']) {
+    const res = await app.request(path)
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: { code: 'not_found', message: 'No such endpoint.', fix: 'Use POST /v1/run or POST /v1/chat/completions.' } })
+  }
 })
