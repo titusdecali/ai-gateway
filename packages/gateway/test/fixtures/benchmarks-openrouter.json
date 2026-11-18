@@ -1,0 +1,6 @@
+{ "data": [
+  { "source": "artificial-analysis", "model_permaslug": "openai/gpt-5", "display_name": "GPT-5", "intelligence_index": 71.2, "coding_index": 65.8, "agentic_index": 58.3 },
+  { "source": "artificial-analysis", "model_permaslug": "vendor/huge", "display_name": "Huge", "intelligence_index": 140 },
+  { "source": "artificial-analysis", "model_permaslug": "vendor/none", "display_name": "None", "intelligence_index": null },
+  { "source": "openrouter", "model_permaslug": "openai/gpt-5", "benchmark_type": "gpqa_diamond", "accuracy": 0.72 }
+], "meta": { "as_of": "2026-06-03T12:00:00Z", "citation": "Source: Artificial Analysis (artificialanalysis.ai) via OpenRouter (openrouter.ai/rankings).", "version": "v1" } }
