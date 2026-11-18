@@ -8,6 +8,8 @@ import { newLogDraft, writeLog, type LogDraft } from './logs'
 import { ProviderError, type ProviderAdapter, type ProviderResult } from './providers/types'
 import { releaseRequestId, reserveRequestId } from './request-ids'
 import { routeFor, usableKeys } from './routing'
+import { isReservedNamespace } from './rules/admin'
+import { runRules } from './rules/run'
 import { authenticate, namespaceAllowed, type AuthedToken } from './tokens'
 import { decryptSecret, type MasterKey } from './vault'
 
@@ -83,7 +85,8 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
     Object.assign(log, { request_id: req.requestId, namespace: req.namespace, tier: req.tier, purpose: req.purpose, metadata: req.metadata })
 
     // 3. Is the namespace registered, and may this token use it and this tier.
-    const ns = await deps.db.selectFrom('namespaces').select('name').where('name', '=', req.namespace).executeTakeFirst()
+    // Namespaces under `gateway` belong to the gateway itself, for example the judge calls of the rule block.
+    const ns = isReservedNamespace(req.namespace) ? undefined : await deps.db.selectFrom('namespaces').select('name').where('name', '=', req.namespace).executeTakeFirst()
     if (!ns) throw fail('namespace_not_registered', `Namespace "${req.namespace}" is not registered.`, `Ask an admin to register '${req.namespace}'.`)
     if (!namespaceAllowed(token.allowedNamespaces, req.namespace)) {
       throw fail('token_scope_denied', `This token may not use namespace "${req.namespace}".`, `Allowed namespaces: ${token.allowedNamespaces.join(', ') || 'none'}. Ask an admin for a token with this namespace.`)
@@ -106,12 +109,19 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
     // 4. Which model. Models whose provider or model cap is reached are left out.
     const keys = await usableKeys(deps.db, log.time)
     const blocked = await blockedByCaps(deps.db, log.time, capRules)
-    const candidates = await routeFor(deps.db, deps.providers, token, req, keys, blocked)
-
-    const first = candidates[0]
-    if (!first) {
+    const routed = await routeFor(deps.db, deps.providers, token, req, keys, blocked)
+    if (routed.length === 0) {
       throw fail('no_model_available', req.tier ? `No active model fits tier "${req.tier}".` : 'No model is available.', 'Call GET /v1/tiers to see which tiers have a model. Ask an admin to add a provider key and approve models.')
     }
+
+    // 4b. The rule block. Off by default: then this is one settings read. A blocked call is a
+    // rejected log row and does not use up its request_id.
+    const ruled = await runRules(deps, {
+      namespace: req.namespace, purpose: req.purpose, messages: req.messages, maxOutputTokens: req.maxOutputTokens,
+      candidates: routed, keys, log,
+    })
+    const candidates = ruled.candidates
+    const first = candidates[0]!
 
     // 5. Each request_id is used once per token per 24 hours. Rejected calls above do not use it up.
     if (!(await reserveRequestId(deps.db, token.id, req.requestId, log.time))) {
@@ -139,7 +149,7 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
       }
       try {
         result = await deps.providers[candidate.provider]!.call({
-          model: candidate.provider_model_id, messages: req.messages, maxOutputTokens: req.maxOutputTokens,
+          model: candidate.provider_model_id, messages: req.messages, maxOutputTokens: ruled.maxOutputTokens,
           temperature: req.temperature, stream: req.stream, passthrough: req.passthrough, timeouts: TIMEOUTS,
         }, apiKey, deps.fetch)
         // The provider did the work.
