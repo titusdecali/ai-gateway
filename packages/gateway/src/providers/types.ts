@@ -24,6 +24,7 @@ export class ProviderError extends Error {
   readonly retryable: boolean
   constructor(readonly status: number, readonly detail: string) {
     super(`provider returned ${status || 'no response'}`)
+    this.name = 'ProviderError'
     this.retryable = status === 0 || status === 429 || status >= 500
   }
 }

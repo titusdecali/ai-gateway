@@ -63,3 +63,109 @@ test('stream call asks for usage and returns the tapped stream', async () => {
   await new Response(r.body).text()
   expect((await r.done).usage.outputTokens).toBe(30)
 })
+
+// ---- review fixes ----
+const okJson = (body: string, status = 200) => (async () => new Response(body, { status })) as unknown as typeof fetch
+const callWith = (fetchFn: typeof fetch, r: ProviderRequest = req) => PROVIDERS.openrouter!.call(r, 'k', fetchFn).catch((x) => x)
+const bytesOf = (text: string) => new TextEncoder().encode(text)
+function fromParts(parts: Uint8Array[], thenError?: Error): ReadableStream<Uint8Array> {
+  let i = 0
+  return new ReadableStream({ pull(c) { if (i < parts.length) { c.enqueue(parts[i++]!); return } if (thenError) c.error(thenError); else c.close() } })
+}
+async function drain(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  const out: number[] = []
+  const reader = stream.getReader()
+  try { for (;;) { const { value, done } = await reader.read(); if (done) break; out.push(...value) } } catch { /* error is checked by the caller through done */ }
+  return Uint8Array.from(out)
+}
+
+test('a 200 body that fails while being read is a retryable status-0 ProviderError', async () => {
+  const body = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(bytesOf('{"choi')); c.error(new Error('connection reset')) } })
+  const e = await callWith((async () => new Response(body, { status: 200 })) as unknown as typeof fetch)
+  expect(e).toBeInstanceOf(ProviderError)
+  expect(e.status).toBe(0); expect(e.retryable).toBe(true); expect(e.detail).toContain('connection reset')
+})
+
+test('an error-status body that fails while being read is a status-0 ProviderError', async () => {
+  const body = new ReadableStream<Uint8Array>({ start(c) { c.error(new Error('socket closed')) } })
+  const e = await callWith((async () => new Response(body, { status: 500 })) as unknown as typeof fetch)
+  expect(e).toBeInstanceOf(ProviderError)
+  expect(e.status).toBe(0); expect(e.retryable).toBe(true)
+})
+
+test('a 200 answer that is not JSON is a 502 ProviderError', async () => {
+  const e = await callWith(okJson('<html>gateway page</html>'))
+  expect(e).toBeInstanceOf(ProviderError)
+  expect(e.status).toBe(502); expect(e.retryable).toBe(true); expect(e.detail).toBe('invalid JSON in provider answer')
+})
+
+test.each([[429, 429, true], [503, 503, true], [400, 400, false], [undefined, 502, true], ['x', 502, true], [200, 502, true]])('a 200 answer with error.code %s -> status %i, retryable %s', async (code, status, retryable) => {
+  const e = await callWith(okJson(JSON.stringify({ error: { code, message: 'model overloaded' } })))
+  expect(e).toBeInstanceOf(ProviderError)
+  expect(e.status).toBe(status); expect(e.retryable).toBe(retryable); expect(e.detail).toBe('model overloaded')
+})
+
+test('an error object without a string message gets the default detail', async () => {
+  const e = await callWith(okJson(JSON.stringify({ error: { code: 400 } })))
+  expect(e.status).toBe(400); expect(e.detail).toBe('provider returned an error object')
+})
+
+test.each([['no choices field', '{"id":"x"}'], ['empty choices', '{"choices":[]}'], ['choices not an array', '{"choices":"no"}']])('a 200 answer with %s is a 502 ProviderError', async (_n, body) => {
+  const e = await callWith(okJson(body))
+  expect(e).toBeInstanceOf(ProviderError)
+  expect(e.status).toBe(502); expect(e.detail).toBe('provider answer has no choices')
+})
+
+test('tapSSE reads a final usage line that has no trailing newline, bytes unchanged', async () => {
+  const text = 'data: {"choices":[{"delta":{"content":"a"}}]}\n\ndata: {"usage":{"prompt_tokens":5,"completion_tokens":2,"cost":0.5}}'
+  const { stream, done } = tapSSE(chunked(text, 9))
+  expect(await new Response(stream).text()).toBe(text)
+  expect(await done).toEqual({ usage: { inputTokens: 5, outputTokens: 2, cachedTokens: 0, reportedCostUsd: 0.5 }, aborted: false })
+})
+
+test('tapSSE: an upstream error partway errors the output and done resolves aborted', async () => {
+  const { stream, done } = tapSSE(fromParts([bytesOf('data: {"a":1}\n\n')], new Error('upstream died')))
+  await drain(stream)
+  expect((await done).aborted).toBe(true)
+})
+
+test('tapSSE skips a data line that is not JSON and still reads later usage', async () => {
+  const text = 'data: not json at all\n\ndata: {"usage":{"prompt_tokens":3,"completion_tokens":4}}\n\ndata: [DONE]\n\n'
+  const { stream, done } = tapSSE(chunked(text, 11))
+  expect(await new Response(stream).text()).toBe(text)
+  expect((await done).usage).toMatchObject({ inputTokens: 3, outputTokens: 4 })
+})
+
+test('tapSSE: the last usage object wins and a later usage:null does not erase it', async () => {
+  const text = 'data: {"usage":{"prompt_tokens":1,"completion_tokens":1}}\n\ndata: {"usage":{"prompt_tokens":7,"completion_tokens":8}}\n\ndata: {"usage":null}\n\n'
+  const { stream, done } = tapSSE(chunked(text, 13))
+  await new Response(stream).text()
+  expect((await done).usage).toMatchObject({ inputTokens: 7, outputTokens: 8 })
+})
+
+test('tapSSE passes a multi-byte character split across chunks unchanged', async () => {
+  const all = bytesOf('data: {"choices":[{"delta":{"content":"é你"}}]}\n\n')
+  const cut = all.indexOf(0xc3) + 1 // between the two bytes of the first character
+  const { stream } = tapSSE(fromParts([all.slice(0, cut), all.slice(cut)]))
+  expect(Array.from(await drain(stream))).toEqual(Array.from(all))
+})
+
+test('ProviderError detail is cut to 500 characters', async () => {
+  const e = await callWith((async () => new Response('x'.repeat(2000), { status: 500 })) as unknown as typeof fetch)
+  expect(e.detail).toHaveLength(500)
+})
+
+test('status-0 detail is cut to 500 characters', async () => {
+  const e = await callWith((async () => { throw new Error('y'.repeat(2000)) }) as unknown as typeof fetch)
+  expect(e.status).toBe(0); expect(e.detail.length).toBeLessThanOrEqual(500)
+})
+
+test('ProviderError has its own name', () => {
+  expect(new ProviderError(500, 'x').name).toBe('ProviderError')
+})
+
+test('the fetch call receives an abort signal', async () => {
+  let signal: unknown
+  await callWith((async (_u: string, init: RequestInit) => { signal = init.signal; return new Response(fx('openrouter-chat.json')) }) as unknown as typeof fetch)
+  expect(signal).toBeInstanceOf(AbortSignal)
+})

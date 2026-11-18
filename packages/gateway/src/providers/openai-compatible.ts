@@ -2,8 +2,18 @@ import { readUsage } from '../cost'
 import { tapSSE } from './sse'
 import { ProviderError, type ProviderAdapter } from './types'
 
-// Longest provider error text kept in a log row.
+// Longest provider error text kept in a log row. 500 characters is enough to read
+// a provider's error message and small enough to keep log rows short.
 const ERROR_DETAIL_MAX = 500
+
+// Status used when the provider answered, but the answer is not usable.
+const UNUSABLE_ANSWER_STATUS = 502
+
+/** Turns a thrown value from fetch or a body read into a status-0 ProviderError. */
+function networkError(e: unknown): ProviderError {
+  const detail = e instanceof Error ? `${e.name}: ${e.message}` : 'network failure'
+  return new ProviderError(0, detail.slice(0, ERROR_DETAIL_MAX))
+}
 
 /** Adapter for any provider that accepts the OpenAI chat completions format. */
 export function openAICompatible(cfg: { id: string; baseUrl: string }): ProviderAdapter {
@@ -25,17 +35,33 @@ export function openAICompatible(cfg: { id: string; baseUrl: string }): Provider
           signal: AbortSignal.timeout(req.timeoutMs),
         })
       } catch (e) {
-        throw new ProviderError(0, e instanceof Error ? `${e.name}: ${e.message}` : 'network failure')
+        throw networkError(e)
       }
-      if (!res.ok) throw new ProviderError(res.status, (await res.text()).slice(0, ERROR_DETAIL_MAX))
+      if (!res.ok) {
+        let text: string
+        try { text = await res.text() } catch (e) { throw networkError(e) }
+        throw new ProviderError(res.status, text.slice(0, ERROR_DETAIL_MAX))
+      }
 
       if (req.stream) {
         if (!res.body) throw new ProviderError(0, 'provider sent no stream body')
         const { stream, done } = tapSSE(res.body)
         return { kind: 'stream', body: stream, done }
       }
-      const json = (await res.json()) as Record<string, unknown>
-      const choice = (json.choices as { message?: { content?: unknown }; finish_reason?: string }[] | undefined)?.[0]
+      let raw: string
+      try { raw = await res.text() } catch (e) { throw networkError(e) }
+      let parsed: unknown
+      try { parsed = JSON.parse(raw) } catch { throw new ProviderError(UNUSABLE_ANSWER_STATUS, 'invalid JSON in provider answer') }
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new ProviderError(UNUSABLE_ANSWER_STATUS, 'invalid JSON in provider answer')
+      const json = parsed as Record<string, unknown>
+      const err = json.error
+      if (typeof err === 'object' && err !== null) {
+        const { code, message } = err as { code?: unknown; message?: unknown }
+        const status = typeof code === 'number' && code >= 400 && code <= 599 ? code : UNUSABLE_ANSWER_STATUS
+        throw new ProviderError(status, (typeof message === 'string' ? message : 'provider returned an error object').slice(0, ERROR_DETAIL_MAX))
+      }
+      if (!Array.isArray(json.choices) || json.choices.length === 0) throw new ProviderError(UNUSABLE_ANSWER_STATUS, 'provider answer has no choices')
+      const choice = (json.choices as { message?: { content?: unknown }; finish_reason?: string }[])[0]
       return {
         kind: 'json', json,
         text: typeof choice?.message?.content === 'string' ? choice.message.content : '',

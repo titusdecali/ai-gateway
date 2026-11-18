@@ -34,7 +34,13 @@ export function tapSSE(body: ReadableStream<Uint8Array>): { stream: ReadableStre
     async pull(controller) {
       try {
         const { value, done: finished } = await reader.read()
-        if (finished) { controller.close(); end(false); return }
+        if (finished) {
+          // Read what the decoder still holds, then the last line if it had no newline.
+          scan(decoder.decode() + '\n')
+          controller.close()
+          end(false)
+          return
+        }
         scan(decoder.decode(value, { stream: true }))
         controller.enqueue(value)
       } catch (e) {
