@@ -12,6 +12,11 @@ export function openSqlite(path: string): Db {
 
 export function openPostgres(url: string): Db {
   // BIGINT (type 20) holds millisecond times, which fit a JS number. Parse to number, not string.
-  const pg = postgres(url, { types: { int8: { to: 20, from: [20], serialize: String, parse: Number } } })
+  // onnotice is a no-op: postgres.js prints every NOTICE by default, and `CREATE TABLE IF NOT EXISTS`
+  // sends one on each start after the first.
+  const pg = postgres(url, {
+    types: { int8: { to: 20, from: [20], serialize: String, parse: Number } },
+    onnotice: () => {},
+  })
   return new Kysely<DB>({ dialect: new PostgresJSDialect({ postgres: pg }) })
 }

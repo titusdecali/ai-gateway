@@ -1,5 +1,8 @@
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { openSqlite } from '../src/db/open'
+import { sql } from 'kysely'
+import { afterEach } from 'vitest'
+import { openPostgres, openSqlite } from '../src/db/open'
 import { migrate } from '../src/db/migrate'
 import type { CatalogModelRow, Db } from '../src/db/types'
 import type { Deps } from '../src/pipeline'
@@ -9,9 +12,32 @@ import { encryptSecret, envMasterKey, newMasterKeyBase64 } from '../src/vault'
 
 export const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
 
+/** Set TEST_DATABASE_URL to a Postgres URL to run every test that uses makeTestDb on Postgres. Unset: SQLite in memory. */
+export const TEST_PG_URL = process.env.TEST_DATABASE_URL
+
+const openedPg: { db: Db; schema: string }[] = []
+
+// Each Postgres test database is its own schema, so test files can run at the same time on one server.
+afterEach(async () => {
+  for (const { db, schema } of openedPg.splice(0)) {
+    await sql.raw(`DROP SCHEMA ${schema} CASCADE`).execute(db)
+    await db.destroy()
+  }
+})
+
 export async function makeTestDb(): Promise<Db> {
-  const db = openSqlite(':memory:')
-  await migrate(db, 'sqlite')
+  if (!TEST_PG_URL) {
+    const db = openSqlite(':memory:')
+    await migrate(db, 'sqlite')
+    return db
+  }
+  const schema = `gwtest_${randomUUID().replaceAll('-', '')}`
+  const url = new URL(TEST_PG_URL)
+  url.searchParams.set('search_path', schema)
+  const db = openPostgres(url.toString())
+  await sql.raw(`CREATE SCHEMA ${schema}`).execute(db)
+  openedPg.push({ db, schema })
+  await migrate(db, 'postgres')
   return db
 }
 

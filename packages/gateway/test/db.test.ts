@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { openSqlite } from '../src/db/open'
 import { forDialect, migrate } from '../src/db/migrate'
+import { makeTestDb, model, TEST_PG_URL } from './helpers'
 
 test('migrate creates every table and is safe to run twice', async () => {
   const db = openSqlite(':memory:')
@@ -12,6 +13,18 @@ test('migrate creates every table and is safe to run twice', async () => {
   for (const t of ['users', 'provider_keys', 'gateway_tokens', 'catalog_models', 'request_ids', 'call_logs'] as const) {
     expect(await db.selectFrom(t).selectAll().execute()).toEqual([])
   }
+})
+
+test.skipIf(!TEST_PG_URL)('postgres: migrate is safe to run twice and integer columns come back as numbers', async () => {
+  const db = await makeTestDb()
+  expect(await migrate(db, 'postgres')).toBe(0)
+  const createdAt = 1_700_000_000_000 // larger than a 32-bit integer, so it needs BIGINT
+  await db.insertInto('namespaces').values({ name: 'billing.x', created_at: createdAt, log_text: 0, text_retention_days: null }).execute()
+  await db.insertInto('catalog_models').values(model('openrouter/x/free', { is_free: 1, input_price: 0.25 })).execute()
+  expect(await db.selectFrom('namespaces').selectAll().execute())
+    .toEqual([{ name: 'billing.x', created_at: createdAt, log_text: 0, text_retention_days: null }])
+  const free = await db.selectFrom('catalog_models').select(['id', 'is_free', 'input_price']).where('is_free', '=', 1).execute()
+  expect(free).toEqual([{ id: 'openrouter/x/free', is_free: 1, input_price: 0.25 }])
 })
 
 test('forDialect maps column types for postgres only', () => {
