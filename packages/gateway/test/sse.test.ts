@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { openRouterCost } from '../src/cost'
-import { openAIStreamReader, pipeSSE, SAFE_STREAM_ERROR } from '../src/providers/sse'
+import { openAIStreamReader, pipeSSE, SAFE_STREAM_ERROR, type LineResult } from '../src/providers/sse'
 
 const enc = new TextEncoder()
 /** A source stream that sends each part as its own chunk. `hang` keeps it open after the last part. */
@@ -116,4 +116,42 @@ test('a line handler that throws ends the stream with the safe error and done re
   const out = await text(piped.stream)
   expect(out.endsWith(SAFE_STREAM_ERROR)).toBe(true)
   expect(await piped.done).toMatchObject({ end: 'upstream_failed', detail: 'Error: handler broke', usage: { inputTokens: 0 } })
+})
+
+describe('onEnd', () => {
+  const pipe = (parts: string[], onEnd: () => LineResult, onLine: (l: string) => LineResult = (l) => ({ out: l + '\n' })) =>
+    pipeSSE(source(parts).stream, { idleTimeoutMs: 5_000, onLine, usage: () => ({ inputTokens: 0, outputTokens: 0, cachedTokens: 0, reportedCostUsd: null }), onEnd })
+
+  test('output from onEnd is added after the last line and the stream is complete', async () => {
+    const { stream, done } = pipe(['data: a\n\n'], () => ({ out: 'data: tail\n\n' }))
+    expect((await text(stream)).endsWith('data: tail\n\n')).toBe(true)
+    expect((await done).end).toBe('complete')
+  })
+
+  test('an error from onEnd ends the stream as upstream_failed', async () => {
+    const { stream, done } = pipe(['data: a\n\n'], () => ({ error: 'cut' }))
+    expect((await text(stream)).endsWith(SAFE_STREAM_ERROR)).toBe(true)
+    const d = await done
+    expect(d.end).toBe('upstream_failed')
+    expect(d.detail).toBe('cut')
+  })
+
+  test('onEnd is not called when the caller cancels', async () => {
+    let calls = 0
+    const src = source(['data: a\n\n'], { hang: true })
+    const { stream, done } = pipeSSE(src.stream, { idleTimeoutMs: 5_000, onLine: (l) => ({ out: l + '\n' }), usage: () => ({ inputTokens: 0, outputTokens: 0, cachedTokens: 0, reportedCostUsd: null }), onEnd: () => { calls++; return { out: '' } } })
+    const reader = stream.getReader()
+    await reader.read()
+    await reader.cancel()
+    expect((await done).end).toBe('client_gone')
+    expect(calls).toBe(0)
+  })
+
+  test('onEnd is not called when an error line already ended the stream', async () => {
+    let calls = 0
+    const { stream, done } = pipe(['data: bad\n\n'], () => { calls++; return { out: '' } }, () => ({ error: 'boom' }))
+    await text(stream)
+    expect((await done).end).toBe('upstream_failed')
+    expect(calls).toBe(0)
+  })
 })

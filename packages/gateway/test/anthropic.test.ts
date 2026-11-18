@@ -70,7 +70,7 @@ test('answer', async () => {
   })
 })
 
-test.each([['max_tokens', 'length'], ['stop_sequence', 'stop'], ['refusal', 'refusal']])('stop reason %s -> %s', async (reason, expected) => {
+test.each([['max_tokens', 'length'], ['stop_sequence', 'stop'], ['refusal', 'content_filter'], ['model_context_window_exceeded', 'length'], ['pause_turn', 'pause_turn']])('stop reason %s -> %s', async (reason, expected) => {
   const msg = { ...JSON.parse(fx('anthropic-message.json')), stop_reason: reason }
   const { fetchFn } = fake(() => new Response(JSON.stringify(msg), { status: 200 }))
   const r = await adapter.call(base, 'k', fetchFn)
@@ -148,4 +148,31 @@ test('answer with no text block', async () => {
   const r = await adapter.call(base, 'k', fetchFn)
   if (r.kind !== 'json') throw new Error('expected json')
   expect(r.text).toBe('')
+})
+
+test.each([[[]], [[5]]])('stop %j sends no stop_sequences', async (stop) => {
+  const { fetchFn, seen } = fake(okJson)
+  await adapter.call({ ...base, passthrough: { stop } }, 'k', fetchFn)
+  expect(seen.body).not.toHaveProperty('stop_sequences')
+})
+
+test('a request with only a system message is refused before the network call', async () => {
+  const { fetchFn, seen } = fake(okJson)
+  const e = await adapter.call({ ...base, messages: [{ role: 'system', content: 'x' }] }, 'k', fetchFn).catch((x) => x)
+  expect(e).toBeInstanceOf(ProviderError)
+  expect(e.status).toBe(400)
+  expect(seen.calls).toBe(0)
+})
+
+test('a stream cut off before message_stop is reported as failed', async () => {
+  const full = fx('anthropic-stream.txt')
+  const cut = full.slice(0, full.indexOf('event: message_stop'))
+  const { fetchFn } = fake(() => streamOf(cut))
+  const r = await adapter.call({ ...base, stream: true }, 'k', fetchFn)
+  if (r.kind !== 'stream') throw new Error('expected stream')
+  expect((await new Response(r.body).text()).endsWith(SAFE_STREAM_ERROR)).toBe(true)
+  const done = await r.done
+  expect(done.end).toBe('upstream_failed')
+  expect(done.detail).toBe('the stream ended before message_stop')
+  expect(done.usage).toMatchObject({ inputTokens: 35, outputTokens: 15 })
 })

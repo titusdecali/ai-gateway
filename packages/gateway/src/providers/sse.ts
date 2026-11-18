@@ -11,6 +11,8 @@ export interface PipeOptions {
   onLine: (line: string) => LineResult
   /** Called once, when the stream ends, for the token counts seen so far. */
   usage: () => Usage
+  /** Called once when the provider closes the stream cleanly, after the last line. May add final output or report an error. */
+  onEnd?: () => LineResult
 }
 
 /** Sent to the caller in place of any provider error. Provider error text can hold request details. */
@@ -127,6 +129,12 @@ export function pipeSSE(body: ReadableStream<Uint8Array>, o: PipeOptions): { str
           let fed
           try { fed = feed(c, decoder.decode(), true) } catch (e) { if (!settled) failUpstream(c, describe(e)); return }
           if (fed === 'ended') return
+          if (o.onEnd) {
+            let r: LineResult
+            try { r = o.onEnd() } catch (e) { if (!settled) failUpstream(c, describe(e)); return }
+            if ('error' in r) { failUpstream(c, r.error); return }
+            if (r.out !== '') c.enqueue(encoder.encode(r.out))
+          }
           c.close()
           settle('complete')
           return

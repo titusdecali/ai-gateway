@@ -45,20 +45,27 @@ function buildBody(req: ProviderRequest): Record<string, unknown> {
     else if (m.role === 'user' || m.role === 'assistant') messages.push({ role: m.role, content: textContent(m.content) })
     else throw unsupported(`a message with role "${m.role}"`)
   }
+  if (messages.length === 0) throw unsupported('a request with no user message')
   const body: Record<string, unknown> = { model: req.model, max_tokens: req.maxOutputTokens ?? DEFAULT_MAX_TOKENS, stream: req.stream, messages }
   if (system.length > 0) body.system = system.join('\n\n')
   const stop = req.passthrough.stop
   if (typeof stop === 'string') body.stop_sequences = [stop]
-  else if (Array.isArray(stop)) body.stop_sequences = stop.filter((s) => typeof s === 'string')
+  else if (Array.isArray(stop)) {
+    const list = stop.filter((s) => typeof s === 'string')
+    if (list.length > 0) body.stop_sequences = list
+  }
   return body
 }
 
 // Anthropic's stop reasons, as OpenAI finish reasons. An unknown reason is passed on unchanged.
-const FINISH: Record<string, string> = { end_turn: 'stop', stop_sequence: 'stop', max_tokens: 'length', tool_use: 'tool_calls' }
+const FINISH: Record<string, string> = { end_turn: 'stop', stop_sequence: 'stop', max_tokens: 'length', tool_use: 'tool_calls',
+  refusal: 'content_filter', model_context_window_exceeded: 'length',
+}
 const finishReason = (stop: unknown): string | null => (typeof stop === 'string' ? FINISH[stop] ?? stop : null)
 
 /** `input_tokens` leaves out cached tokens. The gateway's input count includes them, like the OpenAI format. */
 function usageOf(u: Record<string, unknown>): Usage {
+  // Cache-write tokens are billed above the input price. This adapter sends no cache_control, so that count is 0 today.
   const cached = num(u.cache_read_input_tokens)
   return { inputTokens: num(u.input_tokens) + cached + num(u.cache_creation_input_tokens), outputTokens: num(u.output_tokens), cachedTokens: cached, reportedCostUsd: null }
 }
@@ -71,17 +78,20 @@ const openAIUsage = (u: Usage) => ({
 const record = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {})
 
 /** Turns Anthropic stream events into OpenAI-format chunks. */
-function streamReader(): { onLine: (line: string) => LineResult; usage: () => Usage } {
+function streamReader(): { onLine: (line: string) => LineResult; onEnd: () => LineResult; usage: () => Usage } {
   let id = ''
   let model = ''
   let start: Record<string, unknown> = {}
   let outputTokens = 0
   let stop: unknown = null
+  let stopped = false
   const usage = (): Usage => ({ ...usageOf(start), outputTokens })
   const chunk = (delta: Record<string, unknown>, finish: string | null) =>
     `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
   return {
     usage,
+    // Anthropic's stream is finished only at message_stop. A clean close before it is a cut-off stream.
+    onEnd: (): LineResult => (stopped ? { out: '' } : { error: 'the stream ended before message_stop' }),
     onLine(line) {
       // `event:` lines, comments, and blank lines carry nothing the data line does not.
       if (!line.startsWith('data:')) return { out: '' }
@@ -108,6 +118,7 @@ function streamReader(): { onLine: (line: string) => LineResult; usage: () => Us
           return { out: '' }
         }
         case 'message_stop':
+          stopped = true
           return { out: chunk({}, finishReason(stop) ?? 'stop') + `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', model, choices: [], usage: openAIUsage(usage()) })}\n\ndata: [DONE]\n\n` }
         case 'error': {
           const err = record(event.error)
@@ -127,6 +138,7 @@ export const anthropic: ProviderAdapter = {
     const body = buildBody(req)
     const { res, stop } = await timedFetch(fetchFn, `${BASE_URL}/messages`, {
       method: 'POST',
+      // Anthropic's docs also accept "Authorization: Bearer". x-api-key is the long-standing header and works on every API version.
       headers: { 'x-api-key': apiKey, 'anthropic-version': API_VERSION, 'content-type': 'application/json' },
       body: JSON.stringify(body),
     }, req.stream ? req.timeouts.firstByteMs : req.timeouts.totalMs)
@@ -135,7 +147,7 @@ export const anthropic: ProviderAdapter = {
       if (req.stream) {
         if (!res.body) throw new ProviderError(0, 'provider sent no stream body')
         const reader = streamReader()
-        const { stream, done } = pipeSSE(res.body, { idleTimeoutMs: req.timeouts.idleMs, onLine: reader.onLine, usage: reader.usage })
+        const { stream, done } = pipeSSE(res.body, { idleTimeoutMs: req.timeouts.idleMs, onLine: reader.onLine, usage: reader.usage, onEnd: reader.onEnd })
         return { kind: 'stream', body: stream, done }
       }
       const raw = await readBody(res)
