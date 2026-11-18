@@ -1,0 +1,19 @@
+{
+  "name": "@ai-gateway/cli",
+  "version": "0.1.0",
+  "description": "The gw command-line tool for the AI gateway.",
+  "type": "module",
+  "bin": { "gw": "./dist/bin.js" },
+  "files": ["dist", "README.md"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
+  }
+}
