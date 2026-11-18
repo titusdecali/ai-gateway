@@ -1,0 +1,158 @@
+import type { CatalogModelRow, ModelStatus } from '../db/types'
+import type { Deps } from '../pipeline'
+import { usableKeys } from '../routing'
+import { getSetting, setSetting, type SyncProviderReport, type SyncReport } from '../settings'
+import { decryptSecret } from '../vault'
+import { estimateScores, feedKeyFor, SCORE_FEEDS } from './scores'
+import { SOURCES } from './sources'
+import { openRouterPublicPrices } from './sources/openrouter'
+import { SourceError, type CatalogSource, type SourceModel } from './sources/types'
+
+// The brief, section 4.1: every 6 hours by default.
+export const CATALOG_SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000
+
+// Rows per INSERT. A catalog row has 17 columns. 100 rows stay far below the parameter limit of
+// SQLite (32,766) and Postgres (65,535).
+const INSERT_BATCH = 100
+
+export type SyncDeps = Pick<Deps, 'db' | 'masterKey' | 'fetch' | 'now'>
+type Prices = { inputPrice: number; outputPrice: number; cachedInputPrice: number | null }
+
+const price = (v: number | null): v is number => v !== null && Number.isFinite(v) && v >= 0
+/** A message that is safe to store. Only SourceError messages are known to hold no key. */
+const safe = (e: unknown) => (e instanceof SourceError ? e.message : 'unexpected error')
+
+/**
+ * Pulls each provider's model list and updates the catalog.
+ * - Only providers with a usable key are asked.
+ * - New models are `pending`, or `active` when auto-approve is on for the provider and a price is known.
+ * - Models a provider no longer lists become `retired`. A failed or empty list retires nothing.
+ * - Admin prices and admin scores are never overwritten.
+ */
+export async function syncCatalog(deps: SyncDeps, sources: Record<string, CatalogSource> = SOURCES): Promise<SyncReport> {
+  const now = deps.now()
+  const keys = await usableKeys(deps.db, now)
+  const autoApprove = await getSetting(deps.db, 'catalog.auto_approve')
+  const report: SyncReport = { time: now, providers: {}, scoreFeed: null }
+
+  // 1. Ask every provider that has a key.
+  const lists = new Map<string, SourceModel[]>()
+  for (const [provider, source] of Object.entries(sources)) {
+    const key = keys.get(provider)
+    if (!key) continue
+    const entry: SyncProviderReport = { ok: false, added: 0, updated: 0, retired: 0 }
+    report.providers[provider] = entry
+    try {
+      const listed = await source.list(await decryptSecret(deps.masterKey, key), deps.fetch)
+      const byId = new Map<string, SourceModel>()
+      for (const m of listed) {
+        const pricesOk = (m.inputPrice === null && m.outputPrice === null) || (price(m.inputPrice) && price(m.outputPrice))
+        if (typeof m.providerModelId === 'string' && m.providerModelId !== '' && pricesOk) byId.set(m.providerModelId, m)
+      }
+      if (byId.size === 0) { entry.error = 'the provider returned no models'; continue }
+      lists.set(provider, [...byId.values()])
+      entry.ok = true
+    } catch (e) {
+      entry.error = safe(e)
+    }
+  }
+
+  // 2. Some providers list no prices. Look those models up in OpenRouter's public list, once.
+  let publicPrices = new Map<string, Prices>()
+  if ([...lists.values()].some((models) => models.some((m) => m.inputPrice === null))) {
+    try { publicPrices = await openRouterPublicPrices(deps.fetch) } catch { /* the models are stored with no price */ }
+  }
+
+  // 3. Merge each list into the catalog.
+  for (const [provider, models] of lists) {
+    const entry = report.providers[provider]!
+    const existing = new Map((await deps.db.selectFrom('catalog_models').selectAll().where('provider', '=', provider).execute()).map((r) => [r.provider_model_id, r]))
+    const inserts: CatalogModelRow[] = []
+    for (const m of models) {
+      const own: Prices | null = price(m.inputPrice) && price(m.outputPrice)
+        ? { inputPrice: m.inputPrice, outputPrice: m.outputPrice, cachedInputPrice: price(m.cachedInputPrice) ? m.cachedInputPrice : null }
+        : null
+      const found = own ?? publicPrices.get(`${provider}/${m.providerModelId}`) ?? null
+      const priceSource = own ? 'provider' : found ? 'openrouter' : 'none'
+      const fresh: ModelStatus = autoApprove[provider] === true && found !== null ? 'active' : 'pending'
+      const row = existing.get(m.providerModelId)
+      if (!row) {
+        const prices = { input_price: found?.inputPrice ?? 0, output_price: found?.outputPrice ?? 0 }
+        const is_free = found !== null && found.inputPrice === 0 && found.outputPrice === 0 ? 1 : 0
+        inserts.push({
+          id: `${provider}/${m.providerModelId}`, provider, provider_model_id: m.providerModelId,
+          context_window: m.contextWindow, ...prices, cached_input_price: found?.cachedInputPrice ?? null,
+          modalities: JSON.stringify(m.modalities), is_free, first_seen: now, status: fresh,
+          ...estimateScores({ ...prices, is_free }), quality_source: 'estimated', speed_source: 'estimated', price_source: priceSource,
+        })
+        continue
+      }
+      const next: Partial<CatalogModelRow> = {}
+      // An admin price is kept. A row that has a price keeps it when the provider stops listing one.
+      if (row.price_source !== 'admin' && found !== null) {
+        const is_free = found.inputPrice === 0 && found.outputPrice === 0 ? 1 : 0
+        if (row.input_price !== found.inputPrice || row.output_price !== found.outputPrice || row.cached_input_price !== found.cachedInputPrice || row.price_source !== priceSource || row.is_free !== is_free) {
+          Object.assign(next, { input_price: found.inputPrice, output_price: found.outputPrice, cached_input_price: found.cachedInputPrice, price_source: priceSource, is_free })
+        }
+      }
+      if (row.context_window !== m.contextWindow && m.contextWindow !== null) next.context_window = m.contextWindow
+      const modalities = JSON.stringify(m.modalities)
+      if (row.modalities !== modalities) next.modalities = modalities
+      if (row.status === 'retired') next.status = fresh
+      if (Object.keys(next).length > 0) {
+        await deps.db.updateTable('catalog_models').set(next).where('id', '=', row.id).execute()
+        entry.updated++
+      }
+    }
+    for (let i = 0; i < inserts.length; i += INSERT_BATCH) {
+      await deps.db.insertInto('catalog_models').values(inserts.slice(i, i + INSERT_BATCH)).execute()
+    }
+    entry.added = inserts.length
+    const listed = new Set(models.map((m) => m.providerModelId))
+    const gone = [...existing.values()].filter((r) => r.status !== 'retired' && !listed.has(r.provider_model_id)).map((r) => r.id)
+    // An empty list would make `in ()`, which Postgres refuses.
+    if (gone.length > 0) {
+      await deps.db.updateTable('catalog_models').set({ status: 'retired' }).where('id', 'in', gone).execute()
+      entry.retired = gone.length
+    }
+  }
+
+  // 4. Scores. Feed quality first when the feed is on, then estimates for every score no admin or feed has set.
+  let feedScores: Map<string, number> | null = null
+  const feedId = await getSetting(deps.db, 'scores.feed')
+  const feed = feedId === 'off' ? undefined : SCORE_FEEDS[feedId]
+  if (feed) {
+    const key = keys.get('openrouter')
+    if (!key) report.scoreFeed = { ok: false, matched: 0, error: 'the feed needs an OpenRouter key' }
+    else {
+      try {
+        feedScores = await feed.fetch(await decryptSecret(deps.masterKey, key), deps.fetch)
+        report.scoreFeed = { ok: true, matched: 0 }
+      } catch (e) {
+        report.scoreFeed = { ok: false, matched: 0, error: safe(e) }
+      }
+    }
+  }
+  for (const row of await deps.db.selectFrom('catalog_models').selectAll().where('status', '!=', 'retired').execute()) {
+    const estimate = estimateScores(row)
+    const next: Partial<CatalogModelRow> = {}
+    if (row.quality_source !== 'admin') {
+      const fromFeed = feedScores?.get(feedKeyFor(row))
+      if (fromFeed !== undefined) {
+        if (report.scoreFeed) report.scoreFeed.matched++
+        if (row.quality !== fromFeed || row.quality_source !== 'feed') Object.assign(next, { quality: fromFeed, quality_source: 'feed' })
+      } else if (row.quality_source === 'feed' && feedScores === null) {
+        // The feed is off or failed this run. Keep the last feed score.
+      } else if (row.quality !== estimate.quality || row.quality_source !== 'estimated') {
+        Object.assign(next, { quality: estimate.quality, quality_source: 'estimated' })
+      }
+    }
+    if (row.speed_source !== 'admin' && (row.speed !== estimate.speed || row.speed_source !== 'estimated')) {
+      Object.assign(next, { speed: estimate.speed, speed_source: 'estimated' })
+    }
+    if (Object.keys(next).length > 0) await deps.db.updateTable('catalog_models').set(next).where('id', '=', row.id).execute()
+  }
+
+  await setSetting(deps.db, 'catalog.last_sync', report, now)
+  return report
+}
