@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { ApiError } from '../../api'
+import type { ApiError, CallAttempt } from '../../api'
 import { api } from '../../api'
 import GwAttemptTrail from '../../components/GwAttemptTrail.vue'
 import GwCopy from '../../components/GwCopy.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import { count, DASH, duration, money } from '../../format'
+import { t } from '../../i18n'
 import { actorName, loadRuleNames, type Person, RULE_KIND_TEXT, shownError, type LogDetail } from '../../reports'
 import { callSummary, longTime } from './log-text'
 
@@ -48,7 +49,7 @@ function onRetry() {
   void load(props.id)
 }
 
-const title = computed(() => (row.value ? `Call at ${longTime(row.value.time)}` : 'Call'))
+const title = computed(() => (row.value ? t('Call at {time}', { time: longTime(row.value.time) }) : t('Call')))
 const summary = computed(() => (row.value ? callSummary(row.value) : ''))
 const failedAttempts = computed(() => row.value?.attempts.filter((a) => a.status !== 200 || a.error) ?? [])
 
@@ -61,9 +62,9 @@ const who = computed(() => {
 
 const hits = computed(() => (row.value?.rule_hits ?? []).map((h) => ({
   key: `${h.rule_id}-${h.kind}`,
-  name: ruleNames.value.get(h.rule_id) ?? RULE_KIND_TEXT[h.kind] ?? h.kind,
-  action: h.action === 'block' ? 'blocked' : 'flagged',
-  judge: h.p_yes === undefined ? null : `judge ${h.p_yes.toFixed(2)}`,
+  name: ruleNames.value.get(h.rule_id) ?? (RULE_KIND_TEXT[h.kind] ? t(RULE_KIND_TEXT[h.kind]!) : h.kind),
+  action: h.action === 'block' ? t('blocked') : t('flagged'),
+  judge: h.p_yes === undefined ? null : t('judge {score}', { score: h.p_yes.toFixed(2) }),
   blockedThis: row.value?.rule_id === h.rule_id && h.action === 'block',
 })))
 
@@ -71,23 +72,33 @@ const fields = computed<[string, string][]>(() => {
   const r = row.value
   if (!r) return []
   const tokens = r.input_tokens || r.output_tokens
-    ? `${count(r.input_tokens)} in, ${count(r.output_tokens)} out${r.cached_tokens ? `, ${count(r.cached_tokens)} cached` : ''}`
+    ? (r.cached_tokens
+      ? t('{input} in, {output} out, {cached} cached', { input: count(r.input_tokens), output: count(r.output_tokens), cached: count(r.cached_tokens) })
+      : t('{input} in, {output} out', { input: count(r.input_tokens), output: count(r.output_tokens) }))
     : '0'
   return [
-    ['Namespace', r.namespace ?? DASH],
-    ['Tier', r.tier ?? DASH],
-    ['Purpose', r.purpose ?? DASH],
-    ['Actor', who.value.actor],
-    ['Owner', who.value.owner],
-    ['Model', r.model ?? DASH],
-    ['Provider key', r.provider_key_label ?? DASH],
-    ['Tokens', tokens],
-    ['Cost', r.cost_source ? `${money(r.cost_usd)} (${r.cost_source === 'computed' ? 'computed from the catalog price' : 'reported by the provider'})` : money(r.cost_usd)],
-    ['Latency', duration(r.latency_ms)],
-    ['Attempts', String(r.attempt_count)],
-    ['Error code', r.error_code ?? DASH],
+    [t('Namespace'), r.namespace ?? DASH],
+    [t('Tier'), r.tier ?? DASH],
+    [t('Purpose'), r.purpose ?? DASH],
+    [t('Actor'), who.value.actor],
+    [t('Owner'), who.value.owner],
+    [t('Model'), r.model ?? DASH],
+    [t('Provider key'), r.provider_key_label ?? DASH],
+    [t('Tokens'), tokens],
+    [t('Cost'), r.cost_source
+      ? t(r.cost_source === 'computed' ? '{cost} (computed from the catalog price)' : '{cost} (reported by the provider)', { cost: money(r.cost_usd) })
+      : money(r.cost_usd)],
+    [t('Latency'), duration(r.latency_ms)],
+    [t('Attempts'), String(r.attempt_count)],
+    [t('Error code'), r.error_code ?? DASH],
   ]
 })
+
+/** One failed attempt's line: the model, what went wrong, and a note when the provider may have charged for it. */
+function attemptText(a: CallAttempt): string {
+  const error = a.error ?? t('the answer could not be used')
+  return t(a.mayHaveBilled ? '{model}: {error}. The provider may have billed it.' : '{model}: {error}', { model: a.model, error })
+}
 
 const metadata = computed(() => {
   const m = row.value?.metadata
@@ -103,24 +114,24 @@ const metadata = computed(() => {
     </div>
     <div v-else-if="error" class="error" role="alert">
       <p>{{ error.message }} <span class="muted">{{ error.fix }}</span></p>
-      <button type="button" class="card-link" @click="onRetry">Retry</button>
+      <button type="button" class="card-link" @click="onRetry">{{ t('Retry') }}</button>
     </div>
     <template v-else-if="row">
       <p class="summary" :class="row.status">{{ summary }}</p>
 
       <section aria-labelledby="attempts-title">
-        <h3 id="attempts-title">Attempts</h3>
+        <h3 id="attempts-title">{{ t('Attempts') }}</h3>
         <GwAttemptTrail :attempts="row.attempts" />
         <ul v-if="failedAttempts.length" class="attempt-errors">
           <li v-for="(a, i) in failedAttempts" :key="i">
-            <span class="code num">{{ a.status === 0 ? 'no answer' : a.status }}</span>
-            <span>{{ a.model }}: {{ a.error ?? 'the answer could not be used' }}{{ a.mayHaveBilled ? '. The provider may have billed it.' : '' }}</span>
+            <span class="code num">{{ a.status === 0 ? t('no answer') : a.status }}</span>
+            <span>{{ attemptText(a) }}</span>
           </li>
         </ul>
       </section>
 
       <section v-if="hits.length" aria-labelledby="hits-title">
-        <h3 id="hits-title">Rule hits</h3>
+        <h3 id="hits-title">{{ t('Rule hits') }}</h3>
         <ul class="hits">
           <li v-for="h in hits" :key="h.key">
             <span class="name">{{ h.name }}</span>
@@ -131,29 +142,29 @@ const metadata = computed(() => {
       </section>
 
       <section aria-labelledby="fields-title">
-        <h3 id="fields-title">Fields</h3>
+        <h3 id="fields-title">{{ t('Fields') }}</h3>
         <dl class="kv">
           <template v-for="[k, v] in fields" :key="k">
             <dt>{{ k }}</dt><dd :class="{ dash: v === DASH }">{{ v }}</dd>
           </template>
-          <dt>Request id</dt>
+          <dt>{{ t('Request id') }}</dt>
           <dd class="with-copy">
             <span v-if="row.request_id" class="mono">{{ row.request_id }}</span><span v-else class="dash">{{ DASH }}</span>
-            <GwCopy v-if="row.request_id" :text="row.request_id" label="Copy" />
+            <GwCopy v-if="row.request_id" :text="row.request_id" :label="t('Copy')" />
           </dd>
-          <dt>Log id</dt>
-          <dd class="with-copy"><span class="mono">{{ row.id }}</span><GwCopy :text="row.id" label="Copy" /></dd>
+          <dt>{{ t('Log id') }}</dt>
+          <dd class="with-copy"><span class="mono">{{ row.id }}</span><GwCopy :text="row.id" :label="t('Copy')" /></dd>
         </dl>
       </section>
 
       <section aria-labelledby="meta-title">
-        <h3 id="meta-title">Metadata</h3>
+        <h3 id="meta-title">{{ t('Metadata') }}</h3>
         <dl v-if="metadata.length" class="kv">
           <template v-for="[k, v] in metadata" :key="k">
             <dt class="mono">{{ k }}</dt><dd>{{ v }}</dd>
           </template>
         </dl>
-        <p v-else class="muted">The caller sent no metadata.</p>
+        <p v-else class="muted">{{ t('The caller sent no metadata.') }}</p>
       </section>
     </template>
   </GwPanel>

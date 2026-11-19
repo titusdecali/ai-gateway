@@ -2,6 +2,7 @@
 // An admin makes a token for a person (a human token) or for an agent, with an owner.
 // An engineer makes only their own token, inside their grant, through the own-token route.
 import type { Role } from './api'
+import { t } from './i18n'
 import { snippets } from './pages/setup/snippets'
 
 export interface TokenForm {
@@ -52,33 +53,33 @@ export interface ExpiryOption { value: string; label: string }
 
 /** An admin picks a fixed life or none. An engineer picks up to the life the grant allows. */
 export function expiryOptions(role: Role, grantMaxHours: number | null): ExpiryOption[] {
-  if (role === 'admin') return [...LIFETIMES.map((l) => ({ value: String(l.hours), label: l.label })), { value: 'never', label: 'No expiry' }]
+  if (role === 'admin') return [...LIFETIMES.map((l) => ({ value: String(l.hours), label: t(l.label) })), { value: 'never', label: t('No expiry') }]
   const max = grantMaxHours ?? 0
   return [
-    { value: 'default', label: `Up to your limit (${max} hours)` },
-    ...LIFETIMES.filter((l) => l.hours <= max).map((l) => ({ value: String(l.hours), label: l.label })),
+    { value: 'default', label: t('Up to your limit ({max} hours)', { max }) },
+    ...LIFETIMES.filter((l) => l.hours <= max).map((l) => ({ value: String(l.hours), label: t(l.label) })),
   ]
 }
 
 function parseCap(text: string): { value?: number; error?: string } {
-  const t = text.trim()
-  if (t === '') return {}
-  if (!/^\d+(\.\d+)?$/.test(t)) return { error: 'Use a number in US dollars, such as 5 or 120.50.' }
-  return { value: Number(t) }
+  const s = text.trim()
+  if (s === '') return {}
+  if (!/^\d+(\.\d+)?$/.test(s)) return { error: t('Use a number in US dollars, such as 5 or 120.50.') }
+  return { value: Number(s) }
 }
 
 export function buildTokenRequest(f: TokenForm, ctx: TokenContext): TokenRequest {
   const errors: Extract<TokenRequest, { ok: false }>['errors'] = {}
   const own = ctx.role !== 'admin'
   const label = f.label.trim()
-  if (!label) errors.label = 'Give the token a label, so you can tell it from the others.'
+  if (!label) errors.label = t('Give the token a label, so you can tell it from the others.')
   const namespaces = parseList(f.namespaces)
-  if (namespaces.length === 0) errors.namespaces = 'Name at least one namespace, such as billing.* or support.chat.'
+  if (namespaces.length === 0) errors.namespaces = t('Name at least one namespace, such as billing.* or support.chat.')
   if (!own) {
-    if (!f.actorId.trim()) errors.actorId = f.actorType === 'human' ? 'Choose the person this token is for.' : 'Name the agent, such as invoice-reader.'
-    if (f.actorType === 'agent' && !f.ownerId) errors.ownerId = 'An agent token needs an owner: the person who answers for it.'
+    if (!f.actorId.trim()) errors.actorId = f.actorType === 'human' ? t('Choose the person this token is for.') : t('Name the agent, such as invoice-reader.')
+    if (f.actorType === 'agent' && !f.ownerId) errors.ownerId = t('An agent token needs an owner: the person who answers for it.')
   }
-  if (own && ctx.grantTiers !== null && f.tiers.length === 0) errors.tiers = 'Your grant limits the tiers. Choose at least one tier it allows.'
+  if (own && ctx.grantTiers !== null && f.tiers.length === 0) errors.tiers = t('Your grant limits the tiers. Choose at least one tier it allows.')
   const daily = parseCap(f.dailyCap)
   const monthly = parseCap(f.monthlyCap)
   if (daily.error) errors.dailyCap = daily.error

@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="T extends object">
 import type { ApiError } from '../api'
 import { DASH } from '../format'
+import { t } from '../i18n'
 import GwEmpty from './GwEmpty.vue'
 
 // A table with its loading, empty, and error states built in.
@@ -63,7 +64,7 @@ function keyOf(row: T): string {
 /** The phone's second line: "label value" pairs. Each pair stays on one line, with its "·" in front. */
 function subLine(row: T): string[] {
   if (props.phoneSub) return props.phoneSub(row).map((part, i) => `${i > 0 ? '· ' : ''}${part}`)
-  return props.columns.filter((c, i) => i > 0 && c.phone !== 'main').map((c, i) => `${i > 0 ? '· ' : ''}${c.label} ${text(row, c)}`)
+  return props.columns.filter((c, i) => i > 0 && c.phone !== 'main').map((c, i) => `${i > 0 ? '· ' : ''}${t(c.label)} ${text(row, c)}`)
 }
 
 function onRowClick(row: T) {
@@ -86,7 +87,7 @@ function onRetry() {
   <div class="gw-table">
     <div v-if="error" class="state error" role="alert">
       <p><span class="mark" aria-hidden="true" />{{ error.message }} <span class="fix">{{ error.fix }}</span></p>
-      <button type="button" class="card-link" @click="onRetry">Retry</button>
+      <button type="button" class="card-link" @click="onRetry">{{ t('Retry') }}</button>
     </div>
     <GwEmpty v-else-if="!loading && rows.length === 0" :text="emptyText"><slot name="empty" /></GwEmpty>
     <div v-else class="table-wrap">
@@ -101,7 +102,7 @@ function onRetry() {
               :class="{ n: c.numeric, sub: c.phone !== 'main' && c !== columns[0] }"
               :style="c.width ? { width: c.width } : undefined"
             >
-              {{ c.label }}
+              {{ t(c.label) }}
             </th>
           </tr>
         </thead>

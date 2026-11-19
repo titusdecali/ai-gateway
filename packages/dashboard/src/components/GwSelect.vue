@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
+import { t } from '../i18n'
 
 // The dropdown for every choice in the dashboard. No native <select> anywhere.
 // It follows the "select-only combobox" pattern: focus stays on the button, the list shows the
@@ -147,7 +148,7 @@ onBeforeUnmount(hide)
       @click="onToggle"
       @keydown="onKeydown"
     >
-      <span class="value" :class="{ placeholder: !selected }">{{ selected ? selected.label : placeholder }}</span>
+      <span class="value" :class="{ placeholder: !selected }">{{ selected ? selected.label : t(placeholder) }}</span>
       <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
     </button>
     <ul v-show="open" :id="listId" ref="list" class="list" role="listbox" :aria-labelledby="buttonId" tabindex="-1">

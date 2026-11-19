@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api, ApiError, runCall, TIERS, type CallAttempt, type GatewayToken, type LogRow, type Namespace, type NewGatewayToken, type RunAnswer, type User } from '../../api'
 import GwAttemptTrail from '../../components/GwAttemptTrail.vue'
@@ -6,7 +7,7 @@ import GwButton from '../../components/GwButton.vue'
 import GwCopy from '../../components/GwCopy.vue'
 import GwField from '../../components/GwField.vue'
 import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
-import { count, DASH, duration, money, shortTime } from '../../format'
+import { count, DASH, duration, money, plural, shortTime } from '../../format'
 import { snippets, type SnippetLang } from './snippets'
 
 // Step 5: a token for the admin, shown once, with code that uses it, and a test call sent from
@@ -34,7 +35,7 @@ const logMissing = ref(false)
 watch(() => props.namespaces, (list) => { if (!namespace.value && list[0]) namespace.value = list[0].name })
 
 const namespaceOptions = computed<GwOption[]>(() => props.namespaces.map((n) => ({ value: n.name, label: n.name })))
-const tierOptions: GwOption[] = TIERS.map((t) => ({ value: t, label: t }))
+const tierOptions: GwOption[] = TIERS.map((id) => ({ value: id, label: id }))
 const origin = typeof location === 'undefined' ? '' : location.origin
 const code = computed(() => token.value && namespace.value ? snippets(lang.value, { origin, token: token.value.token, namespace: namespace.value, tier: tier.value }) : '')
 const LANGS: { id: SnippetLang; label: string }[] = [{ id: 'curl', label: 'curl' }, { id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }]
@@ -112,29 +113,29 @@ onBeforeUnmount(() => { token.value = null })
 <template>
   <div class="step-form wide">
     <p v-if="tokens.length > 0 && !token" class="muted">
-      This gateway has {{ count(tokens.length) }} {{ tokens.length === 1 ? 'token' : 'tokens' }}. A token is shown only once, when it is made, so make a new one here for the test call.
+      {{ t('This gateway has {tokens}. A token is shown only once, when it is made, so make a new one here for the test call.', { tokens: plural(tokens.length, 'token') }) }}
     </p>
 
     <form v-if="!token" class="step-form" novalidate @submit.prevent="onCreate">
       <div class="pair">
-        <GwField v-slot="{ id }" label="Token label">
+        <GwField v-slot="{ id }" :label="t('Token label')">
           <input :id="id" v-model="label" class="input" type="text" autocomplete="off" maxlength="200">
         </GwField>
-        <GwField v-slot="{ id, describedBy }" label="Namespace" hint="The token can call in this namespace only.">
-          <GwSelect :id="id" v-model="namespace" :options="namespaceOptions" placeholder="Choose a namespace" :aria-describedby="describedBy" />
+        <GwField v-slot="{ id, describedBy }" :label="t('Namespace')" :hint="t('The token can call in this namespace only.')">
+          <GwSelect :id="id" v-model="namespace" :options="namespaceOptions" :placeholder="t('Choose a namespace')" :aria-describedby="describedBy" />
         </GwField>
       </div>
       <p v-if="createError" class="form-error" role="alert">{{ createError.message }} <span>{{ createError.fix }}</span></p>
       <div class="actions">
-        <GwButton variant="primary" type="submit" :busy="creating" :disabled="!namespace">Make token</GwButton>
-        <span class="muted">A token for you, {{ user.name }}, with no cap and no expiry.</span>
+        <GwButton variant="primary" type="submit" :busy="creating" :disabled="!namespace">{{ t('Make token') }}</GwButton>
+        <span class="muted">{{ t('A token for you, {name}, with no cap and no expiry.', { name: user.name }) }}</span>
       </div>
     </form>
 
     <template v-else>
       <div class="secret">
         <div class="secret-head">
-          <p><strong>Your token</strong> <span class="muted">This is the only time it is shown. Copy it now.</span></p>
+          <p><strong>{{ t('Your token') }}</strong> <span class="muted">{{ t('This is the only time it is shown. Copy it now.') }}</span></p>
           <GwCopy :text="token.token" label="Copy token" />
         </div>
         <code class="secret-value">{{ token.token }}</code>
@@ -142,44 +143,44 @@ onBeforeUnmount(() => { token.value = null })
 
       <div class="code-block">
         <div class="code-head">
-          <div class="segmented" role="group" aria-label="Code language">
+          <div class="segmented" role="group" :aria-label="t('Code language')">
             <button v-for="l in LANGS" :key="l.id" type="button" :aria-pressed="lang === l.id" @click="onLang(l.id)">{{ l.label }}</button>
           </div>
           <GwCopy :text="code" label="Copy code" />
         </div>
         <pre><code>{{ code }}</code></pre>
-        <p v-if="lang !== 'curl'" class="muted note">Set GW_TOKEN to the token above. Any OpenAI-compatible client works: the gateway reads the namespace and the tier from the headers.</p>
+        <p v-if="lang !== 'curl'" class="muted note">{{ t('Set GW_TOKEN to the token above. Any OpenAI-compatible client works: the gateway reads the namespace and the tier from the headers.') }}</p>
       </div>
 
       <div class="test-row">
-        <GwField v-slot="{ id }" label="Tier">
+        <GwField v-slot="{ id }" :label="t('Tier')">
           <GwSelect :id="id" v-model="tier" :options="tierOptions" />
         </GwField>
-        <GwButton variant="primary" :busy="calling" @click="onTestCall">Send a test call</GwButton>
+        <GwButton variant="primary" :busy="calling" @click="onTestCall">{{ t('Send a test call') }}</GwButton>
       </div>
 
       <div aria-live="polite" class="call-result">
         <p v-if="callError" class="form-error" role="alert">{{ callError.message }} <span>{{ callError.fix }}</span></p>
         <div v-if="answer" class="answer">
-          <p class="answer-label muted">The answer from <span class="mono">{{ answer.model }}</span></p>
+          <p class="answer-label muted">{{ t('The answer from') }} <span class="mono">{{ answer.model }}</span></p>
           <p class="answer-text">{{ answer.output.text }}</p>
         </div>
         <div v-if="logRow" class="log">
-          <p class="answer-label muted">The log row for this call</p>
+          <p class="answer-label muted">{{ t('The log row for this call') }}</p>
           <dl class="log-row">
-            <div><dt>Time</dt><dd class="num">{{ shortTime(logRow.time) }}</dd></div>
-            <div><dt>Namespace</dt><dd class="mono">{{ logRow.namespace ?? DASH }}</dd></div>
-            <div><dt>Status</dt><dd><span class="pill" :class="logRow.status === 'ok' ? 'pos' : 'neg'">{{ logRow.status }}</span></dd></div>
-            <div><dt>Tokens</dt><dd class="num">{{ count(logRow.input_tokens) }} in, {{ count(logRow.output_tokens) }} out</dd></div>
-            <div><dt>Cost</dt><dd class="num money">{{ money(logRow.cost_usd) }}</dd></div>
-            <div><dt>Latency</dt><dd class="num">{{ duration(logRow.latency_ms) }}</dd></div>
+            <div><dt>{{ t('Time') }}</dt><dd class="num">{{ shortTime(logRow.time) }}</dd></div>
+            <div><dt>{{ t('Namespace') }}</dt><dd class="mono">{{ logRow.namespace ?? DASH }}</dd></div>
+            <div><dt>{{ t('Status') }}</dt><dd><span class="pill" :class="logRow.status === 'ok' ? 'pos' : 'neg'">{{ logRow.status }}</span></dd></div>
+            <div><dt>{{ t('Tokens') }}</dt><dd class="num">{{ t('{input} in, {output} out', { input: count(logRow.input_tokens), output: count(logRow.output_tokens) }) }}</dd></div>
+            <div><dt>{{ t('Cost') }}</dt><dd class="num money">{{ money(logRow.cost_usd) }}</dd></div>
+            <div><dt>{{ t('Latency') }}</dt><dd class="num">{{ duration(logRow.latency_ms) }}</dd></div>
           </dl>
           <div class="trail-row">
-            <span class="muted">Attempts</span>
+            <span class="muted">{{ t('Attempts') }}</span>
             <GwAttemptTrail :attempts="logRow.attempts" />
           </div>
         </div>
-        <p v-else-if="logMissing" class="muted">The log row has not been written yet. It shows in Logs once the gateway writes it.</p>
+        <p v-else-if="logMissing" class="muted">{{ t('The log row has not been written yet. It shows in Logs once the gateway writes it.') }}</p>
       </div>
     </template>
   </div>

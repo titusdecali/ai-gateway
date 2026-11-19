@@ -3,17 +3,21 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { NavMeta } from '../router'
 import { session, signOut } from '../session'
+import { t } from '../i18n'
+import GwLangToggle from './GwLangToggle.vue'
 import GwMark from './GwMark.vue'
+import GwThemeToggle from './GwThemeToggle.vue'
 
 // The frame of every screen.
 //
-// The face of this product: the gate mark (two posts and a bar, in ink) beside the name
-// "AI Gateway" and this gateway's host, at the top of the sidebar or the top bar. The chrome holds
-// no colour. Money figures are the only bold numbers.
+// The face of this product: the doorway mark (a solid arch with an open door) beside the name
+// "AI Gateway" and this gateway's host, at the top of the sidebar or the top bar. Every selection
+// is marked by one thin accent line: the active nav item on its left edge, a tab under its label.
+// Figures are set in the mono face so digits stack.
 //
 // Two layouts:
-// - default: the "open plane" shell. A 256px labelled sidebar on the page ground with no line
-//   between it and the canvas, no top bar, the canvas fluid with 32px padding. Nav comes from the
+// - default: a 256px labelled sidebar on the panel surface with one hairline between it and the
+//   canvas, no top bar, the canvas fluid with 32px padding. Nav comes from the
 //   routes with `meta.nav` (router.ts). Under 861px the sidebar folds into a 48px top bar with the
 //   screen's name and a menu button that opens the nav as a full-screen sheet.
 // - plain: no sidebar. A 56px top bar over a centred column, for sign-in and the setup wizard,
@@ -30,7 +34,7 @@ const signingOut = ref(false)
 
 const host = typeof location === 'undefined' ? '' : location.host
 const user = computed(() => session.state?.user ?? null)
-const title = computed(() => route.meta.title ?? 'AI Gateway')
+const title = computed(() => (route.meta.title ? t(route.meta.title) : 'AI Gateway'))
 
 interface NavItem { path: string; nav: NavMeta }
 const groups = computed(() => {
@@ -79,9 +83,13 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
         <span class="name">AI Gateway</span>
         <span class="host">{{ host }}</span>
       </div>
-      <div v-if="user" class="who">
-        <span class="person">{{ user.name }}</span>
-        <button type="button" class="btn ghost" :disabled="signingOut" @click="onSignOut">Sign out</button>
+      <div class="who">
+        <template v-if="user">
+          <span class="person">{{ user.name }}</span>
+          <button type="button" class="btn ghost" :disabled="signingOut" @click="onSignOut">{{ t('Sign out') }}</button>
+        </template>
+        <GwLangToggle />
+        <GwThemeToggle />
       </div>
     </header>
     <main class="column">
@@ -93,7 +101,9 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
     <div class="phone-bar">
       <GwMark />
       <span class="phone-title">{{ title }}</span>
-      <button type="button" class="btn ghost menu-toggle" aria-controls="gw-nav" :aria-expanded="menuOpen" @click="onMenuToggle">Menu</button>
+      <GwLangToggle />
+      <GwThemeToggle />
+      <button type="button" class="btn ghost menu-toggle" aria-controls="gw-nav" :aria-expanded="menuOpen" @click="onMenuToggle">{{ t('Menu') }}</button>
     </div>
     <aside id="gw-nav" class="sidebar" :class="{ open: menuOpen }">
       <div class="brand">
@@ -102,16 +112,16 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
           <span class="name">AI Gateway</span>
           <span class="host">{{ host }}</span>
         </div>
-        <button type="button" class="btn ghost sheet-close" aria-label="Close the menu" @click="onMenuClose">
+        <button type="button" class="btn ghost sheet-close" :aria-label="t('Close the menu')" @click="onMenuClose">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
         </button>
       </div>
-      <nav aria-label="Main">
+      <nav :aria-label="t('Main')">
         <div v-for="g in groups" :key="g.name" class="group">
-          <p v-if="g.name" class="group-label">{{ g.name }}</p>
+          <p v-if="g.name" class="group-label">{{ t(g.name) }}</p>
           <RouterLink v-for="item in g.items" :key="item.path" :to="item.path" class="nav-item">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path :d="item.nav.icon" /></svg>
-            <span>{{ item.nav.label }}</span>
+            <span>{{ t(item.nav.label) }}</span>
           </RouterLink>
         </div>
       </nav>
@@ -119,12 +129,13 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
         <span class="avatar" aria-hidden="true">{{ initial }}</span>
         <span class="user-text">
           <span class="person">{{ user.name }}</span>
-          <span class="role">{{ user.role }}</span>
+          <span class="role">{{ t(user.role) }}</span>
         </span>
-        <button type="button" class="btn ghost" :disabled="signingOut" @click="onSignOut">Sign out</button>
+        <button type="button" class="btn ghost" :disabled="signingOut" @click="onSignOut">{{ t('Sign out') }}</button>
       </div>
     </aside>
     <main class="canvas">
+      <div class="in-canvas"><GwLangToggle /><GwThemeToggle /></div>
       <slot />
     </main>
   </div>
@@ -148,7 +159,7 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
 .brand-text { display: grid; min-width: 0; line-height: 18px; }
 .brand-text .host { font-size: var(--fs-small); }
 .nav-item { margin: 1px 0; }
-.nav-item.router-link-active { background: var(--active); color: var(--text); }
+.nav-item.router-link-active { background: var(--active); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
 .nav-item svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
 .group + .group { margin-top: 24px; }
 .group-label { margin: 0 8px 8px; font-size: var(--fs-small); color: var(--muted); }
@@ -158,6 +169,11 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
 .user-text .person { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .role { color: var(--muted); font-size: var(--fs-small); text-transform: capitalize; }
 .user-row .btn { height: 32px; padding: 0 8px; }
+/* The theme button sits in the top right corner of the canvas, in the 32px of padding above the
+   page's own title row, so it never meets a page's action button or a long name in the sidebar. */
+.canvas { position: relative; }
+.in-canvas { position: absolute; top: 4px; right: var(--pad); display: flex; align-items: center; gap: 4px; }
+.in-canvas :deep(.theme-toggle) { width: 28px; height: 28px; }
 .phone-bar, .sheet-close { display: none; }
 
 @media (max-width: 860px) {
@@ -165,6 +181,8 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
   .app { grid-template-rows: auto 1fr; align-content: start; }
   .phone-bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 8px 0 16px; background: var(--ground); }
   .phone-title { flex: 1; font-weight: 600; }
+  /* the phone bar has its own theme button */
+  .in-canvas { display: none; }
   .sheet-close { display: inline-flex; width: 36px; padding: 0; margin-left: auto; }
   .sheet-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
   .sidebar { padding: 8px 16px 16px; }

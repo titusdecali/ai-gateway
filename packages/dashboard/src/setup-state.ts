@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { api, type CatalogModel, type GatewayState, type GatewayToken, type LogRow, type Namespace, type Page, type ProviderKey } from './api'
 
 // The setup wizard's steps, worked out from the gateway's real state. Nothing about the wizard is
@@ -40,11 +41,12 @@ const usableKey = (k: ProviderKey) => k.status === 'active' || k.status === 'dra
 
 function list(names: string[], max = 3): string {
   if (names.length <= max) return names.join(', ')
-  return `${names.slice(0, max).join(', ')} and ${names.length - max} more`
+  return t('{names} and {n} more', { names: names.slice(0, max).join(', '), n: names.length - max })
 }
 
 export function keySummary(k: ProviderKey): string {
-  return k.last4 ? `${providerName(k.provider)} key "${k.label}", ending in ${k.last4}` : `${providerName(k.provider)} key "${k.label}"`
+  const provider = providerName(k.provider)
+  return k.last4 ? t('{provider} key "{label}", ending in {last4}', { provider, label: k.label, last4: k.last4 }) : t('{provider} key "{label}"', { provider, label: k.label })
 }
 
 /** Which steps are done, which one is next, and a one-line result for each done step. */
@@ -62,18 +64,18 @@ export function setupProgress(input: SetupInput): SetupProgress {
   const user = input.state.user
   const lastCall = input.answeredCalls[0]
   const summaries: Record<StepId, string> = {
-    claim: user ? `Signed in as ${user.name} (${user.email}).` : 'The first admin exists.',
-    key: keys.length === 0 ? '' : keys.length === 1 ? `${keySummary(keys[0]!)}.` : `${keySummary(keys[0]!)}, and ${keys.length - 1} more.`,
-    models: `${active.length} of ${live.length} ${live.length === 1 ? 'model' : 'models'} approved.`,
-    namespace: input.namespaces.length === 1 ? `The namespace ${input.namespaces[0]!.name} exists.` : `The namespaces ${list(input.namespaces.map((n) => n.name))} exist.`,
-    call: lastCall ? `A call in ${lastCall.namespace ?? 'a namespace'} came back from ${lastCall.model ?? 'a model'}.` : '',
+    claim: user ? t('Signed in as {name} ({email}).', { name: user.name, email: user.email }) : t('The first admin exists.'),
+    key: keys.length === 0 ? '' : keys.length === 1 ? t('{key}.', { key: keySummary(keys[0]!) }) : t('{key}, and {n} more.', { key: keySummary(keys[0]!), n: keys.length - 1 }),
+    models: t(live.length === 1 ? '{active} of {live} model approved.' : '{active} of {live} models approved.', { active: active.length, live: live.length }),
+    namespace: input.namespaces.length === 1 ? t('The namespace {name} exists.', { name: input.namespaces[0]!.name }) : t('The namespaces {names} exist.', { names: list(input.namespaces.map((n) => n.name)) }),
+    call: lastCall ? t('A call in {namespace} came back from {model}.', { namespace: lastCall.namespace ?? t('a namespace'), model: lastCall.model ?? t('a model') }) : '',
   }
   const current = ORDER.find((id) => !done[id]) ?? null
   return {
     current,
     done: ORDER.filter((id) => done[id]).length,
     steps: ORDER.map((id) => ({
-      id, title: STEP_TITLES[id],
+      id, title: t(STEP_TITLES[id]),
       status: done[id] ? 'done' : id === current ? 'current' : 'locked',
       summary: done[id] ? summaries[id] : '',
     })),

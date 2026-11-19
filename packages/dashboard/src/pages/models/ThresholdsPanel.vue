@@ -4,6 +4,7 @@ import { api, ApiError } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwField from '../../components/GwField.vue'
 import GwPanel from '../../components/GwPanel.vue'
+import { t } from '../../i18n'
 import { thresholdsRequest, type Thresholds } from '../../models-logic'
 
 // The three numbers that decide which models the speed tiers may use. Scores run from 0 to 100.
@@ -18,8 +19,8 @@ const saved = ref('')
 
 watch(() => props.open, (open) => {
   if (!open) return
-  const t = props.thresholds
-  form.value = { fastCheapMinSpeed: String(t?.fastCheapMinSpeed ?? ''), fastSmartMinSpeed: String(t?.fastSmartMinSpeed ?? ''), fastSmartMinQuality: String(t?.fastSmartMinQuality ?? '') }
+  const th = props.thresholds
+  form.value = { fastCheapMinSpeed: String(th?.fastCheapMinSpeed ?? ''), fastSmartMinSpeed: String(th?.fastSmartMinSpeed ?? ''), fastSmartMinQuality: String(th?.fastSmartMinQuality ?? '') }
   errors.value = {}
   apiError.value = null
   saved.value = ''
@@ -33,7 +34,7 @@ async function onSubmit() {
   apiError.value = null
   try {
     await api('/tiers/thresholds', { method: 'PUT', body: r.body })
-    saved.value = `Saved. fast-cheap needs speed ${r.body.fastCheapMinSpeed}. fast-smart needs speed ${r.body.fastSmartMinSpeed} and quality ${r.body.fastSmartMinQuality}.`
+    saved.value = t('Saved. fast-cheap needs speed {cheapSpeed}. fast-smart needs speed {smartSpeed} and quality {smartQuality}.', { cheapSpeed: r.body.fastCheapMinSpeed, smartSpeed: r.body.fastSmartMinSpeed, smartQuality: r.body.fastSmartMinQuality })
     emit('saved')
   } catch (e) {
     if (e instanceof ApiError) apiError.value = e
@@ -47,20 +48,20 @@ function onClose() { emit('close') }
 </script>
 
 <template>
-  <GwPanel :open="open" title="Tier thresholds" description="Scores run from 0 to 100. A model must reach the number to be used in the tier." @close="onClose">
+  <GwPanel :open="open" :title="t('Tier thresholds')" :description="t('Scores run from 0 to 100. A model must reach the number to be used in the tier.')" @close="onClose">
     <form class="panel-form" novalidate @submit.prevent="onSubmit">
-      <GwField v-slot="{ id, describedBy }" label="fast-cheap: lowest speed" hint="Models slower than this are left out of fast-cheap." :error="errors.fastCheapMinSpeed">
+      <GwField v-slot="{ id, describedBy }" :label="t('fast-cheap: lowest speed')" :hint="t('Models slower than this are left out of fast-cheap.')" :error="errors.fastCheapMinSpeed">
         <input :id="id" v-model="form.fastCheapMinSpeed" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
       </GwField>
-      <GwField v-slot="{ id, describedBy }" label="fast-smart: lowest speed" hint="Models slower than this are left out of fast-smart." :error="errors.fastSmartMinSpeed">
+      <GwField v-slot="{ id, describedBy }" :label="t('fast-smart: lowest speed')" :hint="t('Models slower than this are left out of fast-smart.')" :error="errors.fastSmartMinSpeed">
         <input :id="id" v-model="form.fastSmartMinSpeed" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
       </GwField>
-      <GwField v-slot="{ id, describedBy }" label="fast-smart: lowest quality" hint="Models of lower quality are left out of fast-smart." :error="errors.fastSmartMinQuality">
+      <GwField v-slot="{ id, describedBy }" :label="t('fast-smart: lowest quality')" :hint="t('Models of lower quality are left out of fast-smart.')" :error="errors.fastSmartMinQuality">
         <input :id="id" v-model="form.fastSmartMinQuality" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
       </GwField>
       <p v-if="apiError" class="form-error" role="alert">{{ apiError.message }} <span class="fix">{{ apiError.fix }}</span></p>
       <p class="saved" role="status" aria-live="polite">{{ saved }}</p>
-      <div class="form-actions"><GwButton variant="primary" type="submit" :busy="busy">Save thresholds</GwButton></div>
+      <div class="form-actions"><GwButton variant="primary" type="submit" :busy="busy">{{ t('Save thresholds') }}</GwButton></div>
     </form>
   </GwPanel>
 </template>

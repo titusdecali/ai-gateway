@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { ref } from 'vue'
 import { api, ApiError } from '../../api'
 import GwButton from '../../components/GwButton.vue'
@@ -19,9 +20,9 @@ const missing = ref<Record<'code' | 'name' | 'email', string | null>>({ code: nu
 
 function checkFilled(): boolean {
   missing.value = {
-    code: code.value.trim() ? null : 'Enter the setup code from the server log.',
-    name: name.value.trim() ? null : 'Enter your name.',
-    email: email.value.trim() ? null : 'Enter your email address.',
+    code: code.value.trim() ? null : t('Enter the setup code from the server log.'),
+    name: name.value.trim() ? null : t('Enter your name.'),
+    email: email.value.trim() ? null : t('Enter your email address.'),
   }
   return !missing.value.code && !missing.value.name && !missing.value.email
 }
@@ -46,8 +47,8 @@ async function onClaim() {
 <template>
   <form class="step-form" novalidate @submit.prevent="onClaim">
     <GwField
-      v-slot="{ id, describedBy, invalid }" label="Setup code"
-      hint="Printed in the server log when the gateway starts. It works for 24 hours."
+      v-slot="{ id, describedBy, invalid }" :label="t('Setup code')"
+      :hint="t('Printed in the server log when the gateway starts. It works for 24 hours.')"
       :error="missing.code ?? (error?.code === 'forbidden' || error?.code === 'setup_done' ? error : null)"
     >
       <input
@@ -56,10 +57,10 @@ async function onClaim() {
       >
     </GwField>
     <div class="pair">
-      <GwField v-slot="{ id, describedBy, invalid }" label="Your name" :error="missing.name">
+      <GwField v-slot="{ id, describedBy, invalid }" :label="t('Your name')" :error="missing.name">
         <input :id="id" v-model="name" class="input" type="text" autocomplete="name" required :aria-describedby="describedBy" :aria-invalid="invalid">
       </GwField>
-      <GwField v-slot="{ id, describedBy, invalid }" label="Your email" :error="missing.email">
+      <GwField v-slot="{ id, describedBy, invalid }" :label="t('Your email')" :error="missing.email">
         <input :id="id" v-model="email" class="input" type="email" autocomplete="email" inputmode="email" required :aria-describedby="describedBy" :aria-invalid="invalid">
       </GwField>
     </div>
@@ -67,8 +68,8 @@ async function onClaim() {
       {{ error.message }} <span>{{ error.fix }}</span>
     </p>
     <div class="actions">
-      <GwButton variant="primary" type="submit" :busy="busy">Claim and sign in</GwButton>
-      <span class="muted">You become the first admin.</span>
+      <GwButton variant="primary" type="submit" :busy="busy">{{ t('Claim and sign in') }}</GwButton>
+      <span class="muted">{{ t('You become the first admin.') }}</span>
     </div>
   </form>
 </template>

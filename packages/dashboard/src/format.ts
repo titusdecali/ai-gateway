@@ -1,5 +1,7 @@
 // Number and money formatting. Every figure on every screen goes through these.
 // A missing value prints as a dash (DASH); a real zero prints as a zero.
+// Digits, separators and the dollar sign are the same in English and Korean. Words and dates follow the language.
+import { dateTag, t } from './i18n'
 
 export const DASH = '—'
 
@@ -39,15 +41,24 @@ export function duration(ms: number | null | undefined): string {
   return `${(ms / 1000).toFixed(1)} s`
 }
 
-/** "1 model", "3 models". */
+/**
+ * "1 model", "3 models". In Korean the whole phrase is looked up as "{n} models", because the
+ * counter word and the word order differ by noun ("모델 3개", "호출 3건").
+ */
 export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${count(n)} ${n === 1 ? one : many}`
+  return t(`{n} ${n === 1 ? one : many}`, { n: count(n) })
+}
+
+/** A day as "18 Nov", or "11월 18일" in Korean. */
+export function shortDate(ms: number, opts: { utc?: boolean } = {}): string {
+  return new Date(ms).toLocaleDateString(dateTag(), { day: 'numeric', month: 'short', ...(opts.utc ? { timeZone: 'UTC' } : {}) })
 }
 
 /** A time as "14:52" today, or "18 Nov 14:52" on another day. */
 export function shortTime(ms: number, now = Date.now()): string {
   const d = new Date(ms)
   const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  const tag = dateTag()
   if (new Date(now).toDateString() === d.toDateString()) return time
-  return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${time}`
+  return `${d.toLocaleDateString(tag, { day: 'numeric', month: 'short' })} ${time}`
 }

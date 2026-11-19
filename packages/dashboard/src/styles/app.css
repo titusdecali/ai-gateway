@@ -3,35 +3,42 @@
    Use the tokens here; do not add new colours in a component. */
 
 /* ---------- tokens: the app sheet "Achromatic ledger", seed 902699218 (.taste-skill/sheet.md) ----------
-   The chrome holds no colour. Money and counts are set in ink. The one data hue (--data) marks the main
-   data element. The only other hue is a small signal where a figure changed. */
+   Money and counts are set in ink. One blue (--accent, the same hue as --data) marks the main data
+   element and the thing a person acts on: the primary button, the active nav item, the selected tab,
+   a switch that is on, and the focus ring. The greys lean slightly cool so they sit with that blue.
+   The only other hue is a small signal where a figure changed. */
 :root {
-  --ground: #f8f8f8;          /* the page and the sidebar */
+  --ground: #f5f6f8;          /* the page */
   --surface: #ffffff;         /* panels */
-  --raised: #eeeeee;          /* a filled inner well, hover rows */
-  --active: #ededed;          /* the active nav pill */
-  --border: #e6e6e6;          /* panel edges */
-  --rule: #f0f0f0;            /* row rules inside tables */
-  --control: #d4d4d4;         /* inputs and outlined buttons: one step stronger */
+  --raised: #eceef2;          /* a filled inner well, hover rows */
+  --active: #e6eefb;          /* the active nav pill: a tint of the accent */
+  --border: #e1e4e9;          /* panel edges */
+  --rule: #eef0f3;            /* row rules inside tables */
+  --control: #cdd2da;         /* inputs and outlined buttons: one step stronger */
   --text: #0a0a0a;
-  --muted: #6b6b6b;           /* secondary text and labels, 5.3:1 on white */
-  --faint: #6b6b6b;           /* placeholders: the lightest grey that holds 4.5:1 on white */
-  --accent: #141414;          /* focus rings and the selected thing: ink, not a brand colour */
+  --muted: #5f6672;           /* secondary text and labels, 5.9:1 on white */
+  --faint: #5f6672;           /* placeholders: holds 4.5:1 on white and on the ground */
+  --accent: #1d5fbf;          /* focus rings and the selected thing; white on it is 6.1:1 */
   --data: #1d5fbf;            /* the one chart hue, on the main data element only */
-  --primary: #141414;         /* the one primary action is near-black */
+  --primary: var(--accent);   /* the one primary action */
   --primary-ink: #ffffff;
-  --secondary-bg: #e5e5e5;    /* the grey pill secondary button */
+  --secondary-bg: #e4e7ec;    /* the grey pill secondary button */
   --positive: #2e7d32; --negative: #c4242a; --warning: #92400e;
   --pill-positive-bg: #dcfae5; --pill-positive-ink: #04250e;
   --pill-negative-bg: #ffedea; --pill-negative-ink: #831c1e;
   --pill-warning-bg: #fffbeb; --pill-warning-ink: #92400e;
-  --pill-neutral-bg: #eeeeee; --pill-neutral-ink: #3d3d3d;
-  --chart-1: #141414; --chart-2: #8a8a8a; --chart-3: var(--data); --chart-muted: #cfcfcf;
+  --pill-neutral-bg: #eceef2; --pill-neutral-ink: #3a3f47;
+  --chart-1: #141414; --chart-2: #8a8a8a; --chart-3: var(--data); --chart-muted: #cdd2da;
   --chart-mark: var(--text);
+  /* Eight namespace colours for the chart by namespace. One per colour family, so no two are close:
+     blue, gold, purple, green, pink, ink, orange, brown. Ink (near black here, white in the dark
+     theme) stands in for a second blue-green, which read too close to the green. The largest
+     namespaces get the first colours, so gold and orange are never the two biggest. */
+  --cat-1: #1d5fbf; --cat-2: #c29500; --cat-3: #7c3aed; --cat-4: #1f8a44; --cat-5: #d6247f; --cat-6: #1a1a1a; --cat-7: #dd5a0b; --cat-8: #8b5e34;
   --switch-knob: #ffffff; --switch-knob-on: #ffffff;  /* the switch knob, off and on */
-  --switch-off: #8f8f8f;      /* the off track: a white knob on it holds 3:1, so the switch reads when off */
+  --switch-off: #878d98;      /* the off track: a white knob on it holds 3:1, so the switch reads when off */
   --chart-span: 0.06;
-  --grid: #e5e5e5;
+  --grid: #e4e7ec;
   --axis-ink: var(--muted);
   --ink: var(--text);
   --shadow-float: 0 8px 28px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);  /* menus, panels, toasts only */
@@ -56,22 +63,25 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --t-press: 120ms; --t-hover: 150ms; --t-ui: 200ms;
 }
-/* dark: the same roles on one true-neutral ground; elevation by lightness; two greys that read apart */
+/* dark: the "Data terminal" app sheet, seed 575502411, and the default theme (theme.ts). A screen read
+   in long sessions: panels a step darker than the ground, figures in the mono face, and every
+   selection marked by one thin accent line. The accent stays under 3% of the screen. */
 :root[data-theme="dark"] {
-  --ground: #000000; --surface: #111111; --raised: #222222; --active: #222222;
-  --border: #2e2e2e; --rule: #1c1c1c; --control: #444444;
-  --text: #ffffff; --muted: #b4b4b4; --faint: #949494;
-  --accent: #ffffff; --data: #6b9ce6;
-  --primary: #ffffff; --primary-ink: #000000; --secondary-bg: #262626;
+  --ground: #171719; --surface: #131217; --raised: #212023; --active: #1d1d21;
+  --border: #26262a; --rule: #1d1c21; --control: #3a3a3e;
+  --text: #ffffff; --muted: #9a9ca2; --faint: #8a8c92;   /* #9a9ca2 is 6.6:1 on the panel */
+  --accent: #5b9be6; --data: #5b9be6;
+  --primary: var(--accent); --primary-ink: #04101f; --secondary-bg: #26262a;
   --positive: #3fc07a; --negative: #e5566f; --warning: #e5a93b;
   --pill-positive-bg: #172a1d; --pill-positive-ink: #3fc07a;
   --pill-negative-bg: #2c1a20; --pill-negative-ink: #e5566f;
   --pill-warning-bg: #2b2414; --pill-warning-ink: #e5a93b;
-  --pill-neutral-bg: #222222; --pill-neutral-ink: #ffffff;
-  --chart-1: #ffffff; --chart-2: #8a8a8a; --chart-muted: #4a4a4a; --grid: #2b2b2b;
+  --pill-neutral-bg: #212023; --pill-neutral-ink: #d6d6d9;
+  --chart-1: #ffffff; --chart-2: #8a8a8a; --chart-muted: #55565c; --grid: #26262a;
   --chart-span: 0.12;
-  --switch-knob: #b4b4b4; --switch-knob-on: #000000;  /* grey knob on the #444 track; black knob on the white track */
-  --switch-off: #444444;
+  --cat-1: #5b9be6; --cat-2: #e6c04a; --cat-3: #a78bfa; --cat-4: #5fcf80; --cat-5: #f472b6; --cat-6: #f2f2f3; --cat-7: #f08c3a; --cat-8: #b08968;
+  --switch-knob: #9a9ca2; --switch-knob-on: #04101f;  /* grey knob on the off track; dark knob on the blue track */
+  --switch-off: #3a3a3e;
   --shadow-float: 0 8px 28px rgba(0, 0, 0, 0.6);
   --scrim: rgba(0, 0, 0, 0.6);
 }
@@ -87,13 +97,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
 a { color: inherit; text-decoration: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .num, table, .kpi-value { font-variant-numeric: tabular-nums; }
+/* figures in the mono face, so digits stack down a column and across a row of totals */
+.num, td.n, .kpi-value { font-family: var(--font-mono); letter-spacing: -0.01em; }
+/* the small words under or beside a figure stay in the text face, so "0.30% errors" fits one line */
+.num .sub, td.n .sub, .num .other, .num .calls { font-family: var(--font); letter-spacing: 0; }
 .mono { font-family: var(--font-mono); font-size: 13px; overflow-wrap: anywhere; }
 .muted { color: var(--muted); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* ---------- shell: sidebar + canvas ---------- */
 .app { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 100svh; }
-.sidebar { position: sticky; top: 0; height: 100svh; display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; overflow: auto; }
+.sidebar { position: sticky; top: 0; height: 100svh; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; overflow: auto; }
 .sidebar .group-label { margin: 20px 8px 6px; font-size: var(--fs-small); color: var(--faint); }
 .nav-item { display: flex; align-items: center; gap: 10px; height: var(--nav-row); padding: 0 8px; border-radius: 8px; color: var(--muted); transition: background-color var(--t-hover) ease, color var(--t-hover) ease; }
 .nav-item svg { width: 16px; height: 16px; flex: none; stroke-width: 1.5; }
@@ -151,7 +165,7 @@ a { color: inherit; text-decoration: none; }
    their value in ink at a lighter weight (a grey value reads as disabled). When the tabs are the per-entity
    breakdown the brief asks for (takings by shop), add .entities: nothing changes but the rule */
 .kpis[role="tablist"] .kpi { position: relative; cursor: pointer; }
-.kpis[role="tablist"] .kpi[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--text); }
+.kpis[role="tablist"] .kpi[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent); }
 .kpis[role="tablist"]:not(.entities) .kpi[aria-selected="true"] .kpi-label { color: var(--text); }
 .kpis[role="tablist"]:not(.entities) .kpi[aria-selected="false"] .kpi-value { color: var(--text); font-weight: 400; }
 
@@ -194,7 +208,7 @@ td .sub { display: block; font-size: var(--fs-small); color: var(--muted); }
 .tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--border); margin-bottom: var(--gap); }
 .tabs a { position: relative; padding: 10px 0; color: var(--muted); transition: color var(--t-hover) ease; }
 .tabs a[aria-selected="true"] { color: var(--text); }
-.tabs a[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--text); }
+.tabs a[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--accent); }
 /* as wide as its options; full width only on a narrow phone */
 .segmented { display: inline-flex; width: max-content; max-width: 100%; padding: 2px; border-radius: 8px; background: var(--raised); }
 .segmented button { height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
@@ -202,7 +216,7 @@ td .sub { display: block; font-size: var(--fs-small); color: var(--muted); }
 .switch { appearance: none; width: 32px; height: 20px; border-radius: 999px; background: var(--switch-off); position: relative; cursor: pointer; transition: background-color var(--t-ui) ease; }
 /* the knob is white on light; on dark the "on" track is white, so the knob turns black there (tokens below) */
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--switch-knob); transition: transform var(--t-ui) var(--ease-out), background-color var(--t-ui) ease; }
-.switch:checked { background: var(--text); } .switch:checked::after { transform: translateX(12px); background: var(--switch-knob-on); }
+.switch:checked { background: var(--accent); } .switch:checked::after { transform: translateX(12px); background: var(--switch-knob-on); }
 
 /* empty and loading states keep the frame; a loading value is a flat grey bar at its real size, with no shimmer */
 .empty { display: grid; place-items: center; min-height: 96px; padding: 16px; border: 1px dashed var(--control); border-radius: var(--radius-control); color: var(--muted); text-align: center; }

@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { createRouter, createWebHistory, type RouteLocationNormalized, type RouteRecordRaw } from 'vue-router'
 import { setUnauthorizedHandler, type Role } from './api'
 import { currentState, refreshState } from './session'
@@ -64,7 +65,7 @@ export function createAppRouter() {
     }
   })
   router.afterEach((to) => {
-    document.title = to.meta.title ? `${to.meta.title} · AI Gateway` : 'AI Gateway'
+    document.title = to.meta.title ? `${t(to.meta.title)} · AI Gateway` : 'AI Gateway'
   })
   setUnauthorizedHandler(() => {
     void refreshState().finally(() => {

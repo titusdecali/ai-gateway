@@ -1,5 +1,5 @@
 // Dev use only. Adds a `fake` provider and a small catalog to a local SQLite database, and prints two tokens.
-// With --demo it also adds 30 days of sample calls for the dashboard (scripts/demo-data.ts):
+// With --demo it also adds 60 days of sample calls for the dashboard (scripts/demo-data.ts):
 //   GW_DEV_FAKE_PROVIDER=1 DATABASE_URL=sqlite:./demo.db GW_MASTER_KEY=<key> pnpm exec tsx scripts/dev-seed.ts --demo
 import { migrate } from '../src/db/migrate'
 import { openSqlite } from '../src/db/open'
@@ -35,13 +35,13 @@ const human = await createToken(db, { label: 'dev human', actorType: 'human', ac
 const agent = await createToken(db, { label: 'dev agent', actorType: 'agent', actorId: 'dev-agent', ownerId: 'dev-user', allowedNamespaces: ['*'] }, now)
 console.log(`HUMAN_TOKEN=${human.token}\nAGENT_TOKEN=${agent.token}`)
 
-// --demo: 30 days of sample calls for looking at the dashboard. See scripts/demo-data.ts.
+// --demo: 60 days of sample calls for looking at the dashboard. See scripts/demo-data.ts.
 if (process.argv.includes('--demo')) {
   const { seedDemo } = await import('./demo-data')
   const { PROVIDERS } = await import('../src/providers')
   try {
     const out = await seedDemo(db, { db, masterKey: mk, providers: PROVIDERS, now: () => now }, now)
-    console.log(`Demo data added: ${out.calls} calls, $${out.spend.toFixed(2)} over 30 days. Sign in as dev@example.com (admin).`)
+    console.log(`Demo data added: ${out.calls} calls, $${out.spend.toFixed(2)} over 60 days. Sign in as dev@example.com (admin).`)
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e))
     process.exitCode = 1

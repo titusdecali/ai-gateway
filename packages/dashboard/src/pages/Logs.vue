@@ -7,7 +7,8 @@ import GwFilters from '../components/GwFilters.vue'
 import GwShell from '../components/GwShell.vue'
 import GwTable, { type GwColumn } from '../components/GwTable.vue'
 import { apiQuery, csvHref, fromQuery, hasScope, rangeText, toQuery } from '../filters'
-import { count, DASH, duration, money } from '../format'
+import { count, DASH, duration, money, plural } from '../format'
+import { t } from '../i18n'
 import { actorName, loadPeople, matchedCalls, shownError, type LogListRow, type Person, type LogPage, type Overview } from '../reports'
 import LogDetail from './logs/LogDetail.vue'
 import { logTime, statusMark } from './logs/log-text'
@@ -152,7 +153,7 @@ function actorText(r: LogListRow): string {
 
 function ownerText(r: LogListRow): string | null {
   const owner = name(r.owner_id)
-  return owner ? `agent of ${owner}` : null
+  return owner ? t('agent of {owner}', { owner }) : null
 }
 
 function tokensText(r: LogListRow): string {
@@ -172,43 +173,46 @@ const columns = computed<GwColumn<LogListRow>[]>(() => [
 
 /** A phone row's second line: where, who and which model, then what it cost and how long it took. */
 function phoneLine(r: LogListRow): string[] {
-  const model = r.model ? r.model.slice(r.model.indexOf('/') + 1) : 'no model'
+  const model = r.model ? r.model.slice(r.model.indexOf('/') + 1) : t('no model')
   return [r.namespace ?? DASH, actorText(r), model, money(r.cost_usd), duration(r.latency_ms)]
 }
 
 const countText = computed(() => {
   if (loading.value) return ''
   const shown = rows.value.length
-  if (total.value === null) return `${count(shown)} shown, newest first`
-  return shown >= total.value ? `${count(total.value)} ${total.value === 1 ? 'call' : 'calls'}` : `${count(shown)} of ${count(total.value)} calls, newest first`
+  if (total.value === null) return t('{n} shown, newest first', { n: count(shown) })
+  return shown >= total.value ? plural(total.value, 'call') : t('{n} of {total} calls, newest first', { n: count(shown), total: count(total.value) })
 })
 
-const emptyText = computed(() => (hasScope(filters.value)
-  ? `No calls in ${rangeText(filters.value).toLowerCase()} match these filters. Clear a filter or widen the time range.`
-  : `No calls in ${rangeText(filters.value).toLowerCase()}. Calls show here as soon as a token makes one.`))
+const emptyText = computed(() => {
+  const range = rangeText(filters.value).toLowerCase()
+  return hasScope(filters.value)
+    ? t('No calls in {range} match these filters. Clear a filter or widen the time range.', { range })
+    : t('No calls in {range}. Calls show here as soon as a token makes one.', { range })
+})
 </script>
 
 <template>
   <GwShell>
     <div class="title-row">
       <div>
-        <h1>Logs</h1>
-        <p class="sub" aria-live="polite">{{ rangeText(filters) }}. Open a call to see its attempts, rule hits and metadata.</p>
+        <h1>{{ t('Logs') }}</h1>
+        <p class="sub" aria-live="polite">{{ t('{range}. Open a call to see its attempts, rule hits and metadata.', { range: rangeText(filters) }) }}</p>
       </div>
-      <a class="btn outline export" :href="exportHref" download>Export CSV</a>
+      <a class="btn outline export" :href="exportHref" download>{{ t('Export CSV') }}</a>
     </div>
 
     <GwFilters />
 
     <div class="toolbar">
       <label class="search">
-        <span class="visually-hidden">Search request ids, purposes and error codes</span>
+        <span class="visually-hidden">{{ t('Search request ids, purposes and error codes') }}</span>
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14" /></svg>
-        <input class="input" type="search" :value="search" placeholder="Request id, purpose or error code" maxlength="100" @input="onSearchInput" />
+        <input class="input" type="search" :value="search" :placeholder="t('Request id, purpose or error code')" maxlength="100" @input="onSearchInput" />
       </label>
       <label class="flagged">
         <input class="switch" type="checkbox" :checked="filters.flagged" @change="onFlagged" />
-        Flagged by a rule
+        {{ t('Flagged by a rule') }}
       </label>
       <span class="count num" aria-live="polite">{{ countText }}</span>
     </div>
@@ -219,7 +223,7 @@ const emptyText = computed(() => (hasScope(filters.value)
       :loading="loading"
       :error="error"
       :empty-text="emptyText"
-      caption="Calls, newest first"
+      :caption="t('Calls, newest first')"
       selectable
       :selected-key="openId"
       :loading-rows="10"
@@ -234,21 +238,21 @@ const emptyText = computed(() => (hasScope(filters.value)
       </template>
       <template #cell-model="{ row }">
         <span :class="{ dash: !row.model }">{{ row.model ?? DASH }}</span>
-        <span v-if="row.attempt_count > 1" class="sub">{{ row.attempt_count }} attempts</span>
+        <span v-if="row.attempt_count > 1" class="sub">{{ plural(row.attempt_count, 'attempt') }}</span>
       </template>
       <template #cell-status="{ row }">
-        <span v-if="statusMark(row).tone === 'none'" class="muted">ok</span>
+        <span v-if="statusMark(row).tone === 'none'" class="ok"><span class="ok-dot" aria-hidden="true" />ok</span>
         <span v-else class="pill" :class="statusMark(row).tone === 'neutral' ? null : statusMark(row).tone">{{ statusMark(row).text }}</span>
       </template>
       <template #empty>
-        <GwButton v-if="hasScope(filters)" variant="outline" @click="onClearFilters">Clear filters</GwButton>
+        <GwButton v-if="hasScope(filters)" variant="outline" @click="onClearFilters">{{ t('Clear filters') }}</GwButton>
       </template>
     </GwTable>
 
     <div v-if="!loading && !error && rows.length" class="foot">
       <p v-if="moreError" class="more-error" role="alert">{{ moreError.message }} {{ moreError.fix }}</p>
-      <GwButton v-if="nextCursor" variant="outline" :busy="loadingMore" @click="onLoadMore">Load {{ PAGE_SIZE }} more</GwButton>
-      <p v-else class="muted">That is every call in this view.</p>
+      <GwButton v-if="nextCursor" variant="outline" :busy="loadingMore" @click="onLoadMore">{{ t('Load {n} more', { n: PAGE_SIZE }) }}</GwButton>
+      <p v-else class="muted">{{ t('That is every call in this view.') }}</p>
     </div>
 
     <LogDetail :id="openId" :people="people" @close="onClose" />

@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import GwButton from '../components/GwButton.vue'
 import GwShell from '../components/GwShell.vue'
-import { plural } from '../format'
+import { count } from '../format'
+import { t } from '../i18n'
 import { pendingCount, type CatalogRow } from '../models-logic'
 import { session } from '../session'
 import { modelsTabsFor, pickTab } from '../tabs'
@@ -38,11 +39,22 @@ function onEmpty(tiers: string[]) { emptyTiers.value = tiers }
 
 const finding = computed(() => {
   if (models.loading.value && !models.data.value) return ''
-  if (models.error.value) return 'The catalog did not load.'
-  if (list.value.length === 0) return 'The catalog is empty. Add a provider key under Access, then sync.'
-  if (pending.value > 0) return `${plural(pending.value, 'model')} ${pending.value === 1 ? 'waits' : 'wait'} for approval. No call uses a model until it is approved.`
-  if (emptyTiers.value.length > 0) return `The ${emptyTiers.value.join(' and ')} ${emptyTiers.value.length === 1 ? 'tier has' : 'tiers have'} no model to call, so a call to ${emptyTiers.value.length === 1 ? 'it' : 'them'} fails.`
-  return `${plural(active.value, 'model')} approved. Every call goes to one of them.`
+  if (models.error.value) return t('The catalog did not load.')
+  if (list.value.length === 0) return t('The catalog is empty. Add a provider key under Access, then sync.')
+  if (pending.value > 0) {
+    return pending.value === 1
+      ? t('{n} model waits for approval. No call uses a model until it is approved.', { n: count(pending.value) })
+      : t('{n} models wait for approval. No call uses a model until it is approved.', { n: count(pending.value) })
+  }
+  if (emptyTiers.value.length > 0) {
+    const names = emptyTiers.value.join(t(' and '))
+    return emptyTiers.value.length === 1
+      ? t('The {names} tier has no model to call, so a call to it fails.', { names })
+      : t('The {names} tiers have no model to call, so a call to them fails.', { names })
+  }
+  return active.value === 1
+    ? t('{n} model approved. Every call goes to one of them.', { n: count(active.value) })
+    : t('{n} models approved. Every call goes to one of them.', { n: count(active.value) })
 })
 
 const q = computed(() => String(route.query.q ?? ''))
@@ -69,19 +81,19 @@ function onRetry() { void models.reload() }
     <div class="ma">
       <header class="title-row">
         <div>
-          <h1>Models</h1>
+          <h1>{{ t('Models') }}</h1>
           <p class="sub">{{ finding }}<span v-if="!finding" class="skeleton line" aria-hidden="true" /></p>
         </div>
-        <GwButton v-if="isAdmin && pending > 0 && tab !== 'catalog'" variant="primary" @click="onReview">Review {{ pending }} pending</GwButton>
-        <GwButton v-else-if="isAdmin && pending > 0 && status !== 'pending'" variant="primary" @click="onReview">Show {{ pending }} pending</GwButton>
+        <GwButton v-if="isAdmin && pending > 0 && tab !== 'catalog'" variant="primary" @click="onReview">{{ t('Review {n} pending', { n: pending }) }}</GwButton>
+        <GwButton v-else-if="isAdmin && pending > 0 && status !== 'pending'" variant="primary" @click="onReview">{{ t('Show {n} pending', { n: pending }) }}</GwButton>
       </header>
 
-      <div class="tabs" role="tablist" aria-label="Models">
+      <div class="tabs" role="tablist" :aria-label="t('Models')">
         <button
-          v-for="t in tabs" :key="t.id" :id="`tab-${t.id}`" type="button" role="tab" :aria-selected="tab === t.id"
-          :aria-controls="`panel-${t.id}`" @click="onTab(t.id)"
+          v-for="tb in tabs" :key="tb.id" :id="`tab-${tb.id}`" type="button" role="tab" :aria-selected="tab === tb.id"
+          :aria-controls="`panel-${tb.id}`" @click="onTab(tb.id)"
         >
-          {{ t.label }}<span v-if="t.id === 'catalog' && pending > 0" class="count" :aria-label="`${pending} pending`">{{ pending }}</span>
+          {{ t(tb.label) }}<span v-if="tb.id === 'catalog' && pending > 0" class="count" :aria-label="t('{n} pending', { n: pending })">{{ pending }}</span>
         </button>
       </div>
 

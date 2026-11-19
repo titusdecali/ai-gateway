@@ -5,6 +5,7 @@ import GwButton from '../../components/GwButton.vue'
 import GwField from '../../components/GwField.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import { count, DASH, perMillion } from '../../format'
+import { t } from '../../i18n'
 import { priceRequest, type CatalogRow } from '../../models-logic'
 
 // One model. Three separate saves, each with its own result line: the status (approve or send back),
@@ -12,8 +13,12 @@ import { priceRequest, type CatalogRow } from '../../models-logic'
 const props = defineProps<{ model: CatalogRow | null; open: boolean; isAdmin: boolean }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 
+// English text, shown through t() where it is rendered.
 const SOURCE_TEXT: Record<string, string> = { admin: 'set by you', feed: 'from the score feed', estimated: 'estimated from the price' }
 const PRICE_SOURCE_TEXT: Record<string, string> = { admin: 'Set by you', provider: "From the provider's list", openrouter: "From OpenRouter's public list", none: 'No price known' }
+
+const sourceText = (s: string) => t(SOURCE_TEXT[s] ?? s)
+const priceSourceText = (s: string) => t(PRICE_SOURCE_TEXT[s] ?? s)
 
 const quality = ref('')
 const speed = ref('')
@@ -61,26 +66,26 @@ async function run(part: 'status' | 'scores' | 'price', job: () => Promise<strin
 function onSetStatus(status: 'active' | 'pending') {
   return run('status', async () => {
     await api(`${base()}/status`, { body: { status } })
-    return status === 'active' ? 'Approved. Calls can use this model now.' : 'Sent back to pending. No call uses it until it is approved again.'
+    return status === 'active' ? t('Approved. Calls can use this model now.') : t('Sent back to pending. No call uses it until it is approved again.')
   })
 }
 
 function score(text: string): number | null | undefined {
-  const t = text.trim()
-  if (t === '') return null
-  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : undefined
+  const v = text.trim()
+  if (v === '') return null
+  return /^\d+(\.\d+)?$/.test(v) ? Number(v) : undefined
 }
 
 function onSaveScores() {
   const q = score(quality.value)
   const s = score(speed.value)
   if (q === undefined || s === undefined) {
-    errors.value.scores = new ApiError(400, 'invalid_input', 'A score is a number from 0 to 100, or empty to use the estimate.', 'Check the quality and speed fields.')
+    errors.value.scores = new ApiError(400, 'invalid_input', t('A score is a number from 0 to 100, or empty to use the estimate.'), t('Check the quality and speed fields.'))
     return
   }
   return run('scores', async () => {
     await api(`${base()}/scores`, { body: { quality: q, speed: s } })
-    return 'Saved the scores. An empty field uses the estimate again.'
+    return t('Saved the scores. An empty field uses the estimate again.')
   })
 }
 
@@ -91,7 +96,7 @@ function onSavePrice() {
   priceWarning.value = r.warning
   return run('price', async () => {
     const answer = await api<{ ok: boolean; warning?: string }>(`${base()}/price`, { body: r.body })
-    return answer.warning ?? 'Saved the price.'
+    return answer.warning ?? t('Saved the price.')
   })
 }
 
@@ -99,63 +104,63 @@ function onClose() { emit('close') }
 </script>
 
 <template>
-  <GwPanel :open="open && model !== null" :title="model?.id ?? ''" :description="model ? `${model.provider}, ${count(model.contextWindow)} tokens of context` : ''" @close="onClose">
+  <GwPanel :open="open && model !== null" :title="model?.id ?? ''" :description="model ? t('{provider}, {n} tokens of context', { provider: model.provider, n: count(model.contextWindow) }) : ''" @close="onClose">
     <template v-if="model">
-      <p v-if="model.blockedByCap" class="notice" role="status">A cap has stopped this model's provider or this model. Calls skip it until the cap resets.</p>
+      <p v-if="model.blockedByCap" class="notice" role="status">{{ t("A cap has stopped this model's provider or this model. Calls skip it until the cap resets.") }}</p>
 
       <section class="block" aria-labelledby="m-status">
-        <h3 id="m-status">Status</h3>
-        <p><span class="pill" :class="{ pos: model.status === 'active', warn: model.status === 'pending' }">{{ model.status }}</span>
-          <span class="muted"> {{ model.status === 'pending' ? 'Waiting for approval. No call can use it yet.' : model.status === 'active' ? 'Calls can use it.' : 'The provider no longer lists it.' }}</span></p>
+        <h3 id="m-status">{{ t('Status') }}</h3>
+        <p><span class="pill" :class="{ pos: model.status === 'active', warn: model.status === 'pending' }">{{ t(model.status) }}</span>
+          <span class="muted"> {{ model.status === 'pending' ? t('Waiting for approval. No call can use it yet.') : model.status === 'active' ? t('Calls can use it.') : t('The provider no longer lists it.') }}</span></p>
         <div v-if="isAdmin && model.status !== 'retired'" class="form-actions">
-          <GwButton v-if="model.status === 'pending'" variant="primary" :busy="busy === 'status'" @click="onSetStatus('active')">Approve</GwButton>
-          <GwButton v-else variant="outline" :busy="busy === 'status'" @click="onSetStatus('pending')">Send back to pending</GwButton>
+          <GwButton v-if="model.status === 'pending'" variant="primary" :busy="busy === 'status'" @click="onSetStatus('active')">{{ t('Approve') }}</GwButton>
+          <GwButton v-else variant="outline" :busy="busy === 'status'" @click="onSetStatus('pending')">{{ t('Send back to pending') }}</GwButton>
         </div>
         <p v-if="errors.status" class="form-error" role="alert">{{ errors.status.message }} <span class="fix">{{ errors.status.fix }}</span></p>
         <p class="saved" role="status" aria-live="polite">{{ result.status }}</p>
       </section>
 
       <section class="block" aria-labelledby="m-scores">
-        <h3 id="m-scores">Scores</h3>
-        <p class="muted">Quality is {{ SOURCE_TEXT[model.qualitySource] ?? model.qualitySource }}. Speed is {{ SOURCE_TEXT[model.speedSource] ?? model.speedSource }}.</p>
+        <h3 id="m-scores">{{ t('Scores') }}</h3>
+        <p class="muted">{{ t('Quality is {source}.', { source: sourceText(model.qualitySource) }) }} {{ t('Speed is {source}.', { source: sourceText(model.speedSource) }) }}</p>
         <form v-if="isAdmin" class="panel-form" novalidate @submit.prevent="onSaveScores">
           <div class="field-pair">
-            <GwField v-slot="{ id, describedBy }" label="Quality" hint="0 to 100. Empty uses the estimate.">
+            <GwField v-slot="{ id, describedBy }" :label="t('Quality')" :hint="t('0 to 100. Empty uses the estimate.')">
               <input :id="id" v-model="quality" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
             </GwField>
-            <GwField v-slot="{ id, describedBy }" label="Speed" hint="0 to 100. Empty uses the estimate.">
+            <GwField v-slot="{ id, describedBy }" :label="t('Speed')" :hint="t('0 to 100. Empty uses the estimate.')">
               <input :id="id" v-model="speed" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
             </GwField>
           </div>
           <p v-if="errors.scores" class="form-error" role="alert">{{ errors.scores.message }} <span class="fix">{{ errors.scores.fix }}</span></p>
           <p class="saved" role="status" aria-live="polite">{{ result.scores }}</p>
-          <div class="form-actions"><GwButton variant="outline" type="submit" :busy="busy === 'scores'">Save scores</GwButton></div>
+          <div class="form-actions"><GwButton variant="outline" type="submit" :busy="busy === 'scores'">{{ t('Save scores') }}</GwButton></div>
         </form>
-        <p v-else class="num">Quality {{ model.quality }}, speed {{ model.speed }}.</p>
+        <p v-else class="num">{{ t('Quality {quality}, speed {speed}.', { quality: model.quality, speed: model.speed }) }}</p>
       </section>
 
       <section class="block" aria-labelledby="m-price">
-        <h3 id="m-price">Price</h3>
-        <p class="muted">{{ PRICE_SOURCE_TEXT[model.priceSource] ?? model.priceSource }}. US dollars per million tokens.</p>
+        <h3 id="m-price">{{ t('Price') }}</h3>
+        <p class="muted">{{ t('{source}. US dollars per million tokens.', { source: priceSourceText(model.priceSource) }) }}</p>
         <form v-if="isAdmin" class="panel-form" novalidate @submit.prevent="onSavePrice">
           <div class="field-pair">
-            <GwField v-slot="{ id, describedBy }" label="Input" :error="priceErrors.input">
+            <GwField v-slot="{ id, describedBy }" :label="t('Input')" :error="priceErrors.input">
               <input :id="id" v-model="input" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
             </GwField>
-            <GwField v-slot="{ id, describedBy }" label="Output" :error="priceErrors.output">
+            <GwField v-slot="{ id, describedBy }" :label="t('Output')" :error="priceErrors.output">
               <input :id="id" v-model="output" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
             </GwField>
           </div>
-          <GwField v-slot="{ id, describedBy }" label="Cached input" hint="Optional. Empty means the model has no cached price." :error="priceErrors.cached">
+          <GwField v-slot="{ id, describedBy }" :label="t('Cached input')" :hint="t('Optional. Empty means the model has no cached price.')" :error="priceErrors.cached">
             <input :id="id" v-model="cached" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
           </GwField>
-          <p v-if="priceWarning" class="notice" role="status">{{ priceWarning }}</p>
+          <p v-if="priceWarning" class="notice" role="status">{{ t(priceWarning) }}</p>
           <p v-if="errors.price" class="form-error" role="alert">{{ errors.price.message }} <span class="fix">{{ errors.price.fix }}</span></p>
           <p class="saved" role="status" aria-live="polite">{{ result.price }}</p>
-          <div class="form-actions"><GwButton variant="outline" type="submit" :busy="busy === 'price'">Save price</GwButton></div>
+          <div class="form-actions"><GwButton variant="outline" type="submit" :busy="busy === 'price'">{{ t('Save price') }}</GwButton></div>
         </form>
-        <p v-else class="num">{{ perMillion(model.inputPrice) }} in, {{ perMillion(model.outputPrice) }} out, cached {{ model.cachedInputPrice === null ? DASH : perMillion(model.cachedInputPrice) }}.</p>
-        <p v-if="model.isFree && !priceWarning" class="muted">This model is free: both prices are 0, and its calls are not charged.</p>
+        <p v-else class="num">{{ t('{input} in, {output} out, cached {cached}.', { input: perMillion(model.inputPrice), output: perMillion(model.outputPrice), cached: model.cachedInputPrice === null ? DASH : perMillion(model.cachedInputPrice) }) }}</p>
+        <p v-if="model.isFree && !priceWarning" class="muted">{{ t('This model is free: both prices are 0, and its calls are not charged.') }}</p>
       </section>
     </template>
   </GwPanel>

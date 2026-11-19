@@ -2,6 +2,7 @@
 // mark of a table row, and the times. Kept apart from the components so they can be tested.
 
 import type { CallAttempt } from '../../api'
+import { dateTag, t } from '../../i18n'
 
 /** What an error code means, in a few words. The code itself is in the fields list. */
 const ERROR_TEXT: Record<string, string> = {
@@ -26,14 +27,17 @@ export interface CallFacts {
 /** One sentence: what happened on this call. */
 export function callSummary(c: CallFacts): string {
   const failed = c.attempts.filter((a) => !answered(a)).length
-  const after = failed > 0 ? ` after ${failed === 1 ? '1 failed attempt' : `${failed} failed attempts`}` : ''
-  const reason = c.error_code ? ERROR_TEXT[c.error_code] ?? c.error_code : null
-  if (c.status === 'ok') return `Answered by ${c.model ?? 'a model'}${after}.`
-  if (c.status === 'aborted') return `Aborted: the caller left before the answer ended${c.model ? ` (${c.model})` : ''}.`
-  if (c.status === 'rejected') return `Rejected before any model was asked: ${reason ?? 'the gateway refused it'}.`
+  const reason = c.error_code ? t(ERROR_TEXT[c.error_code] ?? c.error_code) : null
+  if (c.status === 'ok') {
+    const model = c.model ?? t('a model')
+    if (failed === 0) return t('Answered by {model}.', { model })
+    return failed === 1 ? t('Answered by {model} after 1 failed attempt.', { model }) : t('Answered by {model} after {n} failed attempts.', { model, n: failed })
+  }
+  if (c.status === 'aborted') return c.model ? t('Aborted: the caller left before the answer ended ({model}).', { model: c.model }) : t('Aborted: the caller left before the answer ended.')
+  if (c.status === 'rejected') return t('Rejected before any model was asked: {reason}.', { reason: reason ?? t('the gateway refused it') })
   if (c.status === 'failed') {
-    if (c.error_code === 'provider_error' && c.attempts.length > 0) return `Failed: ${c.attempts.length === 1 ? 'the one model it tried failed' : `all ${c.attempts.length} models it tried failed`}.`
-    return `Failed: ${reason ?? 'the gateway could not finish it'}.`
+    if (c.error_code === 'provider_error' && c.attempts.length > 0) return c.attempts.length === 1 ? t('Failed: the one model it tried failed.') : t('Failed: all {n} models it tried failed.', { n: c.attempts.length })
+    return t('Failed: {reason}.', { reason: reason ?? t('the gateway could not finish it') })
   }
   return c.status
 }
@@ -43,8 +47,8 @@ export function statusMark(r: { status: string; rule_hits: unknown[] | null; att
   if (r.status === 'failed') return { text: 'failed', tone: 'neg' }
   if (r.status === 'rejected') return { text: 'rejected', tone: 'warn' }
   if (r.status === 'aborted') return { text: 'aborted', tone: 'neutral' }
-  if (r.rule_hits && r.rule_hits.length > 0) return { text: 'flagged', tone: 'warn' }
-  if (r.attempt_count > 1) return { text: 'fallback', tone: 'neutral' }
+  if (r.rule_hits && r.rule_hits.length > 0) return { text: t('flagged'), tone: 'warn' }
+  if (r.attempt_count > 1) return { text: t('fallback'), tone: 'neutral' }
   return { text: 'ok', tone: 'none' }
 }
 
@@ -54,11 +58,14 @@ const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Dat
 export function logTime(ms: number, now = Date.now()): string {
   const d = new Date(ms)
   const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-  return sameDay(ms, now) ? time : `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${time}`
+  return sameDay(ms, now) ? time : `${d.toLocaleDateString(dateTag(), { day: 'numeric', month: 'short' })} ${time}`
 }
 
 /** The panel's title time: "18 Nov 2026, 14:52:07". */
 export function longTime(ms: number): string {
   const d = new Date(ms)
-  return `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+  return t('{date}, {time}', {
+    date: d.toLocaleDateString(dateTag(), { day: 'numeric', month: 'short', year: 'numeric' }),
+    time: d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+  })
 }

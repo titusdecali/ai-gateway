@@ -1,20 +1,30 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, ApiError } from '../api'
 import GwAttemptTrail from '../components/GwAttemptTrail.vue'
 import GwFilters from '../components/GwFilters.vue'
+import GwProviderIcon from '../components/GwProviderIcon.vue'
 import GwShell from '../components/GwShell.vue'
+import { delta, errorRate as rateOfErrors, fallbackRate as rateOfFallbacks, highlights, linePoints, spanText, type Delta } from '../compare'
 import { apiQuery, fromQuery, rangeText, toQuery } from '../filters'
 import { count, DASH, money, plural, shortTime } from '../format'
+import { t } from '../i18n'
 import { actorName, loadAgentOwners, LOCAL_USAGE_LINES, loadPeople, shownError, type LogDetail, type Person, type LogPage, type Overview } from '../reports'
+import { session } from '../session'
+import InsightsPanel from './overview/InsightsPanel.vue'
 import RankList, { type RankRow } from './overview/RankList.vue'
 import SpendChart from './overview/SpendChart.vue'
+import UsageLine from './overview/UsageLine.vue'
 
 // Overview. The screen's question: "What did we spend, and on what?"
 // The answer is the period's spend, the largest figure on the screen, with calls, the error rate
 // and the fallback rate beside it as type. Then, in reading order:
-// - spend per day, stacked by namespace, with the chosen namespace in the one data hue;
+// - "vs previous" on each figure: the change against the range of the same length just before;
+// - what to notice: up to four facts with their numbers (compare.ts), the largest change first;
+// - usage over time as a line, with the previous range dashed behind it. When the range ends now,
+//   the page asks the gateway again every REFRESH_MS and the line's last point is marked live.
+//   The same panel can show spend stacked by namespace instead, the chosen namespace in the data hue;
 // - errors and fallbacks by provider, beside the chart: is a provider letting calls down?
 // - the top namespaces, actors and models, by spend or by calls: who spent it?
 // - agent spend by owner: which person answers for which agents?
@@ -39,6 +49,19 @@ const by = ref<'spend' | 'calls'>('spend')
 const chosen = ref<string | null>(null)
 const loadedAt = ref(0)
 let loadId = 0
+
+/** How often a live page asks the gateway again. 15 s keeps the last point fresh at 4 small queries a minute. */
+const REFRESH_MS = 15_000
+const compare = ref(true)
+// The report panel reads the same numbers as this page: it gets the page's own query.
+const reportOpen = ref(false)
+const reportFilter = ref<Record<string, string>>({})
+const isAdmin = computed(() => session.state?.user?.role === 'admin')
+const chartKind = ref<'line' | 'namespace'>('line')
+const namespaceShape = ref<'lines' | 'bars'>('lines')
+/** The range has no fixed end, so new calls keep arriving in it. */
+const live = computed(() => filters.value.range !== 'custom')
+let timer: number | undefined
 
 /** Failed calls shown at the foot of the screen. Each needs its own request for the attempts. */
 const FAILED_SHOWN = 4
@@ -91,42 +114,104 @@ onMounted(async () => {
 })
 watch(() => route.query, load, { immediate: true })
 
+function onTick() {
+  // A hidden tab, a request still running, or an open report panel skips this turn: the report was written from the numbers shown.
+  if (live.value && document.visibilityState === 'visible' && !loading.value && !reportOpen.value) void load()
+}
+onMounted(() => { timer = window.setInterval(onTick, REFRESH_MS) })
+onBeforeUnmount(() => window.clearInterval(timer))
+
+function onReport() {
+  reportFilter.value = apiQuery(filters.value, Date.now())
+  reportOpen.value = true
+}
+
+function onReportClose() {
+  reportOpen.value = false
+}
+
+function onCompare(e: Event) {
+  compare.value = (e.currentTarget as HTMLInputElement).checked
+}
+
+function onShape(e: Event) {
+  namespaceShape.value = (e.currentTarget as HTMLButtonElement).value as 'lines' | 'bars'
+}
+
+function onChartKind(e: Event) {
+  chartKind.value = (e.currentTarget as HTMLButtonElement).value as 'line' | 'namespace'
+}
+
 function onRetry() {
   void load()
 }
 
 // ---- headline ----
-const t = computed(() => data.value?.totals ?? null)
+const totals = computed(() => data.value?.totals ?? null)
 /** Every call the filter matched: counted calls plus rejected ones. Rejected calls never reach a model. */
-const attempted = computed(() => (t.value ? t.value.calls + t.value.rejected : 0))
-const errorRate = computed(() => (t.value && attempted.value ? t.value.errors / attempted.value : null))
-const fallbackRate = computed(() => (t.value && t.value.calls ? t.value.fallbacks / t.value.calls : null))
-const failedCount = computed(() => (t.value ? t.value.errors - t.value.rejected : 0))
+const attempted = computed(() => (totals.value ? totals.value.calls + totals.value.rejected : 0))
+const errorRate = computed(() => (totals.value && attempted.value ? totals.value.errors / attempted.value : null))
+const fallbackRate = computed(() => (totals.value && totals.value.calls ? totals.value.fallbacks / totals.value.calls : null))
+const failedCount = computed(() => (totals.value ? totals.value.errors - totals.value.rejected : 0))
 
 function pct(v: number | null): string {
   if (v === null) return DASH
   return `${(v * 100).toFixed(v > 0 && v < 0.01 ? 2 : 1)}%`
 }
 
-const finding = computed(() => {
-  const o = data.value
-  if (!o) return ''
-  if (attempted.value === 0) return 'No calls match these filters.'
-  const parts: string[] = []
-  const topNs = o.topNamespaces[0]
-  if (topNs && o.totals.spendWithoutRuleChecks > 0) {
-    parts.push(`${topNs.namespace} is ${Math.round((topNs.spend / o.totals.spendWithoutRuleChecks) * 100)}% of the spend.`)
+// ---- vs previous ----
+const spanMs = computed(() => span.value.to - span.value.from)
+const before = computed(() => data.value?.previous.totals ?? null)
+const spendBeforeText = computed(() => t('vs previous {span}, {spend}', { span: spanText(spanMs.value), spend: money(before.value?.spend) }))
+/** "new" is the one word delta() returns; the rest is a signed percentage. */
+const changeText = (c: Delta) => (c.text === 'new' ? t('new') : c.text)
+/** For spend, errors and fallbacks a rise is the thing to notice; for calls a change is only a fact. */
+interface Change extends Delta { tone: 'rise' | 'fall' | 'plain' }
+function change(now: number, was: number, riseIsBad: boolean): Change {
+  const d = delta(now, was)
+  return { ...d, tone: d.dir === 'flat' || !riseIsBad ? 'plain' : d.dir === 'up' ? 'rise' : 'fall' }
+}
+const changes = computed(() => {
+  const a = totals.value, b = before.value
+  if (!a || !b) return null
+  return {
+    spend: change(a.spend, b.spend, true),
+    calls: change(a.calls, b.calls, false),
+    errors: change(rateOfErrors(a), rateOfErrors(b), true),
+    fallbacks: change(rateOfFallbacks(a), rateOfFallbacks(b), true),
   }
-  const worst = [...o.providers].sort((a, b) => b.failedAttempts - a.failedAttempts)[0]
-  if (worst && worst.failedAttempts > 0) {
-    parts.push(`${worst.provider} failed ${plural(worst.failedAttempts, 'attempt')}; ${plural(o.totals.fallbacks, 'call')} fell back to another model.`)
-  }
-  if (o.totals.rejected > 0) parts.push(`${plural(o.totals.rejected, 'call')} rejected by a cap or a rule.`)
-  return parts.join(' ')
 })
+const ARROW = { up: '▲', down: '▼', flat: '' } as const
+const notes = computed(() => (data.value && attempted.value > 0 ? highlights(data.value, spanMs.value) : []))
+const empty = computed(() => data.value !== null && attempted.value === 0)
+
+const hourly = computed(() => spanMs.value <= 2 * 86_400_000)
+const points = computed(() => (data.value
+  ? linePoints(data.value, span.value.from, span.value.to, hourly.value ? 3_600_000 : 86_400_000, by.value, loadedAt.value)
+  : []))
+const updatedAt = computed(() => new Date(loadedAt.value).toLocaleTimeString('en-GB'))
+const chartTitle = computed(() => {
+  const hour = span.value.to - span.value.from <= 2 * 86_400_000
+  if (by.value === 'spend' || chartKind.value === 'namespace') return hour ? t('Spend per hour') : t('Spend per day')
+  return hour ? t('Calls per hour') : t('Calls per day')
+})
+const ruleChecksNote = computed(() => (data.value
+  ? t('{calls} on calls, {checks} on {rules}', { calls: money(data.value.totals.spendWithoutRuleChecks), checks: money(data.value.ruleChecks.spend), rules: plural(data.value.ruleChecks.calls, 'rule check') })
+  : ''))
+const localHelp = computed(() => t('An engineer sends it with {cmd}, which reads the local logs of coding agents such as Claude Code and Codex and sends one line per day, tool and model.', { cmd: '\u0000' }).split('\u0000'))
+
+// ---- the chart by namespace ----
+const namespaceOrder = computed(() => (data.value?.topNamespaces ?? []).map((n) => n.namespace))
+/** Namespaces the chart cannot name: the gateway names 8 and sends the rest as one "other" line. */
+const SERIES_NAMESPACES = 8
+const moreNamespaces = computed(() => Math.max(0, namespaceOrder.value.length - SERIES_NAMESPACES))
 
 // ---- the lists ----
-const namespaceRows = computed<RankRow[]>(() => (data.value?.topNamespaces ?? []).map((r) => ({ key: r.namespace, label: r.namespace, spend: r.spend, calls: r.calls })))
+const namespaceRows = computed<RankRow[]>(() => (data.value?.topNamespaces ?? []).map((r, i) => ({
+  key: r.namespace, label: r.namespace, spend: r.spend, calls: r.calls,
+  // The same colour as in the chart by namespace; past the 8 named ones, the chart's "more" grey.
+  colour: i < SERIES_NAMESPACES ? `var(--cat-${i + 1})` : 'var(--chart-2)',
+})))
 const actorRows = computed<RankRow[]>(() => (data.value?.topActors ?? []).map((r) => ({ key: r.actor, label: actorName(r.actor, people.value) ?? r.actor, spend: r.spend, calls: r.calls })))
 const modelRows = computed<RankRow[]>(() => (data.value?.topModels ?? []).map((r) => ({ key: r.model, label: r.model, spend: r.spend, calls: r.calls })))
 
@@ -159,7 +244,7 @@ const ownerLines = computed<OwnerLine[]>(() => {
       const restAgents = w.agents - known.length
       out.push({ key: `${w.owner}/rest`, label: known.length ? `${plural(restAgents, 'other agent')}` : plural(w.agents, 'agent'), spend: restSpend, calls: restCalls, kind: 'agent' })
     }
-    out.push({ key: `${w.owner}/own`, label: 'Own calls', spend: w.ownSpend, calls: w.ownCalls, kind: 'own' })
+    out.push({ key: `${w.owner}/own`, label: t('Own calls'), spend: w.ownSpend, calls: w.ownCalls, kind: 'own' })
   }
   return out
 })
@@ -186,101 +271,124 @@ function failedLink(row: LogDetail) {
   return { path: '/logs', query: { ...logsQuery.value, status: 'failed', call: row.id } }
 }
 const failuresEmpty = computed(() => (filters.value.status && filters.value.status !== 'failed'
-  ? `The status filter shows ${filters.value.status} calls only.`
-  : 'No call failed in this range.'))
+  ? t('The status filter shows {status} calls only.', { status: filters.value.status })
+  : t('No call failed in this range.')))
 const allFailedLink = computed(() => ({ path: '/logs', query: { ...logsQuery.value, status: 'failed' } }))
 const providerLink = (provider: string) => ({ path: '/logs', query: { ...logsQuery.value, provider } })
 const now = Date.now()
-/** The gateway charts by hour up to two days (reports.ts), by day after that. */
-const perLabel = computed(() => (span.value.to - span.value.from <= 2 * 86_400_000 ? 'hour' : 'day'))
 </script>
 
 <template>
   <GwShell>
     <div class="title-row">
       <div>
-        <h1>Overview</h1>
+        <h1>{{ t('Overview') }}</h1>
         <p class="sub">{{ rangeText(filters) }}</p>
       </div>
-      <RouterLink class="card-link" :to="{ path: '/logs', query: logsQuery }">View these calls</RouterLink>
+      <div class="title-actions">
+        <RouterLink class="card-link" :to="{ path: '/logs', query: logsQuery }">{{ t('View these calls') }}</RouterLink>
+        <button type="button" class="btn outline" @click="onReport">{{ t('Generate report') }}</button>
+      </div>
     </div>
 
     <GwFilters>
-      <div class="segmented" role="group" aria-label="Rank the lists by">
-        <button type="button" value="spend" :aria-pressed="by === 'spend'" @click="onBy">By spend</button>
-        <button type="button" value="calls" :aria-pressed="by === 'calls'" @click="onBy">By calls</button>
+      <div class="segmented" role="group" :aria-label="t('Rank the lists by')">
+        <button type="button" value="spend" :aria-pressed="by === 'spend'" @click="onBy">{{ t('By spend') }}</button>
+        <button type="button" value="calls" :aria-pressed="by === 'calls'" @click="onBy">{{ t('By calls') }}</button>
       </div>
     </GwFilters>
 
     <p v-if="error && data" class="stale" role="alert">
-      <span class="mark" aria-hidden="true" />Could not refresh: {{ error.message }} The numbers below are from {{ shortTime(loadedAt, now) }}.
-      <button type="button" class="card-link" @click="onRetry">Retry</button>
+      <span class="mark" aria-hidden="true" />{{ t('Could not refresh: {message} The numbers below are from {time}.', { message: error.message, time: shortTime(loadedAt, now) }) }}
+      <button type="button" class="card-link" @click="onRetry">{{ t('Retry') }}</button>
     </p>
     <div v-if="error && !data" class="panel load-error" role="alert">
       <p><span class="mark" aria-hidden="true" />{{ error.message }} <span class="muted">{{ error.fix }}</span></p>
-      <button type="button" class="card-link" @click="onRetry">Retry</button>
+      <button type="button" class="card-link" @click="onRetry">{{ t('Retry') }}</button>
     </div>
 
     <template v-else>
       <div class="grid first">
-        <section class="headline" aria-label="Totals" :aria-busy="loading && !data ? true : undefined">
+        <section class="headline" :aria-label="t('Totals')" :aria-busy="loading && !data ? true : undefined">
           <div class="lead">
-            <span class="label">Spend</span>
-            <span v-if="t" class="money">{{ money(t.spend) }}</span>
+            <span class="label">{{ t('Spend') }}</span>
+            <span v-if="totals" class="money">{{ money(totals.spend) }}</span>
             <span v-else class="skeleton money-bar" />
-            <span v-if="data && data.ruleChecks.spend > 0" class="note">
-              {{ money(data.totals.spendWithoutRuleChecks) }} on calls, {{ money(data.ruleChecks.spend) }} on {{ plural(data.ruleChecks.calls, 'rule check') }}
+            <span v-if="changes" class="change" :class="changes.spend.tone">
+              <span aria-hidden="true">{{ ARROW[changes.spend.dir] }}</span> {{ changeText(changes.spend) }} <span class="vs">{{ spendBeforeText }}</span>
             </span>
-            <p class="finding" aria-live="polite">{{ finding }}</p>
+            <span v-if="data && data.ruleChecks.spend > 0" class="note">
+              {{ ruleChecksNote }}
+            </span>
+            <p v-if="empty" class="finding">{{ t('No calls match these filters.') }}</p>
+            <ul v-else-if="notes.length" class="notes" :aria-label="t('What to notice')">
+              <li v-for="n in notes" :key="n.label" :class="n.tone">
+                <span class="note-figure num"><span class="tick" aria-hidden="true" />{{ n.figure }}</span>
+                <span class="note-label">{{ n.label }}</span>
+                <span class="note-detail" :title="n.detail">{{ n.detail }}</span>
+              </li>
+            </ul>
           </div>
           <div class="figs">
             <div class="fig">
-              <span class="label">Calls</span>
-              <span v-if="t" class="value num">{{ count(t.calls) }}</span><span v-else class="skeleton value-bar" />
-              <span v-if="t" class="note">{{ count(t.rejected) }} rejected</span>
+              <span class="label">{{ t('Calls') }}</span>
+              <span v-if="totals" class="value num">{{ count(totals.calls) }}</span><span v-else class="skeleton value-bar" />
+              <span v-if="changes" class="change small" :class="changes.calls.tone"><span aria-hidden="true">{{ ARROW[changes.calls.dir] }}</span> {{ changeText(changes.calls) }}</span>
+              <span v-if="totals" class="note">{{ t('{n} rejected', { n: count(totals.rejected) }) }}</span>
             </div>
             <div class="fig">
-              <span class="label">Error rate</span>
-              <span v-if="t" class="value num">{{ pct(errorRate) }}</span><span v-else class="skeleton value-bar" />
-              <span v-if="t" class="note">{{ count(failedCount) }} failed</span>
+              <span class="label">{{ t('Error rate') }}</span>
+              <span v-if="totals" class="value num">{{ pct(errorRate) }}</span><span v-else class="skeleton value-bar" />
+              <span v-if="changes" class="change small" :class="changes.errors.tone"><span aria-hidden="true">{{ ARROW[changes.errors.dir] }}</span> {{ changeText(changes.errors) }}</span>
+              <span v-if="totals" class="note">{{ t('{n} failed', { n: count(failedCount) }) }}</span>
             </div>
             <div class="fig">
-              <span class="label">Fallback rate</span>
-              <span v-if="t" class="value num">{{ pct(fallbackRate) }}</span><span v-else class="skeleton value-bar" />
-              <span v-if="t" class="note">{{ count(t.fallbacks) }} fell back</span>
+              <span class="label">{{ t('Fallback rate') }}</span>
+              <span v-if="totals" class="value num">{{ pct(fallbackRate) }}</span><span v-else class="skeleton value-bar" />
+              <span v-if="changes" class="change small" :class="changes.fallbacks.tone"><span aria-hidden="true">{{ ARROW[changes.fallbacks.dir] }}</span> {{ changeText(changes.fallbacks) }}</span>
+              <span v-if="totals" class="note">{{ t('{n} fell back', { n: count(totals.fallbacks) }) }}</span>
             </div>
           </div>
         </section>
 
         <section class="panel chart-panel">
           <header>
-            <h2>Spend per {{ perLabel }}</h2>
-            <ul v-if="data && chosen" class="legend" aria-label="Key">
-              <li><span class="key sel" aria-hidden="true" />{{ chosen ?? 'No namespace' }}</li>
-              <li><span class="key rest" aria-hidden="true" />Other namespaces</li>
-            </ul>
+            <h2>{{ chartTitle }}</h2>
+            <span v-if="live && data" class="live" role="status"><span class="live-dot" aria-hidden="true" />{{ t('Live') }} <span class="num">{{ updatedAt }}</span></span>
+            <div class="chart-tools">
+              <label v-if="chartKind === 'line'" class="compare"><input type="checkbox" class="switch" :checked="compare" @change="onCompare">{{ t('Vs previous') }}</label>
+              <div v-else class="segmented" role="group" :aria-label="t('Draw as')">
+                <button type="button" value="lines" :aria-pressed="namespaceShape === 'lines'" @click="onShape">{{ t('Lines') }}</button>
+                <button type="button" value="bars" :aria-pressed="namespaceShape === 'bars'" @click="onShape">{{ t('Bars') }}</button>
+              </div>
+              <div class="segmented" role="group" :aria-label="t('Chart')">
+                <button type="button" value="line" :aria-pressed="chartKind === 'line'" @click="onChartKind">{{ t('Over time') }}</button>
+                <button type="button" value="namespace" :aria-pressed="chartKind === 'namespace'" @click="onChartKind">{{ t('By namespace') }}</button>
+              </div>
+            </div>
           </header>
           <div v-if="loading && !data" class="skeleton chart-bar" />
-          <SpendChart v-else :series="data?.series ?? []" :from="span.from" :to="span.to" :selected="chosen" />
+          <UsageLine v-else-if="chartKind === 'line'" :points="points" :metric="by" :compare="compare" :live="live" :hourly="hourly" />
+          <SpendChart v-else :series="data?.series ?? []" :from="span.from" :to="span.to" :selected="chosen" :order="namespaceOrder" :more-count="moreNamespaces" :shape="namespaceShape" />
         </section>
       </div>
 
-      <h2 class="visually-hidden">Who spent it</h2>
+      <h2 class="visually-hidden">{{ t('Who spent it') }}</h2>
       <div class="grid lists">
-        <RankList title="Namespaces" :rows="namespaceRows" :by="by" :loading="loading && !data" selectable :selected="chosen" @select="onChoose" />
-        <RankList title="Actors" :rows="actorRows" :by="by" :loading="loading && !data" />
-        <RankList title="Models" :rows="modelRows" :by="by" :loading="loading && !data" />
+        <RankList :title="t('Namespaces')" :rows="namespaceRows" :by="by" :loading="loading && !data" selectable :selected="chosen" @select="onChoose" />
+        <RankList :title="t('Actors')" :rows="actorRows" :by="by" :loading="loading && !data" />
+        <RankList :title="t('Models')" :rows="modelRows" :by="by" :loading="loading && !data" icons />
       </div>
 
       <div class="grid third">
         <section class="panel failed">
           <header>
-            <h2>Recent failed calls</h2>
-            <RouterLink v-if="failures && failures.length" class="card-link" :to="allFailedLink">View all</RouterLink>
+            <h2>{{ t('Recent failed calls') }}</h2>
+            <RouterLink v-if="failures && failures.length" class="card-link" :to="allFailedLink">{{ t('View all') }}</RouterLink>
           </header>
           <div v-if="failuresError" class="inline-error" role="alert">
             <p>{{ failuresError.message }}</p>
-            <button type="button" class="card-link" @click="onRetry">Retry</button>
+            <button type="button" class="card-link" @click="onRetry">{{ t('Retry') }}</button>
           </div>
           <div v-else-if="failures === null" class="rows"><div v-for="i in 3" :key="i" class="row"><span class="skeleton name-bar" /></div></div>
           <p v-else-if="failures.length === 0" class="empty">{{ failuresEmpty }}</p>
@@ -295,27 +403,27 @@ const perLabel = computed(() => (span.value.to - span.value.from <= 2 * 86_400_0
         </section>
 
         <section class="panel providers">
-          <header><h2>Errors and fallbacks by provider</h2></header>
+          <header><h2>{{ t('Errors and fallbacks by provider') }}</h2></header>
           <div v-if="loading && !data" class="rows">
             <div v-for="i in 2" :key="i" class="row"><span class="skeleton name-bar" /></div>
           </div>
-          <p v-else-if="!data || data.providers.length === 0" class="empty">No provider was called in this range.</p>
+          <p v-else-if="!data || data.providers.length === 0" class="empty">{{ t('No provider was called in this range.') }}</p>
           <table v-else>
-            <caption class="visually-hidden">Errors and fallbacks by provider</caption>
+            <caption class="visually-hidden">{{ t('Errors and fallbacks by provider') }}</caption>
             <thead>
-              <tr><th scope="col">Provider</th><th scope="col" class="n">Calls</th><th scope="col" class="n">Failed attempts</th><th scope="col" class="n">Fallbacks</th></tr>
+              <tr><th scope="col">{{ t('Provider') }}</th><th scope="col" class="n">{{ t('Calls') }}</th><th scope="col" class="n">{{ t('Failed attempts') }}</th><th scope="col" class="n">{{ t('Fallbacks') }}</th></tr>
             </thead>
             <tbody>
               <tr v-for="p in data.providers" :key="p.provider">
-                <td><RouterLink class="plain-link" :to="providerLink(p.provider)">{{ p.provider }}</RouterLink></td>
-                <td class="n num">{{ count(p.calls) }}<span class="sub">{{ pct(p.errorRate) }} errors</span></td>
+                <td><RouterLink class="plain-link with-icon" :to="providerLink(p.provider)"><GwProviderIcon :name="p.provider" />{{ p.provider }}</RouterLink></td>
+                <td class="n num">{{ count(p.calls) }}<span class="sub">{{ t('{rate} errors', { rate: pct(p.errorRate) }) }}</span></td>
                 <td class="n num">{{ count(p.failedAttempts) }}<span class="sub">{{ pct(p.attemptFailureRate) }}</span></td>
                 <td class="n num">{{ count(p.fallbacks) }}<span class="sub">{{ pct(p.fallbackRate) }}</span></td>
               </tr>
             </tbody>
             <tfoot v-if="data.providers.length > 1">
               <tr>
-                <th scope="row">All</th>
+                <th scope="row">{{ t('All') }}</th>
                 <td class="n num">{{ count(providerTotals.calls) }}</td>
                 <td class="n num">{{ count(providerTotals.failedAttempts) }}</td>
                 <td class="n num">{{ count(providerTotals.fallbacks) }}</td>
@@ -323,18 +431,18 @@ const perLabel = computed(() => (span.value.to - span.value.from <= 2 * 86_400_0
             </tfoot>
           </table>
           <p v-if="data && data.providers.length" class="meta note-under">
-            A failed attempt is a model that answered with an error or not at all.
-            <template v-if="data?.attemptsSampled">Counted over the newest 50,000 calls.</template>
+            {{ t('A failed attempt is a model that answered with an error or not at all.') }}
+            <template v-if="data?.attemptsSampled">{{ t('Counted over the newest 50,000 calls.') }}</template>
           </p>
         </section>
 
         <section class="panel owners">
-          <header><h2>Agent spend by owner</h2></header>
+          <header><h2>{{ t('Agent spend by owner') }}</h2></header>
           <div v-if="loading && !data" class="rows"><div v-for="i in 2" :key="i" class="row"><span class="skeleton name-bar" /></div></div>
-          <p v-else-if="ownerLines.length === 0" class="empty">No agent made a call in this range.</p>
+          <p v-else-if="ownerLines.length === 0" class="empty">{{ t('No agent made a call in this range.') }}</p>
           <table v-else>
-            <caption class="visually-hidden">Agent spend by owner: each owner, their agents, and their own calls</caption>
-            <thead><tr><th scope="col">Owner and agents</th><th scope="col" class="n">Spend</th></tr></thead>
+            <caption class="visually-hidden">{{ t('Agent spend by owner: each owner, their agents, and their own calls') }}</caption>
+            <thead><tr><th scope="col">{{ t('Owner and agents') }}</th><th scope="col" class="n">{{ t('Spend') }}</th></tr></thead>
             <tbody>
               <tr v-for="l in ownerLines" :key="l.key" :class="l.kind">
                 <th v-if="l.kind === 'owner'" scope="row">{{ l.label }}</th>
@@ -349,15 +457,15 @@ const perLabel = computed(() => (span.value.to - span.value.from <= 2 * 86_400_0
       <div class="grid local">
         <section class="panel local-panel">
           <header>
-            <h2>Local agent use</h2>
-            <span class="meta">Reported by each machine</span>
+            <h2>{{ t('Local agent use') }}</h2>
+            <span class="meta">{{ t('Reported by each machine') }}</span>
           </header>
           <div v-if="loading && !data" class="rows"><div v-for="i in 3" :key="i" class="row"><span class="skeleton name-bar" /></div></div>
-          <p v-else-if="localLines.length === 0" class="empty">No machine reported local agent use in this range.</p>
+          <p v-else-if="localLines.length === 0" class="empty">{{ t('No machine reported local agent use in this range.') }}</p>
           <table v-else>
-            <caption class="visually-hidden">Local agent use by person, tool and model, as reported by each machine</caption>
+            <caption class="visually-hidden">{{ t('Local agent use by person, tool and model, as reported by each machine') }}</caption>
             <thead>
-              <tr><th scope="col">Person</th><th scope="col" class="wide">Tool</th><th scope="col" class="wide">Model</th><th scope="col" class="n wide">Tokens in / out</th><th scope="col" class="n">Reported cost</th></tr>
+              <tr><th scope="col">{{ t('Person') }}</th><th scope="col" class="wide">{{ t('Tool') }}</th><th scope="col" class="wide">{{ t('Model') }}</th><th scope="col" class="n wide">{{ t('Tokens in / out') }}</th><th scope="col" class="n">{{ t('Reported cost') }}</th></tr>
             </thead>
             <tbody>
               <tr v-for="l in localLines" :key="l.key">
@@ -370,46 +478,66 @@ const perLabel = computed(() => (span.value.to - span.value.from <= 2 * 86_400_0
             </tbody>
           </table>
         </section>
-        <aside class="local-note" aria-label="About local agent use">
+        <aside class="local-note" :aria-label="t('About local agent use')">
           <p class="local-figure" v-if="localLines.length">
-            <span class="label">{{ localAll ? 'Reported in this range' : `Top ${LOCAL_USAGE_LINES} lines` }}</span>
+            <span class="label">{{ localAll ? t('Reported in this range') : t('Top {n} lines', { n: LOCAL_USAGE_LINES }) }}</span>
             <span class="value num">{{ money(localTotal) }}</span>
           </p>
-          <p>Reported by each machine. Not measured by the gateway. Not counted in spend, caps, or alerts.</p>
-          <p class="muted">An engineer sends it with <code>gw usage import</code>, which reads the local logs of coding agents such as Claude Code and Codex and sends one line per day, tool and model.</p>
+          <p>{{ t('Reported by each machine. Not measured by the gateway. Not counted in spend, caps, or alerts.') }}</p>
+          <p class="muted">{{ localHelp[0] }}<code>gw usage import</code>{{ localHelp[1] }}</p>
         </aside>
       </div>
     </template>
+    <InsightsPanel :open="reportOpen" :filter="reportFilter" :range-text="rangeText(filters)" :is-admin="isAdmin" @close="onReportClose" />
   </GwShell>
 </template>
 
 <style scoped>
 .title-row { margin-bottom: 16px; }
 .title-row .card-link { flex: none; }
+.title-actions { display: flex; align-items: center; gap: 16px; flex: none; }
 .stale { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 12px; color: var(--muted); }
 .load-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 16px; }
 .mark { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--negative); vertical-align: 1px; }
 
 /* first row: the totals (4 columns, on the ground, as type) beside the chart (8 columns) */
 .grid.first { margin-top: 20px; }
-.headline { grid-column: span 4; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; padding: 8px 24px 8px 0; }
+.headline { grid-column: span 4; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; padding: 8px 12px 8px 0; }
 .lead, .fig { display: grid; gap: 2px; align-content: start; }
 .figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .label { color: var(--muted); }
-.money { font-size: var(--fs-kpi); line-height: 38px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.money { font-family: var(--font-mono); font-size: 40px; line-height: 46px; font-weight: 500; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .value { font-size: 20px; line-height: 28px; }
 .note { color: var(--muted); font-size: var(--fs-small); line-height: 16px; }
 .finding { margin-top: 12px; max-width: 42ch; }
-.money-bar { display: block; width: 160px; height: 38px; }
+/* a change against the previous range: the sign and an arrow carry it, the colour only adds to them */
+.change { font-family: var(--font-mono); font-size: 13px; line-height: 18px; color: var(--muted); }
+.change.rise { color: var(--warning); }
+.change.fall { color: var(--positive); }
+.change .vs { font-family: var(--font); color: var(--muted); font-size: var(--fs-small); }
+.change.small { font-size: var(--fs-small); line-height: 16px; }
+/* what to notice: up to four small cards, two across. Each is a figure, what it measures, and the
+   detail. The dot's colour repeats what the label says in words ("above", "up", "rejected"). */
+.notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.notes li { display: grid; gap: 2px; align-content: start; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+.note-figure { display: flex; align-items: center; gap: 8px; font-size: 18px; line-height: 24px; font-weight: 500; }
+.note-label { font-size: var(--fs-small); line-height: 16px; }
+.note-detail { color: var(--muted); font-size: var(--fs-small); line-height: 16px; overflow-wrap: anywhere; }
+.tick { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--muted); }
+.notes .warn .tick { background: var(--warning); }
+.notes .bad .tick { background: var(--negative); }
+.notes .good .tick { background: var(--positive); }
+.chart-tools { display: flex; align-items: center; gap: 16px; margin-left: auto; }
+.compare { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-small); cursor: pointer; }
+.live { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-small); }
+.live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--positive); }
+.with-icon { display: inline-flex; align-items: center; gap: 8px; }
+
+.money-bar { display: block; width: 160px; height: 46px; }
 .value-bar { display: block; width: 72px; height: 28px; }
 .chart-panel { grid-column: span 8; }
-.chart-panel > header { flex-wrap: wrap; row-gap: 4px; }
+.chart-panel > header { flex-wrap: wrap; row-gap: 8px; justify-content: flex-start; }
 .chart-panel h2 { white-space: nowrap; }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: var(--fs-small); }
-.legend li { display: inline-flex; align-items: center; gap: 6px; }
-.key { width: 8px; height: 8px; border-radius: 2px; }
-.key.sel { background: var(--data); }
-.key.rest { background: var(--chart-muted); }
 .chart-bar { height: 200px; }
 
 .grid.lists, .grid.third { margin-top: var(--gap); }

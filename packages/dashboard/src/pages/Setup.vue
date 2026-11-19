@@ -4,6 +4,7 @@ import { ApiError } from '../api'
 import GwButton from '../components/GwButton.vue'
 import GwShell from '../components/GwShell.vue'
 import { count } from '../format'
+import { t } from '../i18n'
 import { currentState, session } from '../session'
 import { loadSetupInput, setupProgress, type SetupInput, type StepId } from '../setup-state'
 import StepCall from './setup/StepCall.vue'
@@ -43,15 +44,15 @@ const LOCKED_TEXT: Record<StepId, string> = {
 
 const finding = computed(() => {
   const p = progress.value
-  if (!p) return 'Five steps, from the setup code to a first call.'
-  if (p.current === null) return 'The gateway is set up. Calls with your token are logged and counted.'
+  if (!p) return t('Five steps, from the setup code to a first call.')
+  if (p.current === null) return t('The gateway is set up. Calls with your token are logged and counted.')
   const next = p.steps.find((s) => s.id === p.current)!
-  return `${p.done} of 5 steps done. Next: ${next.title.toLowerCase()}.`
+  return t('{done} of 5 steps done. Next: {next}.', { done: p.done, next: next.title.toLowerCase() })
 })
 
 const activeModels = computed(() => input.value?.models.filter((m) => m.status === 'active').length ?? 0)
 const keyCount = computed(() => input.value?.keys.filter((k) => k.status !== 'retired').length ?? 0)
-const tokenCount = computed(() => input.value?.tokens.filter((t) => t.revoked_at === null).length ?? 0)
+const tokenCount = computed(() => input.value?.tokens.filter((tk) => tk.revoked_at === null).length ?? 0)
 const listedModels = computed(() => input.value?.models.filter((m) => m.status !== 'retired').length ?? 0)
 
 function isOpen(id: StepId): boolean {
@@ -63,7 +64,7 @@ async function load() {
   try {
     input.value = await loadSetupInput(await currentState())
   } catch (e) {
-    loadError.value = e instanceof ApiError ? e : new ApiError(0, 'unknown', 'The setup state could not be read.', 'Reload the page.')
+    loadError.value = e instanceof ApiError ? e : new ApiError(0, 'unknown', t('The setup state could not be read.'), t('Reload the page.'))
   } finally {
     loading.value = false
   }
@@ -88,20 +89,20 @@ onMounted(load)
   <GwShell plain>
     <div class="title-row">
       <div>
-        <h1>Set up this gateway</h1>
+        <h1>{{ t('Set up this gateway') }}</h1>
         <p class="sub" aria-live="polite">{{ finding }}</p>
       </div>
     </div>
 
     <div v-if="blockedRole" class="panel only-admins">
-      <p>An admin sets this gateway up. Your role is {{ state?.user?.role }}, so there is nothing to do here.</p>
+      <p>{{ t('An admin sets this gateway up. Your role is {role}, so there is nothing to do here.', { role: t(state?.user?.role ?? '') }) }}</p>
     </div>
 
     <div v-else class="setup">
-      <section class="panel steps-card" aria-label="Setup steps">
+      <section class="panel steps-card" :aria-label="t('Setup steps')">
         <div v-if="loadError" class="load-error" role="alert">
           <p>{{ loadError.message }} <span class="muted">{{ loadError.fix }}</span></p>
-          <GwButton variant="outline" @click="onRetry">Retry</GwButton>
+          <GwButton variant="outline" @click="onRetry">{{ t('Retry') }}</GwButton>
         </div>
         <ol class="steps">
           <li
@@ -111,10 +112,10 @@ onMounted(load)
             <div class="step-head">
               <span class="step-mark" aria-hidden="true" />
               <h2>{{ s.title }}</h2>
-              <span class="step-state">{{ s.status === 'done' ? 'Done' : s.status === 'current' ? 'Next' : '' }}</span>
+              <span class="step-state">{{ s.status === 'done' ? t('Done') : s.status === 'current' ? t('Next') : '' }}</span>
             </div>
             <p v-if="s.status === 'done' && !isOpen(s.id)" class="step-summary">{{ s.summary }}</p>
-            <p v-else-if="s.status === 'locked'" class="step-summary">{{ LOCKED_TEXT[s.id] }}</p>
+            <p v-else-if="s.status === 'locked'" class="step-summary">{{ t(LOCKED_TEXT[s.id]) }}</p>
             <div v-if="isOpen(s.id) && input" class="step-body">
               <StepClaim v-if="s.id === 'claim'" @done="onClaimDone" />
               <StepKey v-else-if="s.id === 'key'" @done="onKeyDone" />
@@ -136,21 +137,23 @@ onMounted(load)
 
       <aside class="facts">
         <template v-if="!state || state.needsSetup">
-          <h2>Where is the setup code?</h2>
-          <p>The gateway prints it in the server log when it starts, on a line that begins with <span class="mono nowrap">Setup code:</span></p>
-          <p class="muted">Restarting the gateway prints a new code, and the old one stops working.</p>
+          <h2>{{ t('Where is the setup code?') }}</h2>
+          <p>{{ t('The gateway prints it in the server log when it starts, on a line that begins with {line}', { line: 'Setup code:' }) }}</p>
+          <p>{{ t('With Docker, this prints it:') }}</p>
+          <p class="mono cmd">docker compose logs gateway | grep "Setup code"</p>
+          <p class="muted">{{ t('Only a person who can read the server log can claim the gateway. Restarting the gateway prints a new code, and the old one stops working.') }}</p>
         </template>
         <template v-else>
-          <h2>This gateway</h2>
+          <h2>{{ t('This gateway') }}</h2>
           <dl class="kv">
-            <div><dt>Address</dt><dd>{{ host }}</dd></div>
-            <div><dt>Provider keys</dt><dd class="num">{{ count(keyCount) }}</dd></div>
-            <div><dt>Models approved</dt><dd class="num">{{ count(activeModels) }} <span class="muted">of {{ count(listedModels) }}</span></dd></div>
-            <div><dt>Namespaces</dt><dd class="num">{{ count(input?.namespaces.length ?? 0) }}</dd></div>
-            <div><dt>Tokens</dt><dd class="num">{{ count(tokenCount) }}</dd></div>
-            <div><dt>Test call</dt><dd>{{ input?.answeredCalls.length ? 'Answered' : 'Not yet' }}</dd></div>
+            <div><dt>{{ t('Address') }}</dt><dd>{{ host }}</dd></div>
+            <div><dt>{{ t('Provider keys') }}</dt><dd class="num">{{ count(keyCount) }}</dd></div>
+            <div><dt>{{ t('Models approved') }}</dt><dd class="num">{{ count(activeModels) }} <span class="muted">{{ t('of {total}', { total: count(listedModels) }) }}</span></dd></div>
+            <div><dt>{{ t('Namespaces') }}</dt><dd class="num">{{ count(input?.namespaces.length ?? 0) }}</dd></div>
+            <div><dt>{{ t('Tokens') }}</dt><dd class="num">{{ count(tokenCount) }}</dd></div>
+            <div><dt>{{ t('Test call') }}</dt><dd>{{ input?.answeredCalls.length ? t('Answered') : t('Not yet') }}</dd></div>
           </dl>
-          <p class="muted">Each step reads the gateway itself. Leave at any time and pick up where you stopped.</p>
+          <p class="muted">{{ t('Each step reads the gateway itself. Leave at any time and pick up where you stopped.') }}</p>
         </template>
       </aside>
     </div>
@@ -181,6 +184,7 @@ onMounted(load)
 .load-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; }
 .facts { display: grid; gap: 12px; padding: 22px 4px 0; }
 .facts .nowrap { white-space: nowrap; }
+.facts .cmd { padding: 8px 10px; border-radius: var(--radius-control); background: var(--raised); user-select: all; }
 .facts h2 { font-size: var(--fs-section); line-height: 24px; font-weight: 500; }
 .kv { display: grid; margin: 0; }
 .kv div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; }

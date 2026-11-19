@@ -124,6 +124,8 @@ Calling and using the gateway:
 
 Running and setting it up:
 
+- [docs/integrating.md](docs/integrating.md): the steps to bring the gateway into a company, from install to every app calling through it.
+- [docs/dashboard.md](docs/dashboard.md): the Overview page, written reports, Korean and English, and the theme.
 - [docs/configuration.md](docs/configuration.md): environment variables, first-time setup, keys, namespaces, users, tokens.
 - [docs/sign-in.md](docs/sign-in.md): the setup code, email codes, and single sign-on.
 - [docs/tiers-and-catalog.md](docs/tiers-and-catalog.md): the model catalog, the five tiers, and fallback.

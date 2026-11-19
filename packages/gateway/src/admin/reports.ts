@@ -21,6 +21,8 @@ export const DEFAULT_LIMIT = 50
 export const MAX_LIMIT = 200
 /** Namespaces that get their own line in the chart. The rest are summed as "other". */
 const SERIES_NAMESPACES = 8
+/** The series key for calls with no namespace. A real namespace name is never empty. */
+export const NO_NAMESPACE = ''
 const TOP_N = 10
 /** Owners and providers are few. These caps only bound a bad case. */
 const MAX_OWNERS = 100
@@ -185,6 +187,36 @@ export interface Overview {
   ruleChecks: { spend: number; calls: number }
   /** Reported by each machine. Not measured by the gateway, so it is not in totals, caps, or alerts. */
   localUsage: LocalUsageLine[]
+  /**
+   * The same filter over the span of equal length that ends where this one starts, for "vs previous".
+   * `series` holds one row per time bucket, all namespaces together, in the same bucket size as `series` above.
+   */
+  previous: { from: number; to: number; totals: Overview['totals']; series: { bucket: number; spend: number; calls: number }[] }
+}
+
+async function totals(db: Db, f: ReportFilter): Promise<Overview['totals']> {
+  const t = await db.selectFrom('call_logs').where((eb) => where(eb, f, 'include'))
+    .select((eb) => [
+      spendSum(eb).as('spend'), callCount().as('calls'), countWhen(isError).as('errors'), countWhen(isFallback).as('fallbacks'),
+      countWhen(sql`status = 'rejected'`).as('rejected'),
+      eb.fn.coalesce(sql<number>`SUM(CASE WHEN namespace = ${RULES_NAMESPACE} THEN 0 ELSE cost_usd END)`, sql.lit(0)).as('plain_spend'),
+    ])
+    .executeTakeFirst()
+  return {
+    spend: num(t?.spend), calls: num(t?.calls), errors: num(t?.errors), fallbacks: num(t?.fallbacks),
+    rejected: num(t?.rejected), spendWithoutRuleChecks: num(t?.plain_spend),
+  }
+}
+
+/** Spend and calls per time bucket for the whole filter. The bucket size follows the span, as in series(). */
+async function totalSeries(db: Db, f: ReportFilter): Promise<Overview['previous']['series']> {
+  const size = f.to - f.from <= HOURLY_MAX_SPAN_MS ? HOUR_MS : DAY_MS
+  const bucket = sql<number>`(time / ${sql.lit(size)}) * ${sql.lit(size)}`
+  const rows = await db.selectFrom('call_logs').where((eb) => where(eb, f))
+    .groupBy(bucket)
+    .select((eb) => [bucket.as('bucket'), spendSum(eb).as('spend'), callCount().as('calls')])
+    .execute()
+  return rows.map((r) => ({ bucket: num(r.bucket), spend: num(r.spend), calls: num(r.calls) })).sort((a, b) => a.bucket - b.bucket)
 }
 
 async function topBy(db: Db, f: ReportFilter, column: 'namespace' | 'actor_id' | 'model', limit: number, rules: RuleRows = 'auto') {
@@ -199,26 +231,32 @@ async function topBy(db: Db, f: ReportFilter, column: 'namespace' | 'actor_id' |
 
 /** Rows grouped by time bucket. Integer division of the time works the same on both databases. */
 async function series(db: Db, f: ReportFilter, topNames: string[]): Promise<Overview['series']> {
-  if (topNames.length === 0) return []
   const size = f.to - f.from <= HOURLY_MAX_SPAN_MS ? HOUR_MS : DAY_MS
   // A literal, not a parameter: the same text must appear in SELECT and GROUP BY.
   const bucket = sql<number>`(time / ${sql.lit(size)}) * ${sql.lit(size)}`
-  const named = await db.selectFrom('call_logs')
+  // No named namespace (every call lacks one): skip the IN list, which cannot be empty.
+  const named = topNames.length === 0 ? [] : await db.selectFrom('call_logs')
     .where((eb) => where(eb, f)).where('namespace', 'in', topNames)
     .groupBy([bucket, 'namespace'])
     .select((eb) => [bucket.as('bucket'), 'namespace', spendSum(eb).as('spend'), callCount().as('calls')])
     .execute()
-  const other = await db.selectFrom('call_logs')
-    .where((eb) => where(eb, f))
-    .where((eb) => eb.or([eb('namespace', 'is', null), eb('namespace', 'not in', topNames)]))
+  const rest = (cond: (eb: Eb) => Expression<SqlBool>) => db.selectFrom('call_logs')
+    .where((eb) => where(eb, f)).where(cond)
     .groupBy(bucket)
     .select((eb) => [bucket.as('bucket'), spendSum(eb).as('spend'), callCount().as('calls')])
     .execute()
+  // Two more lines: namespaces past the named ones ('other'), and calls that carry no namespace (NO_NAMESPACE).
+  const [other, none] = await Promise.all([
+    topNames.length === 0 ? Promise.resolve([]) : rest((eb) => eb.and([eb('namespace', 'is not', null), eb('namespace', 'not in', topNames)])),
+    rest((eb) => eb('namespace', 'is', null)),
+  ])
+  const last = (name: string) => (name === NO_NAMESPACE ? 2 : name === 'other' ? 1 : 0)
   const out = [
     ...named.map((r) => ({ bucket: num(r.bucket), namespace: String(r.namespace), spend: num(r.spend), calls: num(r.calls) })),
     ...other.map((r) => ({ bucket: num(r.bucket), namespace: 'other', spend: num(r.spend), calls: num(r.calls) })),
+    ...none.map((r) => ({ bucket: num(r.bucket), namespace: NO_NAMESPACE, spend: num(r.spend), calls: num(r.calls) })),
   ]
-  return out.sort((a, b) => a.bucket - b.bucket || (a.namespace === 'other' ? 1 : 0) - (b.namespace === 'other' ? 1 : 0) || a.namespace.localeCompare(b.namespace))
+  return out.sort((a, b) => a.bucket - b.bucket || last(a.namespace) - last(b.namespace) || a.namespace.localeCompare(b.namespace))
 }
 
 async function agentsByOwner(db: Db, f: ReportFilter): Promise<Overview['agentsByOwner']> {
@@ -300,24 +338,18 @@ async function providers(db: Db, f: ReportFilter, attemptScanCap: number): Promi
 }
 
 export async function overview(db: Db, f: ReportFilter, opts: { attemptScanCap?: number } = {}): Promise<Overview> {
-  const [t, namespaces, actors, models, owners, provs, rc, localUsage] = await Promise.all([
-    db.selectFrom('call_logs').where((eb) => where(eb, f, 'include'))
-      .select((eb) => [
-        spendSum(eb).as('spend'), callCount().as('calls'), countWhen(isError).as('errors'), countWhen(isFallback).as('fallbacks'),
-        countWhen(sql`status = 'rejected'`).as('rejected'),
-        eb.fn.coalesce(sql<number>`SUM(CASE WHEN namespace = ${RULES_NAMESPACE} THEN 0 ELSE cost_usd END)`, sql.lit(0)).as('plain_spend'),
-      ])
-      .executeTakeFirst(),
+  const span = f.to - f.from
+  const before: ReportFilter = { ...f, from: f.from - span, to: f.from }
+  const [t, namespaces, actors, models, owners, provs, rc, localUsage, prevTotals, prevSeries] = await Promise.all([
+    totals(db, f),
     topBy(db, f, 'namespace', TOP_N), topBy(db, f, 'actor_id', TOP_N, 'include'), topBy(db, f, 'model', TOP_N),
     agentsByOwner(db, f), providers(db, f, opts.attemptScanCap ?? ATTEMPT_SCAN_CAP),
     db.selectFrom('call_logs').where((eb) => where(eb, f, 'only')).select((eb) => [spendSum(eb).as('spend'), callCount().as('calls')]).executeTakeFirst(),
     topLocalUsage(db, f.from, f.to),
+    totals(db, before), totalSeries(db, before),
   ])
   return {
-    totals: {
-      spend: num(t?.spend), calls: num(t?.calls), errors: num(t?.errors), fallbacks: num(t?.fallbacks),
-      rejected: num(t?.rejected), spendWithoutRuleChecks: num(t?.plain_spend),
-    },
+    totals: t,
     series: await series(db, f, namespaces.slice(0, SERIES_NAMESPACES).map((n) => n.key)),
     topNamespaces: namespaces.map((r) => ({ namespace: r.key, spend: r.spend, calls: r.calls })),
     topActors: actors.map((r) => ({ actor: r.key, spend: r.spend, calls: r.calls })),
@@ -325,6 +357,7 @@ export async function overview(db: Db, f: ReportFilter, opts: { attemptScanCap?:
     agentsByOwner: owners, providers: provs.list, attemptsSampled: provs.sampled,
     ruleChecks: { spend: num(rc?.spend), calls: num(rc?.calls) },
     localUsage,
+    previous: { from: before.from, to: before.to, totals: prevTotals, series: prevSeries },
   }
 }
 

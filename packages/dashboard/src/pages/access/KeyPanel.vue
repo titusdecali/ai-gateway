@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { ref, watch } from 'vue'
 import { api, ApiError, type ProviderKey } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwField from '../../components/GwField.vue'
 import GwPanel from '../../components/GwPanel.vue'
-import { shortTime } from '../../format'
+import { plural, shortTime } from '../../format'
 import { providerName } from '../../setup-state'
 
 // One provider key and the three things an admin does to it, in the order a key leaves service:
@@ -41,23 +42,23 @@ async function run(kind: 'drain' | 'retire' | 'delete', job: () => Promise<strin
 
 function onDrain() {
   const n = Number(hours.value)
-  if (!/^\d+$/.test(hours.value.trim()) || n < 1 || n > 720) { hoursError.value = 'Use a whole number of hours from 1 to 720.'; return }
+  if (!/^\d+$/.test(hours.value.trim()) || n < 1 || n > 720) { hoursError.value = t('Use a whole number of hours from 1 to 720.'); return }
   hoursError.value = undefined
   return run('drain', async () => {
     await api(`/keys/${encodeURIComponent(props.providerKey!.id)}/drain`, { body: { hours: n } })
-    return `Draining. The key keeps working for ${n} ${n === 1 ? 'hour' : 'hours'}, then calls stop using it. A newer active key is preferred meanwhile.`
+    return t('Draining. The key keeps working for {hours}, then calls stop using it. A newer active key is preferred meanwhile.', { hours: plural(n, 'hour') })
   })
 }
 function onRetire() {
   return run('retire', async () => {
     await api(`/keys/${encodeURIComponent(props.providerKey!.id)}/retire`, { body: {} })
-    return 'Retired. Calls no longer use this key.'
+    return t('Retired. Calls no longer use this key.')
   })
 }
 function onDelete() {
   return run('delete', async () => {
     await api(`/keys/${encodeURIComponent(props.providerKey!.id)}`, { method: 'DELETE' })
-    return 'Deleted.'
+    return t('Deleted.')
   }, true)
 }
 function onAskRetire() { confirm.value = 'retire' }
@@ -68,45 +69,45 @@ function onClose() { emit('close') }
 
 <template>
   <GwPanel
-    :open="providerKey !== null" :title="providerKey ? `${providerKey.label}` : ''"
-    :description="providerKey ? `${providerName(providerKey.provider)} key${providerKey.last4 ? ', ending in ' + providerKey.last4 : ''}` : ''" @close="onClose"
+    :open="providerKey !== null" :title="providerKey ? providerKey.label : ''"
+    :description="providerKey ? (providerKey.last4 ? t('{provider} key, ending in {last4}', { provider: providerName(providerKey.provider), last4: providerKey.last4 }) : t('{provider} key', { provider: providerName(providerKey.provider) })) : ''" @close="onClose"
   >
     <template v-if="providerKey">
       <dl class="facts">
-        <div><dt>State</dt><dd>{{ providerKey.status === 'draining' && providerKey.drain_until ? `Draining until ${shortTime(providerKey.drain_until)}` : providerKey.status }}</dd></div>
-        <div><dt>Added</dt><dd class="num">{{ shortTime(providerKey.created_at) }}</dd></div>
+        <div><dt>{{ t('State') }}</dt><dd>{{ providerKey.status === 'draining' && providerKey.drain_until ? t('Draining until {time}', { time: shortTime(providerKey.drain_until) }) : t(providerKey.status) }}</dd></div>
+        <div><dt>{{ t('Added') }}</dt><dd class="num">{{ shortTime(providerKey.created_at) }}</dd></div>
       </dl>
 
       <section v-if="providerKey.status !== 'retired'" class="block" aria-labelledby="k-drain">
-        <h3 id="k-drain">Drain</h3>
-        <p class="muted">Use this to change keys without a gap. The key keeps working for the hours you set, and a newer active key is preferred meanwhile.</p>
+        <h3 id="k-drain">{{ t('Drain') }}</h3>
+        <p class="muted">{{ t('Use this to change keys without a gap. The key keeps working for the hours you set, and a newer active key is preferred meanwhile.') }}</p>
         <form class="panel-form" novalidate @submit.prevent="onDrain">
-          <GwField v-slot="{ id, describedBy }" label="Hours" hint="From 1 to 720." :error="hoursError">
+          <GwField v-slot="{ id, describedBy }" :label="t('Hours')" :hint="t('From 1 to 720.')" :error="hoursError">
             <input :id="id" v-model="hours" class="input num-input" inputmode="numeric" autocomplete="off" :aria-describedby="describedBy">
           </GwField>
-          <div class="form-actions"><GwButton variant="outline" type="submit" :busy="busy === 'drain'">Start draining</GwButton></div>
+          <div class="form-actions"><GwButton variant="outline" type="submit" :busy="busy === 'drain'">{{ t('Start draining') }}</GwButton></div>
         </form>
       </section>
 
       <section v-if="providerKey.status !== 'retired'" class="block danger-block" aria-labelledby="k-retire">
-        <h3 id="k-retire">Retire</h3>
-        <p>Calls stop using this key at once. If it is the only key for its provider, calls to that provider fail until you add another.</p>
-        <div v-if="confirm !== 'retire'" class="form-actions"><GwButton variant="danger" @click="onAskRetire">Retire this key</GwButton></div>
+        <h3 id="k-retire">{{ t('Retire') }}</h3>
+        <p>{{ t('Calls stop using this key at once. If it is the only key for its provider, calls to that provider fail until you add another.') }}</p>
+        <div v-if="confirm !== 'retire'" class="form-actions"><GwButton variant="danger" @click="onAskRetire">{{ t('Retire this key') }}</GwButton></div>
         <div v-else class="form-actions">
-          <GwButton variant="danger" :busy="busy === 'retire'" @click="onRetire">Yes, retire "{{ providerKey.label }}"</GwButton>
-          <GwButton variant="ghost" :disabled="busy !== null" @click="onCancel">Keep it</GwButton>
+          <GwButton variant="danger" :busy="busy === 'retire'" @click="onRetire">{{ t('Yes, retire "{label}"', { label: providerKey.label }) }}</GwButton>
+          <GwButton variant="ghost" :disabled="busy !== null" @click="onCancel">{{ t('Keep it') }}</GwButton>
         </div>
       </section>
 
       <section class="block danger-block" aria-labelledby="k-delete">
-        <h3 id="k-delete">Delete</h3>
-        <p v-if="providerKey.status !== 'retired'">Only a retired key can be deleted. Retire this one first.</p>
+        <h3 id="k-delete">{{ t('Delete') }}</h3>
+        <p v-if="providerKey.status !== 'retired'">{{ t('Only a retired key can be deleted. Retire this one first.') }}</p>
         <template v-else>
-          <p>Deleting removes the stored, encrypted key for good. The log keeps the label of the calls it made.</p>
-          <div v-if="confirm !== 'delete'" class="form-actions"><GwButton variant="danger" @click="onAskDelete">Delete this key</GwButton></div>
+          <p>{{ t('Deleting removes the stored, encrypted key for good. The log keeps the label of the calls it made.') }}</p>
+          <div v-if="confirm !== 'delete'" class="form-actions"><GwButton variant="danger" @click="onAskDelete">{{ t('Delete this key') }}</GwButton></div>
           <div v-else class="form-actions">
-            <GwButton variant="danger" :busy="busy === 'delete'" @click="onDelete">Yes, delete "{{ providerKey.label }}"</GwButton>
-            <GwButton variant="ghost" :disabled="busy !== null" @click="onCancel">Keep it</GwButton>
+            <GwButton variant="danger" :busy="busy === 'delete'" @click="onDelete">{{ t('Yes, delete "{label}"', { label: providerKey.label }) }}</GwButton>
+            <GwButton variant="ghost" :disabled="busy !== null" @click="onCancel">{{ t('Keep it') }}</GwButton>
           </div>
         </template>
       </section>

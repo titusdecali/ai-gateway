@@ -3,6 +3,7 @@
 // built at the same time do not edit one file.
 
 import { api, ApiError, type CallAttempt, type GatewayToken, type LogRow } from './api'
+import { t } from './i18n'
 import { session } from './session'
 
 export interface Overview {
@@ -20,6 +21,8 @@ export interface Overview {
   ruleChecks: { spend: number; calls: number }
   /** Usage that machines reported for their local coding agents: the top lines by cost. Never part of the totals. */
   localUsage: { user: string; tool: string; model: string; costUsd: number; inputTokens: number; outputTokens: number }[]
+  /** The same filter over the range of equal length just before this one. One series row per time bucket. */
+  previous: { from: number; to: number; totals: Overview['totals']; series: { bucket: number; spend: number; calls: number }[] }
 }
 
 export interface RuleHit { rule_id: string; kind: string; action: 'block' | 'flag'; p_yes?: number; note?: string }
@@ -121,10 +124,10 @@ export function actorName(id: string | null, peopleById: Map<string, Person>): s
 
 /** True when an ApiError is worth showing; a 401 is handled by the router. */
 export function shownError(e: unknown): ApiError {
-  return e instanceof ApiError ? e : new ApiError(0, 'unknown', 'Something went wrong while loading.', 'Try again.')
+  return e instanceof ApiError ? e : new ApiError(0, 'unknown', t('Something went wrong while loading.'), t('Try again.'))
 }
 
-/** What a rule's kind does, in words, for a person who cannot read the rule list. */
+/** What a rule's kind does, in words, for a person who cannot read the rule list. English keys: wrap each with t() where it is shown. */
 export const RULE_KIND_TEXT: Record<string, string> = {
   allow_models: 'Allowed models', deny_models: 'Denied models', max_input_tokens: 'Input token limit', max_output_tokens: 'Output token limit',
   deny_pattern: 'Blocked pattern', detect_card: 'Card number', detect_api_key: 'API key', require_purpose: 'Purpose required',

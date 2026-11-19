@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GwShell from '../components/GwShell.vue'
@@ -40,18 +41,18 @@ function onTab(id: string) {
     <div class="ma">
       <header class="title-row">
         <div>
-          <h1>Access</h1>
-          <p class="sub">{{ SUB[tab] }}</p>
+          <h1>{{ t('Access') }}</h1>
+          <p class="sub">{{ t(SUB[tab] ?? '') }}</p>
         </div>
       </header>
 
-      <p v-if="tabs.length === 0" class="notice" role="status">Your role cannot open this page. Ask an admin for the engineer role.</p>
+      <p v-if="tabs.length === 0" class="notice" role="status">{{ t('Your role cannot open this page. Ask an admin for the engineer role.') }}</p>
       <template v-else>
-        <div v-if="tabs.length > 1" class="tabs" role="tablist" aria-label="Access">
+        <div v-if="tabs.length > 1" class="tabs" role="tablist" :aria-label="t('Access')">
           <button
-            v-for="t in tabs" :key="t.id" :id="`tab-${t.id}`" type="button" role="tab" :aria-selected="tab === t.id"
-            :aria-controls="`panel-${t.id}`" @click="onTab(t.id)"
-          >{{ t.label }}</button>
+            v-for="tb in tabs" :key="tb.id" :id="`tab-${tb.id}`" type="button" role="tab" :aria-selected="tab === tb.id"
+            :aria-controls="`panel-${tb.id}`" @click="onTab(tb.id)"
+          >{{ t(tb.label) }}</button>
         </div>
         <div :id="`panel-${tab}`" role="tabpanel" :aria-labelledby="`tab-${tab}`">
           <TokensTab v-if="tab === 'tokens'" :role="role" :user-id="userId" />

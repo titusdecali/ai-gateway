@@ -2,7 +2,8 @@
 // The sentence uses the same facts the gateway's alert email uses (src/alerts/message.ts): the scope,
 // the metric, the amount and the calendar window in UTC.
 
-import { count, money } from './format'
+import { count, money, plural } from './format'
+import { t } from './i18n'
 
 export type AlertKind = 'alert' | 'cap'
 export type ScopeType = 'all' | 'namespace' | 'actor' | 'owner' | 'provider' | 'model'
@@ -51,34 +52,57 @@ export const SCOPE_NOUN: Record<Exclude<ScopeType, 'all'>, string> = {
 
 /** "$50" for whole dollars, "$12.50" otherwise. */
 export function amountText(metric: Metric, n: number | null): string {
-  if (n === null || !Number.isFinite(n) || n <= 0) return metric === 'spend' ? 'an amount' : 'a number of calls'
-  if (metric === 'calls') return `${count(n)} ${n === 1 ? 'call' : 'calls'}`
+  if (n === null || !Number.isFinite(n) || n <= 0) return metric === 'spend' ? t('an amount') : t('a number of calls')
+  if (metric === 'calls') return plural(n, 'call')
   return Number.isInteger(n) ? `$${count(n)}` : money(n)
+}
+
+// Each scope type has three whole phrases, so Korean can put the name and the noun in its own order.
+const ANY_TEXT: Record<Exclude<ScopeType, 'all'>, string> = {
+  namespace: 'any namespace', actor: 'any actor', owner: 'any owner', provider: 'any provider', model: 'any model',
+}
+const NAMED_TEXT: Record<Exclude<ScopeType, 'all'>, string> = {
+  namespace: 'namespace {name}', actor: 'actor {name}', owner: 'owner {name}', provider: 'provider {name}', model: 'model {name}',
+}
+const UNNAMED_TEXT: Record<Exclude<ScopeType, 'all'>, string> = {
+  namespace: 'a namespace not named yet', actor: 'an actor not named yet', owner: 'an owner not named yet',
+  provider: 'a provider not named yet', model: 'a model not named yet',
 }
 
 /** Who is measured: "the gateway", "any actor", "namespace billing", "an actor not named yet". */
 export function subjectText(scopeType: ScopeType, scopeValue: string | null): string {
-  if (scopeType === 'all') return 'the gateway'
-  const noun = SCOPE_NOUN[scopeType]
+  if (scopeType === 'all') return t('the gateway')
   const v = scopeValue?.trim() ?? ''
-  if (v === '*') return `any ${noun}`
-  if (v === '') return `${noun === 'actor' || noun === 'owner' ? 'an' : 'a'} ${noun} not named yet`
-  return `${noun} ${v}`
+  if (v === '*') return t(ANY_TEXT[scopeType])
+  if (v === '') return t(UNNAMED_TEXT[scopeType])
+  return t(NAMED_TEXT[scopeType], { name: v })
+}
+
+/** An event's scope text ("actor ana", "all usage") in the current language. */
+export function eventScopeText(scope: string): string {
+  const s = parseEventScope(scope)
+  if (s.type !== 'all') return subjectText(s.type, s.value)
+  return scope === 'all usage' ? t('all usage') : scope
 }
 
 const WINDOW_TEXT: Record<TimeWindow, string> = { hour: 'in an hour', day: 'in a day', month: 'in a month' }
+const LIMIT_TEXT: Record<TimeWindow, string> = { hour: '{amount} an hour', day: '{amount} a day', month: '{amount} a month' }
 
 /** "a", "a and b", "a, b and c", "a, b and 3 others". */
 function listText(items: string[]): string {
-  if (items.length <= 3) return items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
-  return `${items.slice(0, 2).join(', ')} and ${items.length - 2} others`
+  const [a, b, c] = items
+  if (items.length === 0) return ''
+  if (items.length === 1) return a!
+  if (items.length === 2) return t('{a} and {b}', { a: a!, b: b! })
+  if (items.length === 3) return t('{a}, {b} and {c}', { a: a!, b: b!, c: c! })
+  return t('{a}, {b} and {n} others', { a: a!, b: b!, n: items.length - 2 })
 }
 
 /** Who gets the email: the listed addresses, then the owner when "notify owner" is on. */
 export function recipientsText(input: Pick<SentenceInput, 'recipients' | 'notifyOwner' | 'scopeType'>): string {
   const who = input.recipients.map((r) => r.trim()).filter(Boolean)
-  if (input.notifyOwner) who.push(input.scopeType === 'actor' ? "the agent's owner" : 'the owner')
-  return who.length === 0 ? 'no one yet' : listText(who)
+  if (input.notifyOwner) who.push(input.scopeType === 'actor' ? t("the agent's owner") : t('the owner'))
+  return who.length === 0 ? t('no one yet') : listText(who)
 }
 
 /**
@@ -89,15 +113,16 @@ export function recipientsText(input: Pick<SentenceInput, 'recipients' | 'notify
 export function alertSentence(r: SentenceInput): string {
   const subject = subjectText(r.scopeType, r.scopeValue)
   const amount = amountText(r.metric, r.threshold)
-  const when = WINDOW_TEXT[r.window]
+  const when = t(WINDOW_TEXT[r.window])
   const to = recipientsText(r)
-  if (r.kind === 'cap') return `Block calls when ${subject} reaches ${amount} ${when}, and email ${to}.`
-  return `Email ${to} when ${subject} passes ${amount} ${when}.`
+  // Two whole sentences, so Korean can order the clauses its own way.
+  if (r.kind === 'cap') return t('Block calls when {subject} reaches {amount} {when}, and email {to}.', { subject, amount, when, to })
+  return t('Email {to} when {subject} passes {amount} {when}.', { to, subject, amount, when })
 }
 
 /** The limit as a table cell: "$50 a day", "1,000 calls an hour". */
 export function limitText(metric: Metric, threshold: number, window: TimeWindow): string {
-  return `${amountText(metric, threshold)} ${window === 'hour' ? 'an hour' : `a ${window}`}`
+  return t(LIMIT_TEXT[window], { amount: amountText(metric, threshold) })
 }
 
 /** Splits an event's scope text ("actor ana", "all usage") into a type and a value. */

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, onMounted, ref } from 'vue'
 import { api, ApiError, type CatalogModel, type ProviderKey, type SyncReport, type SyncSettings } from '../../api'
 import GwButton from '../../components/GwButton.vue'
@@ -38,10 +39,10 @@ const lastReport = computed(() => report.value ?? settings.value?.lastSync ?? nu
 
 function reportLine(provider: string): string {
   const r = lastReport.value?.providers[provider]
-  if (!r) return 'Not synced yet.'
-  if (!r.ok) return `The sync failed: ${r.error ?? 'no reason given'}.`
+  if (!r) return t('Not synced yet.')
+  if (!r.ok) return t('The sync failed: {reason}.', { reason: r.error ?? t('no reason given') })
   const found = listed.value.filter((m) => m.provider === provider).length
-  return `${plural(found, 'model')} listed. This sync added ${count(r.added)}, updated ${count(r.updated)} and retired ${count(r.retired)}.`
+  return t('{models} listed. This sync added {added}, updated {updated} and retired {retired}.', { models: plural(found, 'model'), added: count(r.added), updated: count(r.updated), retired: count(r.retired) })
 }
 
 async function loadSettings() {
@@ -131,20 +132,20 @@ onMounted(loadSettings)
       <div class="sync-text">
         <p v-for="p in keyProviders" :key="p"><strong>{{ providerName(p) }}</strong> <span class="muted">{{ reportLine(p) }}</span></p>
       </div>
-      <GwButton :variant="listed.length === 0 ? 'primary' : 'outline'" :busy="syncing" @click="onSync">{{ syncing ? 'Syncing' : 'Sync now' }}</GwButton>
+      <GwButton :variant="listed.length === 0 ? 'primary' : 'outline'" :busy="syncing" @click="onSync">{{ syncing ? t('Syncing') : t('Sync now') }}</GwButton>
     </div>
     <p v-if="syncError" class="form-error" role="alert">{{ syncError.message }} <span>{{ syncError.fix }}</span></p>
 
     <template v-if="listed.length > 0">
       <div class="list-head">
-        <p aria-live="polite"><strong class="num">{{ count(approved) }}</strong> of <span class="num">{{ count(listed.length) }}</span> approved. Calls can use approved models only.</p>
+        <p aria-live="polite" class="num">{{ t('{approved} of {total} approved.', { approved: count(approved), total: count(listed.length) }) }} {{ t('Calls can use approved models only.') }}</p>
         <div class="list-tools">
           <label class="search">
-            <span class="visually-hidden">Search models</span>
-            <input v-model="query" class="input" type="search" placeholder="Search models" autocomplete="off" @input="onSearch">
+            <span class="visually-hidden">{{ t('Search models') }}</span>
+            <input v-model="query" class="input" type="search" :placeholder="t('Search models')" autocomplete="off" @input="onSearch">
           </label>
           <GwButton v-if="pendingShown.length > 0" variant="primary" :busy="bulkBusy" @click="onApproveShown">
-            Approve {{ pendingShown.length === 1 ? 'the 1 shown' : `the ${count(pendingShown.length)} shown` }}
+            {{ pendingShown.length === 1 ? t('Approve the 1 shown') : t('Approve the {n} shown', { n: count(pendingShown.length) }) }}
           </GwButton>
         </div>
       </div>
@@ -153,17 +154,17 @@ onMounted(loadSettings)
         <li v-for="m in visible" :key="m.id" class="model">
           <div class="model-id">
             <span class="mono">{{ m.id }}</span>
-            <span class="price num">in {{ perMillion(m.inputPrice) }} · out {{ perMillion(m.outputPrice) }}</span>
+            <span class="price num">{{ t('in {input} · out {output}', { input: perMillion(m.inputPrice), output: perMillion(m.outputPrice) }) }}</span>
             <span v-if="rowError?.id === m.id" class="form-error" role="alert">{{ rowError.error.message }}</span>
           </div>
-          <span v-if="m.status === 'active'" class="pill pos">Approved</span>
-          <GwButton v-if="m.status === 'active'" variant="ghost" :busy="working === m.id" @click="onUnapprove(m)">Undo</GwButton>
-          <GwButton v-else variant="outline" :busy="working === m.id" :disabled="bulkBusy" @click="onApprove(m)">Approve</GwButton>
+          <span v-if="m.status === 'active'" class="pill pos">{{ t('Approved') }}</span>
+          <GwButton v-if="m.status === 'active'" variant="ghost" :busy="working === m.id" @click="onUnapprove(m)">{{ t('Undo') }}</GwButton>
+          <GwButton v-else variant="outline" :busy="working === m.id" :disabled="bulkBusy" @click="onApprove(m)">{{ t('Approve') }}</GwButton>
         </li>
-        <li v-if="matching.length === 0"><GwEmpty :text="`No model matches “${query.trim()}”.`" /></li>
+        <li v-if="matching.length === 0"><GwEmpty :text="t('No model matches “{query}”.', { query: query.trim() })" /></li>
       </ul>
       <button v-if="matching.length > visible.length" type="button" class="card-link" @click="onShowMore">
-        Show {{ Math.min(ROWS_SHOWN, matching.length - visible.length) }} more of {{ count(matching.length - visible.length) }}
+        {{ t('Show {n} more of {rest}', { n: Math.min(ROWS_SHOWN, matching.length - visible.length), rest: count(matching.length - visible.length) }) }}
       </button>
 
       <div class="auto">
@@ -172,7 +173,7 @@ onMounted(loadSettings)
             type="checkbox" class="switch" :checked="settings?.autoApprove[p] === true"
             @change="onAutoApprove(p, $event)"
           >
-          <span>Turn on auto-approve for {{ providerName(p) }}. <span class="muted">Models that later syncs find are approved on their own when they have a price.</span></span>
+          <span>{{ t('Turn on auto-approve for {provider}.', { provider: providerName(p) }) }} <span class="muted">{{ t('Models that later syncs find are approved on their own when they have a price.') }}</span></span>
         </label>
         <p v-if="autoError" class="form-error" role="alert">{{ autoError.message }} <span>{{ autoError.fix }}</span></p>
       </div>

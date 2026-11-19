@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { ref, watch } from 'vue'
 import { api, ApiError, type GatewayToken } from '../../api'
 import GwButton from '../../components/GwButton.vue'
@@ -26,7 +27,7 @@ async function onRevoke() {
   error.value = null
   try {
     await api(`/tokens/${encodeURIComponent(props.token.id)}/revoke`, { body: {} })
-    done.value = `Revoked "${props.token.label}". Calls that use it fail from now on.`
+    done.value = t('Revoked "{label}". Calls that use it fail from now on.', { label: props.token.label })
     confirming.value = false
     emit('revoked')
   } catch (e) {
@@ -44,24 +45,24 @@ function onClose() { emit('close') }
   <GwPanel :open="token !== null" :title="token?.label ?? ''" :description="token ? who : ''" @close="onClose">
     <template v-if="token">
       <dl class="facts">
-        <div><dt>Kind</dt><dd>{{ token.actor_type === 'human' ? 'A person' : 'An agent' }}</dd></div>
-        <div><dt>Namespaces</dt><dd>{{ token.allowed_namespaces.join(', ') }}</dd></div>
-        <div><dt>Tiers</dt><dd>{{ token.allowed_tiers ? token.allowed_tiers.join(', ') : 'All tiers' }}</dd></div>
-        <div><dt>Models</dt><dd>{{ token.allowed_models ? token.allowed_models.join(', ') : 'Any the tiers use' }}</dd></div>
-        <div><dt>Daily cap</dt><dd class="num">{{ token.daily_cap_usd === null ? 'None' : money(token.daily_cap_usd) }}</dd></div>
-        <div><dt>Monthly cap</dt><dd class="num">{{ token.monthly_cap_usd === null ? 'None' : money(token.monthly_cap_usd) }}</dd></div>
-        <div><dt>Made</dt><dd class="num">{{ shortTime(token.created_at) }}</dd></div>
-        <div><dt>Expires</dt><dd class="num">{{ token.expires_at === null ? 'Never' : shortTime(token.expires_at) }}</dd></div>
-        <div v-if="token.revoked_at !== null"><dt>Revoked</dt><dd class="num">{{ shortTime(token.revoked_at) }}</dd></div>
+        <div><dt>{{ t('Kind') }}</dt><dd>{{ token.actor_type === 'human' ? t('A person') : t('An agent') }}</dd></div>
+        <div><dt>{{ t('Namespaces') }}</dt><dd>{{ token.allowed_namespaces.join(', ') }}</dd></div>
+        <div><dt>{{ t('Tiers') }}</dt><dd>{{ token.allowed_tiers ? token.allowed_tiers.join(', ') : t('All tiers') }}</dd></div>
+        <div><dt>{{ t('Models') }}</dt><dd>{{ token.allowed_models ? token.allowed_models.join(', ') : t('Any the tiers use') }}</dd></div>
+        <div><dt>{{ t('Daily cap') }}</dt><dd class="num">{{ token.daily_cap_usd === null ? t('None') : money(token.daily_cap_usd) }}</dd></div>
+        <div><dt>{{ t('Monthly cap') }}</dt><dd class="num">{{ token.monthly_cap_usd === null ? t('None') : money(token.monthly_cap_usd) }}</dd></div>
+        <div><dt>{{ t('Made') }}</dt><dd class="num">{{ shortTime(token.created_at) }}</dd></div>
+        <div><dt>{{ t('Expires') }}</dt><dd class="num">{{ token.expires_at === null ? t('Never') : shortTime(token.expires_at) }}</dd></div>
+        <div v-if="token.revoked_at !== null"><dt>{{ t('Revoked') }}</dt><dd class="num">{{ shortTime(token.revoked_at) }}</dd></div>
       </dl>
 
       <section v-if="token.revoked_at === null" class="danger-block" aria-labelledby="revoke-h">
-        <h3 id="revoke-h" class="block-title">Revoke</h3>
-        <p>Revoking stops every call that uses this token. It cannot be undone. Make a new token to restore access.</p>
-        <div v-if="!confirming" class="form-actions"><GwButton variant="danger" @click="onAsk">Revoke this token</GwButton></div>
+        <h3 id="revoke-h" class="block-title">{{ t('Revoke') }}</h3>
+        <p>{{ t('Revoking stops every call that uses this token. It cannot be undone. Make a new token to restore access.') }}</p>
+        <div v-if="!confirming" class="form-actions"><GwButton variant="danger" @click="onAsk">{{ t('Revoke this token') }}</GwButton></div>
         <div v-else class="form-actions">
-          <GwButton variant="danger" :busy="busy" @click="onRevoke">Yes, revoke "{{ token.label }}"</GwButton>
-          <GwButton variant="ghost" :disabled="busy" @click="onCancel">Keep it</GwButton>
+          <GwButton variant="danger" :busy="busy" @click="onRevoke">{{ t('Yes, revoke "{label}"', { label: token.label }) }}</GwButton>
+          <GwButton variant="ghost" :disabled="busy" @click="onCancel">{{ t('Keep it') }}</GwButton>
         </div>
         <p v-if="error" class="form-error" role="alert">{{ error.message }} <span class="fix">{{ error.fix }}</span></p>
       </section>

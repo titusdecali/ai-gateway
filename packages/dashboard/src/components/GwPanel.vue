@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 
 // The side panel every form opens in. A modal <dialog>: the browser keeps focus inside it,
@@ -58,7 +59,7 @@ onBeforeUnmount(() => { if (dialog.value?.open) dialog.value.close() })
           <h2 :id="titleId">{{ title }}</h2>
           <p v-if="description" class="description">{{ description }}</p>
         </div>
-        <button type="button" class="btn ghost close" aria-label="Close" @click="onCloseClick">
+        <button type="button" class="btn ghost close" :aria-label="t('Close')" @click="onCloseClick">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
         </button>
       </header>

@@ -6,6 +6,7 @@ import GwField from '../../components/GwField.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
 import { perMillion } from '../../format'
+import { t } from '../../i18n'
 import { MAX_FALLBACKS, tierSettingRequest, type CatalogRow } from '../../models-logic'
 import type { TierRow } from './TiersTab.vue'
 
@@ -23,11 +24,11 @@ const busy = ref(false)
 const error = ref<ApiError | string | null>(null)
 const saved = ref('')
 
-watch(() => props.tier, (t) => {
-  if (!t) return
-  pinned.value = t.setting?.pinnedModel ?? NONE
-  fallback1.value = t.setting?.fallbackModels[0] ?? NONE
-  fallback2.value = t.setting?.fallbackModels[1] ?? NONE
+watch(() => props.tier, (row) => {
+  if (!row) return
+  pinned.value = row.setting?.pinnedModel ?? NONE
+  fallback1.value = row.setting?.fallbackModels[0] ?? NONE
+  fallback2.value = row.setting?.fallbackModels[1] ?? NONE
   error.value = null
   saved.value = ''
 })
@@ -36,15 +37,15 @@ watch(() => props.tier, (t) => {
 const choices = computed<GwOption[]>(() => {
   const free = props.tier?.tier === 'free'
   return [
-    { value: NONE, label: 'None' },
+    { value: NONE, label: t('None') },
     ...props.models.filter((m) => m.status === 'active' && (!free || m.isFree)).map((m) => ({
-      value: m.id, label: m.id, hint: m.isFree ? 'Free' : `${perMillion(m.inputPrice)} in, ${perMillion(m.outputPrice)} out`,
+      value: m.id, label: m.id, hint: m.isFree ? t('Free') : t('{input} in, {output} out', { input: perMillion(m.inputPrice), output: perMillion(m.outputPrice) }),
     })),
   ]
 })
-const pinChoices = computed<GwOption[]>(() => choices.value.map((o) => (o.value === NONE ? { ...o, label: 'No pin. The gateway picks.' } : o)))
+const pinChoices = computed<GwOption[]>(() => choices.value.map((o) => (o.value === NONE ? { ...o, label: t('No pin. The gateway picks.') } : o)))
 
-const nsLabel = computed(() => (props.namespace === '*' ? 'all namespaces' : props.namespace))
+const nsLabel = computed(() => (props.namespace === '*' ? t('all namespaces') : props.namespace))
 
 async function onSubmit() {
   if (!props.tier) return
@@ -57,9 +58,13 @@ async function onSubmit() {
   error.value = null
   try {
     await api('/tiers/setting', { method: 'PUT', body: r.body })
+    const tier = props.tier.tier
+    const list = r.body.fallbackModels.join(', ')
     saved.value = r.body.pinnedModel
-      ? `Saved. ${props.tier.tier} now tries ${r.body.pinnedModel} first${r.body.fallbackModels.length ? `, then ${r.body.fallbackModels.join(', ')}` : ''}.`
-      : r.body.fallbackModels.length ? `Saved. ${props.tier.tier} falls back to ${r.body.fallbackModels.join(', ')}.` : `Saved. ${props.tier.tier} is automatic again.`
+      ? (r.body.fallbackModels.length
+        ? t('Saved. {tier} now tries {model} first, then {list}.', { tier, model: r.body.pinnedModel, list })
+        : t('Saved. {tier} now tries {model} first.', { tier, model: r.body.pinnedModel }))
+      : r.body.fallbackModels.length ? t('Saved. {tier} falls back to {list}.', { tier, list }) : t('Saved. {tier} is automatic again.', { tier })
     emit('saved')
   } catch (e) {
     if (e instanceof ApiError) error.value = e
@@ -80,23 +85,23 @@ function onClose() { emit('close') }
 
 <template>
   <GwPanel
-    :open="tier !== null" :title="tier ? `Tier ${tier.tier}` : ''"
-    :description="`For ${nsLabel}. ${MAX_FALLBACKS} fallbacks at most.`" @close="onClose"
+    :open="tier !== null" :title="tier ? t('Tier {tier}', { tier: tier.tier }) : ''"
+    :description="t('For {namespace}. {n} fallbacks at most.', { namespace: nsLabel, n: MAX_FALLBACKS })" @close="onClose"
   >
     <template v-if="tier">
       <dl class="facts">
-        <div><dt>Answers with now</dt><dd class="mono">{{ tier.plan[0]?.id ?? 'No model' }}</dd></div>
-        <div v-if="tier.plan[0]"><dt>Quality and speed</dt><dd class="num">{{ tier.plan[0].quality }} and {{ tier.plan[0].speed }}</dd></div>
+        <div><dt>{{ t('Answers with now') }}</dt><dd class="mono">{{ tier.plan[0]?.id ?? t('No model') }}</dd></div>
+        <div v-if="tier.plan[0]"><dt>{{ t('Quality and speed') }}</dt><dd class="num">{{ t('{quality} and {speed}', { quality: tier.plan[0].quality, speed: tier.plan[0].speed }) }}</dd></div>
       </dl>
 
       <form v-if="isAdmin" class="panel-form" novalidate @submit.prevent="onSubmit">
-        <GwField v-slot="{ id }" label="Pinned model" hint="The tier always tries this model first.">
+        <GwField v-slot="{ id }" :label="t('Pinned model')" :hint="t('The tier always tries this model first.')">
           <GwSelect :id="id" v-model="pinned" :options="pinChoices" />
         </GwField>
-        <GwField v-slot="{ id }" label="First fallback" hint="Tried when the first choice fails.">
+        <GwField v-slot="{ id }" :label="t('First fallback')" :hint="t('Tried when the first choice fails.')">
           <GwSelect :id="id" v-model="fallback1" :options="choices" />
         </GwField>
-        <GwField v-slot="{ id }" label="Second fallback">
+        <GwField v-slot="{ id }" :label="t('Second fallback')">
           <GwSelect :id="id" v-model="fallback2" :options="choices" />
         </GwField>
         <p v-if="error" class="form-error" role="alert">
@@ -105,11 +110,11 @@ function onClose() { emit('close') }
         </p>
         <p class="saved" role="status" aria-live="polite">{{ saved }}</p>
         <div class="form-actions">
-          <GwButton variant="primary" type="submit" :busy="busy">Save</GwButton>
-          <GwButton v-if="tier.setting" variant="ghost" :disabled="busy" @click="onClear">Back to automatic</GwButton>
+          <GwButton variant="primary" type="submit" :busy="busy">{{ t('Save') }}</GwButton>
+          <GwButton v-if="tier.setting" variant="ghost" :disabled="busy" @click="onClear">{{ t('Back to automatic') }}</GwButton>
         </div>
       </form>
-      <p v-else class="muted">Only an admin can pin a model or change the fallbacks.</p>
+      <p v-else class="muted">{{ t('Only an admin can pin a model or change the fallbacks.') }}</p>
     </template>
   </GwPanel>
 </template>

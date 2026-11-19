@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { ref } from 'vue'
 import { api, ApiError, type Namespace } from '../../api'
 import GwButton from '../../components/GwButton.vue'
@@ -16,7 +17,7 @@ const created = ref<Namespace | null>(null)
 async function onCreate() {
   error.value = null
   if (!name.value.trim()) {
-    error.value = new ApiError(0, 'missing', 'Enter a name for the namespace.', '')
+    error.value = new ApiError(0, 'missing', t('Enter a name for the namespace.'), '')
     return
   }
   busy.value = true
@@ -34,12 +35,12 @@ async function onCreate() {
 <template>
   <div v-if="created" class="result" role="status">
     <span class="dot ok" aria-hidden="true" />
-    <p>Created the namespace <span class="mono">{{ created.name }}</span>. Calls that name it are counted under it.</p>
+    <p>{{ t('Created the namespace {name}.', { name: created.name }) }} {{ t('Calls that name it are counted under it.') }}</p>
   </div>
   <form v-else class="step-form" novalidate @submit.prevent="onCreate">
     <GwField
-      v-slot="{ id, describedBy, invalid }" label="Namespace"
-      hint="Lowercase letters, digits and dashes, in up to 5 parts joined by dots, such as support.chat."
+      v-slot="{ id, describedBy, invalid }" :label="t('Namespace')"
+      :hint="t('Lowercase letters, digits and dashes, in up to 5 parts joined by dots, such as support.chat.')"
       :error="error"
     >
       <input
@@ -48,7 +49,7 @@ async function onCreate() {
       >
     </GwField>
     <div class="actions">
-      <GwButton variant="primary" type="submit" :busy="busy">Create namespace</GwButton>
+      <GwButton variant="primary" type="submit" :busy="busy">{{ t('Create namespace') }}</GwButton>
     </div>
   </form>
 </template>

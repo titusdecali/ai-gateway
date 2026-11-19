@@ -118,7 +118,12 @@ Sources: the "Choices made in this plan" lists in each plan file and the notes f
 
 ## Dashboard
 
-91. **Design:** the `design-taste-frontend` skill, app-screen rules, style "achromatic ledger". No colour in the chrome. One chart colour on the main data. The product's own element is the attempt trail, the chain of models a call tried.
+91. **Design:** the `design-taste-frontend` skill, app-screen rules. The first style was "achromatic ledger". The owner then picked a dark "data terminal" style: dark by default, figures in a monospace font, one blue accent, and a thin accent line for the selected item. A light theme is kept. The product's own element is the attempt trail, the chain of models a call tried.
+    - **Namespace charts use eight colours, one per colour family** (blue, gold, purple, green, pink, ink, orange, brown), so two namespaces are never two shades of one colour. Namespaces beyond the top eight are added up.
+    - **Korean uses the English sentence as the key.** A missed sentence shows in English and is never blank. No i18n library. Log values and the gateway's error messages stay in English.
+    - **Written reports are off by default,** because each one costs money and sends numbers and names to a provider. They send no prompt text. The answer is shown as plain text blocks, never as HTML.
+    - **The Overview page reads new numbers every 15 seconds,** by asking again, not over a held-open connection. That works on every host, including the ones that stop the process between calls.
+    - **Provider logos come from Simple Icons 15.22.0 (CC0).** A provider with no logo shows its first letter.
 92. **No UI kit and no chart library.** Vue 3 and SVG charts. The Geist font is bundled, so the page loads nothing from another site.
 93. **Filters live in the URL,** with the same names the reports API and alert emails use. An alert email links to the Logs page filtered to its window and scope.
 94. **The dashboard package uses TypeScript 6,** because `vue-tsc` needs a compiler API that TypeScript 7 lacks. The other packages use TypeScript 7.

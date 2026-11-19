@@ -9,6 +9,7 @@ import GwPanel from '../components/GwPanel.vue'
 import GwSelect, { type GwOption } from '../components/GwSelect.vue'
 import GwShell from '../components/GwShell.vue'
 import { count, duration, plural } from '../format'
+import { t } from '../i18n'
 import {
   defaultAction, emptyRuleForm, formFromRule, KIND_HELP, KIND_LABEL, missingFields, PATTERN_FLAGS, reorder, RULE_KINDS, ruleBody,
   scopeText, sendMove, settingsSummary,
@@ -40,7 +41,7 @@ const models = ref<CatalogModel[]>([])
 const namespaces = ref<string[]>([])
 const pickersLoading = ref(true)
 
-const asError = (e: unknown, what: string) => (e instanceof ApiError ? e : new ApiError(0, 'unknown', `The ${what} did not load.`, 'Try again.'))
+const asError = (e: unknown, message: string) => (e instanceof ApiError ? e : new ApiError(0, 'unknown', message, t('Try again.')))
 
 async function loadRules() {
   loading.value = true
@@ -50,7 +51,7 @@ async function loadRules() {
     rules.value = list.rules
     blockOn.value = on.enabled
   } catch (e) {
-    loadError.value = asError(e, 'rules')
+    loadError.value = asError(e, t('The rules did not load.'))
   } finally {
     loading.value = false
   }
@@ -61,7 +62,7 @@ async function loadJudge() {
   try {
     judge.value = await api<JudgeAnswer>('/rules/judge')
   } catch (e) {
-    judgeError.value = asError(e, 'judge settings')
+    judgeError.value = asError(e, t('The judge settings did not load.'))
   }
 }
 
@@ -95,18 +96,20 @@ const judgeUnusable = computed(() => {
 })
 
 const finding = computed(() => {
-  if (loading.value || blockOn.value === null) return 'The checks every call passes before it reaches a model.'
-  if (rules.value.length === 0) return 'No rules yet. Calls go straight to their model.'
+  if (loading.value || blockOn.value === null) return t('The checks every call passes before it reaches a model.')
+  if (rules.value.length === 0) return t('No rules yet. Calls go straight to their model.')
   const blocking = onRules.value.filter((r) => r.action === 'block').length
   const flagging = onRules.value.length - blocking
-  if (!blockOn.value) return `${plural(onRules.value.length, 'rule')} on, waiting for the rule block: ${count(blocking)} would block calls, ${count(flagging)} would flag them.`
-  return `${plural(onRules.value.length, 'rule')} on: ${count(blocking)} block${blocking === 1 ? 's' : ''} calls, ${count(flagging)} flag${flagging === 1 ? 's' : ''} them.`
+  const vars = { rules: plural(onRules.value.length, 'rule'), blocking: count(blocking), flagging: count(flagging) }
+  if (!blockOn.value) return t('{rules} on, waiting for the rule block: {blocking} would block calls, {flagging} would flag them.', vars)
+  // The English verbs agree with the count, so each combination is its own sentence.
+  return t(`{rules} on: {blocking} block${blocking === 1 ? 's' : ''} calls, {flagging} flag${flagging === 1 ? 's' : ''} them.`, vars)
 })
 
 const masterNote = computed(() => {
-  if (blockOn.value === null) return 'Reading the switch…'
-  if (blockOn.value) return 'Every call is checked against the rules that are on, in the order below.'
-  return rules.value.length ? 'No call is checked. The rules below wait until you turn it on.' : 'No call is checked.'
+  if (blockOn.value === null) return t('Reading the switch…')
+  if (blockOn.value) return t('Every call is checked against the rules that are on, in the order below.')
+  return rules.value.length ? t('No call is checked. The rules below wait until you turn it on.') : t('No call is checked.')
 })
 const switching = ref(false)
 const switchNote = ref('')
@@ -116,16 +119,16 @@ async function onBlockToggle() {
   try {
     await api('/rules/enabled', { method: 'PUT', body: { enabled: next } })
     blockOn.value = next
-    switchNote.value = next ? 'Turned on. New calls are checked from now.' : 'Turned off. New calls are not checked.'
+    switchNote.value = next ? t('Turned on. New calls are checked from now.') : t('Turned off. New calls are not checked.')
   } catch (e) {
-    switchNote.value = e instanceof ApiError ? `${e.message} ${e.fix}` : 'The switch did not change.'
+    switchNote.value = e instanceof ApiError ? `${e.message} ${e.fix}` : t('The switch did not change.')
   } finally {
     switching.value = false
   }
 }
 
 // ---- rule list and reorder
-const ruleName = (id: string) => (id === 'judge' ? 'The judge' : rules.value.find((r) => r.id === id)?.name ?? 'A deleted rule')
+const ruleName = (id: string) => (id === 'judge' ? t('The judge') : rules.value.find((r) => r.id === id)?.name ?? t('A deleted rule'))
 const moveNote = ref('')
 const moving = ref(false)
 
@@ -139,10 +142,10 @@ async function moveBy(r: Rule, delta: number) {
   rules.value = reorder(rules.value, r.id, target + 1)
   try {
     const position = await sendMove(ids, r.id, delta)
-    if (position !== null) moveNote.value = `${r.name} moved to position ${position} of ${ids.length}.`
+    if (position !== null) moveNote.value = t('{name} moved to position {position} of {total}.', { name: r.name, position, total: ids.length })
   } catch (e) {
     rules.value = before
-    moveNote.value = e instanceof ApiError ? `${e.message} ${e.fix}` : 'The rule did not move.'
+    moveNote.value = e instanceof ApiError ? `${e.message} ${e.fix}` : t('The rule did not move.')
   } finally {
     moving.value = false
   }
@@ -182,9 +185,9 @@ async function onToggle(r: Rule) {
   try {
     await api(`/rules/${encodeURIComponent(r.id)}`, { method: 'PATCH', body: { enabled: !r.enabled } })
     r.enabled = !r.enabled
-    toast(`${r.name} is ${r.enabled ? 'on' : 'off'}`)
+    toast(t(r.enabled ? '{name} is on' : '{name} is off', { name: r.name }))
   } catch (e) {
-    toast(e instanceof ApiError ? e.message : 'The rule did not change.', 'error')
+    toast(e instanceof ApiError ? e.message : t('The rule did not change.'), 'error')
   } finally {
     toggling.value = null
   }
@@ -215,7 +218,7 @@ function onNew() { openPanel('new') }
 function onOpen(r: Rule) { openPanel(r.id) }
 function onClosePanel() { void router.replace({ query: { ...route.query, rule: undefined } }) }
 
-const kindOptions: GwOption[] = RULE_KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))
+const kindOptions = computed<GwOption[]>(() => RULE_KINDS.map((k) => ({ value: k, label: t(KIND_LABEL[k]) })))
 function setKind(v: string) {
   const kind = v as RuleKind
   // A new rule takes the kind's starting action. A judged rule starts at "flag".
@@ -239,17 +242,17 @@ async function onSave() {
   formError.value = null
   const gaps = missingFields(form)
   if (!scopeAll.value && form.scopeNamespace.trim() === '') gaps.push('the namespace')
-  if (gaps.length) { formError.value = `Add ${gaps.join(', ')}.`; return }
+  if (gaps.length) { formError.value = t('Add {items}.', { items: gaps.map((g) => t(g)).join(', ') }); return }
   saving.value = true
   try {
     const body = ruleBody(form)
     if (editing.value) await api(`/rules/${encodeURIComponent(editing.value.id)}`, { method: 'PATCH', body })
     else await api('/rules', { body })
-    toast(`Saved ${body.name}`)
+    toast(t('Saved {name}', { name: body.name }))
     onClosePanel()
     await loadRules()
   } catch (e) {
-    formError.value = e instanceof ApiError ? e : 'The rule was not saved.'
+    formError.value = e instanceof ApiError ? e : t('The rule was not saved.')
   } finally {
     saving.value = false
   }
@@ -262,11 +265,11 @@ async function onDelete() {
   deleting.value = true
   try {
     await api(`/rules/${encodeURIComponent(r.id)}`, { method: 'DELETE' })
-    toast(`Deleted ${r.name}`)
+    toast(t('Deleted {name}', { name: r.name }))
     onClosePanel()
     await loadRules()
   } catch (e) {
-    formError.value = e instanceof ApiError ? e : 'The rule was not deleted.'
+    formError.value = e instanceof ApiError ? e : t('The rule was not deleted.')
   } finally {
     deleting.value = false
   }
@@ -289,21 +292,21 @@ function fillJudge() {
 }
 watch([judgeOpen, judge], fillJudge, { immediate: true })
 const judgeOptions = computed<GwOption[]>(() => [
-  { value: NONE, label: 'None', hint: 'judged rules are skipped' },
+  { value: NONE, label: t('None'), hint: t('judged rules are skipped') },
   ...(judge.value?.models ?? []).map((m) => ({
     value: m.id, label: m.id,
     disabled: jForm.adapter === 'jev' && m.provider !== 'openrouter',
   })),
 ])
 const secondOptions = computed<GwOption[]>(() => [
-  { value: NONE, label: 'None', hint: 'an unsure answer flags the call' },
+  { value: NONE, label: t('None'), hint: t('an unsure answer flags the call') },
   ...(judge.value?.models ?? []).map((m) => ({ value: m.id, label: m.id })),
 ])
-const modelName = (id: string | null) => id ?? 'None'
+const modelName = (id: string | null) => id ?? t('None')
 const judgeHint = computed(() => {
-  if (judge.value && judge.value.models.length === 0) return 'No model can judge yet. Approve an active model from a provider other than Anthropic on the Models page.'
-  if (judgeUnusable.value && jForm.model === judge.value?.settings.model) return `The saved model, ${jForm.model}, is not in this list. Pick one that is.`
-  return 'Only active models that speak the chat format are listed.'
+  if (judge.value && judge.value.models.length === 0) return t('No model can judge yet. Approve an active model from a provider other than Anthropic on the Models page.')
+  if (judgeUnusable.value && jForm.model === judge.value?.settings.model) return t('The saved model, {model}, is not in this list. Pick one that is.', { model: jForm.model })
+  return t('Only active models that speak the chat format are listed.')
 })
 const FAILURE_TEXT = { flag: 'Flag the call', block: 'Block the call' } as const
 
@@ -319,8 +322,8 @@ async function onSaveJudge() {
   const low = Number(jForm.low)
   const high = Number(jForm.high)
   const timeoutMs = Number(jForm.timeoutMs.replace(/[,\s]/g, ''))
-  if (!(low >= 0 && high <= 1 && low < high)) { jError.value = 'The unsure band needs 0 ≤ low < high ≤ 1.'; return }
-  if (!Number.isInteger(timeoutMs) || timeoutMs < 200 || timeoutMs > 30000) { jError.value = 'The time limit is a whole number from 200 to 30,000 ms.'; return }
+  if (!(low >= 0 && high <= 1 && low < high)) { jError.value = t('The unsure band needs 0 ≤ low < high ≤ 1.'); return }
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 200 || timeoutMs > 30000) { jError.value = t('The time limit is a whole number from 200 to 30,000 ms.'); return }
   const body: JudgeSettings = {
     adapter: jForm.adapter, model: jForm.model === NONE ? null : jForm.model, secondModel: jForm.secondModel === NONE ? null : jForm.secondModel,
     low, high, timeoutMs, onFailure: jForm.onFailure,
@@ -329,10 +332,10 @@ async function onSaveJudge() {
   try {
     await api('/rules/judge', { method: 'PUT', body })
     if (judge.value) judge.value = { ...judge.value, settings: body }
-    toast(body.model ? `Judge set to ${body.model}` : 'Judge settings saved')
+    toast(body.model ? t('Judge set to {model}', { model: body.model }) : t('Judge settings saved'))
     onCloseJudge()
   } catch (e) {
-    jError.value = e instanceof ApiError ? e : 'The judge settings were not saved.'
+    jError.value = e instanceof ApiError ? e : t('The judge settings were not saved.')
   } finally {
     jSaving.value = false
   }
@@ -354,8 +357,8 @@ function setTestModel(v: string) { test.model = v }
 
 async function onRunTest() {
   testError.value = null
-  const missing = [test.prompt.trim() === '' && 'a prompt', !test.namespace && 'a namespace', !test.model && 'a model'].filter(Boolean)
-  if (missing.length) { testError.value = `Add ${missing.join(', ')}.`; return }
+  const missing = [test.prompt.trim() === '' && 'a prompt', !test.namespace && 'a namespace', !test.model && 'a model'].filter((m): m is string => !!m)
+  if (missing.length) { testError.value = t('Add {items}.', { items: missing.map((m) => t(m)).join(', ') }); return }
   testing.value = true
   try {
     testedNs.value = test.namespace
@@ -367,19 +370,31 @@ async function onRunTest() {
     })
   } catch (e) {
     testResult.value = null
-    testError.value = e instanceof ApiError ? e : 'The test did not run.'
+    testError.value = e instanceof ApiError ? e : t('The test did not run.')
   } finally {
     testing.value = false
   }
 }
 
-const hitKind = (k: RuleKind | 'judge') => (k === 'judge' ? 'Judge' : KIND_LABEL[k])
+const hitKind = (k: RuleKind | 'judge') => (k === 'judge' ? t('Judge') : t(KIND_LABEL[k]))
 function hitNote(h: RuleTestResult['hits'][number]): string {
   const parts: string[] = []
-  if (h.p_yes !== undefined) parts.push(`judge said ${Math.round(h.p_yes * 100)}% yes`)
+  if (h.p_yes !== undefined) parts.push(t('judge said {n}% yes', { n: Math.round(h.p_yes * 100) }))
   if (h.note) parts.push(h.note.replace(/_/g, ' '))
   return parts.join(' · ')
 }
+
+/** The warning when judged rules have no judge model. The English verb and pronoun agree with the count. */
+const judgeMissingText = computed(() => t(
+  judgedRules.value.length === 1
+    ? '{rules} is skipped: no judge model is chosen. Calls in its scope are flagged “judge not configured”.'
+    : '{rules} are skipped: no judge model is chosen. Calls in their scope are flagged “judge not configured”.',
+  { rules: plural(judgedRules.value.length, 'judged rule') },
+))
+const checkedText = computed(() => t(
+  testScopeAt.value.length === 1 ? 'Checked against {rules} that covers {ns}.' : 'Checked against {rules} that cover {ns}.',
+  { rules: plural(testScopeAt.value.length, 'rule'), ns: testedNs.value },
+))
 
 function onRetry() {
   void loadRules()
@@ -392,22 +407,22 @@ function onRetry() {
     <div class="cfg">
       <header class="title-row">
         <div>
-          <h1>Rules</h1>
+          <h1>{{ t('Rules') }}</h1>
           <p class="sub">{{ finding }}</p>
         </div>
-        <GwButton variant="primary" @click="onNew">New rule</GwButton>
+        <GwButton variant="primary" @click="onNew">{{ t('New rule') }}</GwButton>
       </header>
 
       <div v-if="loadError" class="panel block-error" role="alert">
         <p><span class="err-dot" aria-hidden="true" />{{ loadError.message }} <span class="muted">{{ loadError.fix }}</span></p>
-        <button type="button" class="card-link" @click="onRetry">Retry</button>
+        <button type="button" class="card-link" @click="onRetry">{{ t('Retry') }}</button>
       </div>
 
       <section v-else class="panel master" aria-labelledby="master-title">
         <div class="master-text">
           <h2 id="master-title">
             <span v-if="blockOn === null" class="skeleton line" />
-            <template v-else>The rule block is {{ blockOn ? 'on' : 'off' }}</template>
+            <template v-else>{{ t(blockOn ? 'The rule block is on' : 'The rule block is off') }}</template>
           </h2>
           <p class="muted" aria-live="polite">
             {{ switchNote || masterNote }}
@@ -420,28 +435,28 @@ function onRetry() {
       </section>
 
       <div v-if="judgeMissing" class="notice" role="status">
-        <p>{{ plural(judgedRules.length, 'judged rule') }} {{ judgedRules.length === 1 ? 'is' : 'are' }} skipped: no judge model is chosen. Calls in {{ judgedRules.length === 1 ? 'its' : 'their' }} scope are flagged “judge not configured”.</p>
-        <button type="button" class="card-link" @click="onOpenJudge">Choose a judge model</button>
+        <p>{{ judgeMissingText }}</p>
+        <button type="button" class="card-link" @click="onOpenJudge">{{ t('Choose a judge model') }}</button>
       </div>
 
       <div v-else-if="judgeUnusable && judgedRules.length" class="notice" role="status">
-        <p>The judge model {{ judge?.settings.model }} cannot judge: it is not active, or its provider does not speak the chat format. Judged rules fail and follow “if the judge fails”.</p>
-        <button type="button" class="card-link" @click="onOpenJudge">Choose another</button>
+        <p>{{ t('The judge model {model} cannot judge: it is not active, or its provider does not speak the chat format. Judged rules fail and follow “if the judge fails”.', { model: judge?.settings.model ?? '' }) }}</p>
+        <button type="button" class="card-link" @click="onOpenJudge">{{ t('Choose another') }}</button>
       </div>
 
       <div class="rules-grid">
         <div class="col">
           <section class="panel" aria-labelledby="list-title">
             <header>
-              <h2 id="list-title">Run order</h2>
-              <span class="meta">The first rule that blocks stops the call.</span>
+              <h2 id="list-title">{{ t('Run order') }}</h2>
+              <span class="meta">{{ t('The first rule that blocks stops the call.') }}</span>
             </header>
             <ol v-if="loading" class="rule-list" aria-busy="true">
               <li v-for="i in 4" :key="i" class="rule-row"><span class="skeleton line wide" /></li>
             </ol>
-            <p v-else-if="loadError" class="muted">The rule list did not load. Use Retry above.</p>
-            <GwEmpty v-else-if="rules.length === 0" text="No rules yet. Add one to check calls before they reach a model.">
-              <GwButton variant="outline" @click="onNew">New rule</GwButton>
+            <p v-else-if="loadError" class="muted">{{ t('The rule list did not load. Use Retry above.') }}</p>
+            <GwEmpty v-else-if="rules.length === 0" :text="t('No rules yet. Add one to check calls before they reach a model.')">
+              <GwButton variant="outline" @click="onNew">{{ t('New rule') }}</GwButton>
             </GwEmpty>
             <ol v-else class="rule-list">
               <li
@@ -452,18 +467,18 @@ function onRetry() {
                 <span class="rank num" aria-hidden="true">{{ i + 1 }}</span>
                 <div class="rule-main">
                   <button type="button" class="rule-open" @click="onOpen(r)">{{ r.name }}</button>
-                  <span class="rule-sub">{{ KIND_LABEL[r.kind] }} · {{ scopeText(r.scopeNamespace) }}<template v-if="settingsSummary(r)"> · <span :class="{ code: r.kind === 'deny_pattern' }">{{ settingsSummary(r) }}</span></template></span>
+                  <span class="rule-sub">{{ t(KIND_LABEL[r.kind]) }} · {{ scopeText(r.scopeNamespace) }}<template v-if="settingsSummary(r)"> · <span :class="{ code: r.kind === 'deny_pattern' }">{{ settingsSummary(r) }}</span></template></span>
                 </div>
-                <span class="pill" :class="{ neg: r.action === 'block' }">{{ r.action === 'block' ? 'Block' : 'Flag' }}</span>
+                <span class="pill" :class="{ neg: r.action === 'block' }">{{ r.action === 'block' ? t('Block') : t('Flag') }}</span>
                 <input
                   type="checkbox" role="switch" class="switch" :checked="r.enabled" :disabled="toggling === r.id"
-                  :aria-label="`${r.name} is ${r.enabled ? 'on' : 'off'}`" @change="onToggle(r)"
+                  :aria-label="t(r.enabled ? '{name} is on' : '{name} is off', { name: r.name })" @change="onToggle(r)"
                 />
                 <span class="move">
-                  <button type="button" class="btn ghost icon" :disabled="i === 0 || moving" :aria-label="`Move ${r.name} up`" @click="onUp(r)">
+                  <button type="button" class="btn ghost icon" :disabled="i === 0 || moving" :aria-label="t('Move {name} up', { name: r.name })" @click="onUp(r)">
                     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 10l4-4 4 4" /></svg>
                   </button>
-                  <button type="button" class="btn ghost icon" :disabled="i === rules.length - 1 || moving" :aria-label="`Move ${r.name} down`" @click="onDown(r)">
+                  <button type="button" class="btn ghost icon" :disabled="i === rules.length - 1 || moving" :aria-label="t('Move {name} down', { name: r.name })" @click="onDown(r)">
                     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
                   </button>
                 </span>
@@ -474,53 +489,53 @@ function onRetry() {
 
           <section class="panel" aria-labelledby="judge-title">
             <header class="judge-head">
-              <h2 id="judge-title">Judge</h2>
-              <GwButton variant="outline" :disabled="!judge" @click="onOpenJudge">Edit</GwButton>
+              <h2 id="judge-title">{{ t('Judge') }}</h2>
+              <GwButton variant="outline" :disabled="!judge" @click="onOpenJudge">{{ t('Edit') }}</GwButton>
             </header>
             <div v-if="judgeError" class="block-error inline" role="alert">
               <p><span class="err-dot" aria-hidden="true" />{{ judgeError.message }}</p>
-              <button type="button" class="card-link" @click="onRetry">Retry</button>
+              <button type="button" class="card-link" @click="onRetry">{{ t('Retry') }}</button>
             </div>
             <dl v-else class="kv judge-kv">
-              <div class="kv-row"><dt class="k">Judge model</dt><dd class="v" :class="{ muted: !judge?.settings.model }"><span v-if="!judge" class="skeleton line" /><template v-else>{{ modelName(judge.settings.model) }}</template></dd></div>
-              <div class="kv-row"><dt class="k">Second judge</dt><dd class="v" :class="{ muted: !judge?.settings.secondModel }"><span v-if="!judge" class="skeleton line" /><template v-else>{{ modelName(judge.settings.secondModel) }}</template></dd></div>
-              <div class="kv-row"><dt class="k">Unsure between</dt><dd class="v num"><span v-if="!judge" class="skeleton line" /><template v-else>{{ judge.settings.low }} and {{ judge.settings.high }}</template></dd></div>
-              <div class="kv-row"><dt class="k">Time limit</dt><dd class="v num"><span v-if="!judge" class="skeleton line" /><template v-else>{{ duration(judge.settings.timeoutMs) }}</template></dd></div>
-              <div class="kv-row"><dt class="k">If the judge fails</dt><dd class="v"><span v-if="!judge" class="skeleton line" /><template v-else>{{ FAILURE_TEXT[judge.settings.onFailure] }}</template></dd></div>
+              <div class="kv-row"><dt class="k">{{ t('Judge model') }}</dt><dd class="v" :class="{ muted: !judge?.settings.model }"><span v-if="!judge" class="skeleton line" /><template v-else>{{ modelName(judge.settings.model) }}</template></dd></div>
+              <div class="kv-row"><dt class="k">{{ t('Second judge') }}</dt><dd class="v" :class="{ muted: !judge?.settings.secondModel }"><span v-if="!judge" class="skeleton line" /><template v-else>{{ modelName(judge.settings.secondModel) }}</template></dd></div>
+              <div class="kv-row"><dt class="k">{{ t('Unsure between') }}</dt><dd class="v num"><span v-if="!judge" class="skeleton line" /><template v-else>{{ t('{low} and {high}', { low: judge.settings.low, high: judge.settings.high }) }}</template></dd></div>
+              <div class="kv-row"><dt class="k">{{ t('Time limit') }}</dt><dd class="v num"><span v-if="!judge" class="skeleton line" /><template v-else>{{ duration(judge.settings.timeoutMs) }}</template></dd></div>
+              <div class="kv-row"><dt class="k">{{ t('If the judge fails') }}</dt><dd class="v"><span v-if="!judge" class="skeleton line" /><template v-else>{{ t(FAILURE_TEXT[judge.settings.onFailure]) }}</template></dd></div>
             </dl>
           </section>
         </div>
 
         <section class="panel test" aria-labelledby="test-title">
           <header>
-            <h2 id="test-title">Test a prompt</h2>
+            <h2 id="test-title">{{ t('Test a prompt') }}</h2>
           </header>
           <form class="test-form" novalidate @submit.prevent="onRunTest">
-            <GwField label="Prompt" hint="Checked as one user message. No model is called.">
+            <GwField :label="t('Prompt')" :hint="t('Checked as one user message. No model is called.')">
               <template #default="{ id, describedBy }">
                 <textarea :id="id" v-model="test.prompt" class="input" rows="5" :aria-describedby="describedBy" />
               </template>
             </GwField>
             <div class="field-pair">
-              <GwField label="Namespace">
+              <GwField :label="t('Namespace')">
                 <template #default="{ id }">
-                  <GwSelect :id="id" :model-value="test.namespace || null" :options="nsOptions" :placeholder="pickersLoading ? 'Loading…' : 'No namespaces'" @update:model-value="setTestNs" />
+                  <GwSelect :id="id" :model-value="test.namespace || null" :options="nsOptions" :placeholder="pickersLoading ? t('Loading…') : t('No namespaces')" @update:model-value="setTestNs" />
                 </template>
               </GwField>
-              <GwField label="Model">
+              <GwField :label="t('Model')">
                 <template #default="{ id }">
-                  <GwSelect :id="id" :model-value="test.model || null" :options="testModelOptions" :placeholder="pickersLoading ? 'Loading…' : 'No active models'" @update:model-value="setTestModel" />
+                  <GwSelect :id="id" :model-value="test.model || null" :options="testModelOptions" :placeholder="pickersLoading ? t('Loading…') : t('No active models')" @update:model-value="setTestModel" />
                 </template>
               </GwField>
             </div>
-            <GwField label="Purpose" hint="Optional. Only a “Require a purpose” rule reads it.">
+            <GwField :label="t('Purpose')" :hint="t('Optional. Only a “Require a purpose” rule reads it.')">
               <template #default="{ id, describedBy }">
                 <input :id="id" v-model="test.purpose" class="input" autocomplete="off" :aria-describedby="describedBy" />
               </template>
             </GwField>
             <div class="run-row">
-              <GwButton type="submit" variant="outline" :busy="testing">Run test</GwButton>
-              <p class="cost-note">{{ hasJudged ? 'Judged rules ask the judge model, so a run may cost a little.' : 'Without judged rules, a run costs nothing.' }}</p>
+              <GwButton type="submit" variant="outline" :busy="testing">{{ t('Run test') }}</GwButton>
+              <p class="cost-note">{{ hasJudged ? t('Judged rules ask the judge model, so a run may cost a little.') : t('Without judged rules, a run costs nothing.') }}</p>
             </div>
           </form>
 
@@ -530,13 +545,13 @@ function onRetry() {
             </p>
             <template v-else-if="testResult">
               <p class="verdict">
-                <span class="pill" :class="testResult.blockedBy ? 'neg' : 'pos'">{{ testResult.blockedBy ? 'Would block' : 'Would pass' }}</span>
-                <span v-if="testResult.blockedBy">by {{ ruleName(testResult.blockedBy) }}</span>
+                <span class="pill" :class="testResult.blockedBy ? 'neg' : 'pos'">{{ testResult.blockedBy ? t('Would block') : t('Would pass') }}</span>
+                <span v-if="testResult.blockedBy">{{ t('by {rule}', { rule: ruleName(testResult.blockedBy) }) }}</span>
                 <span class="took num">{{ duration(testResult.ms) }}</span>
               </p>
               <p class="muted small">
-                Checked against {{ plural(testScopeAt.length, 'rule') }} that cover{{ testScopeAt.length === 1 ? 's' : '' }} {{ testedNs }}.
-                <template v-if="!blockOn">The rule block is off, so real calls are not checked yet.</template>
+                {{ checkedText }}
+                <template v-if="!blockOn">{{ t('The rule block is off, so real calls are not checked yet.') }}</template>
               </p>
               <ul v-if="testResult.hits.length" class="hits">
                 <li v-for="(h, i) in testResult.hits" :key="i" class="hit">
@@ -544,25 +559,25 @@ function onRetry() {
                     <span class="hit-name">{{ ruleName(h.rule_id) }}</span>
                     <span class="rule-sub">{{ hitKind(h.kind) }}<template v-if="hitNote(h)"> · {{ hitNote(h) }}</template></span>
                   </span>
-                  <span class="pill" :class="{ neg: h.action === 'block' }">{{ h.action === 'block' ? 'Block' : 'Flag' }}</span>
+                  <span class="pill" :class="{ neg: h.action === 'block' }">{{ h.action === 'block' ? t('Block') : t('Flag') }}</span>
                 </li>
               </ul>
-              <p v-else class="muted small">No rule hit this prompt.</p>
+              <p v-else class="muted small">{{ t('No rule hit this prompt.') }}</p>
             </template>
-            <p v-else class="muted small">Results show which rules hit, which one would block, and how long the check took.</p>
+            <p v-else class="muted small">{{ t('Results show which rules hit, which one would block, and how long the check took.') }}</p>
           </div>
         </section>
       </div>
 
       <!-- Rule panel -->
-      <GwPanel :open="panelOpen" :title="editing ? 'Edit rule' : 'New rule'" @close="onClosePanel">
+      <GwPanel :open="panelOpen" :title="editing ? t('Edit rule') : t('New rule')" @close="onClosePanel">
         <form id="rule-form" class="rule-form" novalidate @submit.prevent="onSave">
-          <GwField label="Name">
+          <GwField :label="t('Name')">
             <template #default="{ id }">
               <input :id="id" v-model="form.name" class="input" maxlength="100" autocomplete="off" />
             </template>
           </GwField>
-          <GwField label="Kind" :hint="KIND_HELP[form.kind]">
+          <GwField :label="t('Kind')" :hint="t(KIND_HELP[form.kind])">
             <template #default="{ id, describedBy }">
               <GwSelect :id="id" :model-value="form.kind" :options="kindOptions" :aria-describedby="describedBy" @update:model-value="setKind" />
             </template>
@@ -570,68 +585,68 @@ function onRetry() {
 
           <!-- one form per kind -->
           <div v-if="form.kind === 'allow_models' || form.kind === 'deny_models'" class="field">
-            <span id="models-label" class="label">Models</span>
+            <span id="models-label" class="label">{{ t('Models') }}</span>
             <ul v-if="form.models.length" class="chips" aria-labelledby="models-label">
               <li v-for="m in form.models" :key="m" class="chip">
                 <span>{{ m }}</span>
-                <button type="button" class="chip-x" :aria-label="`Remove ${m}`" @click="removeModel(m)">
+                <button type="button" class="chip-x" :aria-label="t('Remove {name}', { name: m })" @click="removeModel(m)">
                   <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5l6 6M11 5l-6 6" /></svg>
                 </button>
               </li>
             </ul>
-            <GwSelect :model-value="null" :options="modelOptions" placeholder="Add a model" aria-labelledby="models-label" @update:model-value="addModel" />
+            <GwSelect :model-value="null" :options="modelOptions" :placeholder="t('Add a model')" aria-labelledby="models-label" @update:model-value="addModel" />
           </div>
-          <GwField v-else-if="form.kind === 'max_input_tokens' || form.kind === 'max_output_tokens'" label="Token limit" hint="A whole number. Calls over it hit the rule.">
+          <GwField v-else-if="form.kind === 'max_input_tokens' || form.kind === 'max_output_tokens'" :label="t('Token limit')" :hint="t('A whole number. Calls over it hit the rule.')">
             <template #default="{ id, describedBy }">
               <input :id="id" v-model="form.limit" class="input num limit" inputmode="numeric" autocomplete="off" :aria-describedby="describedBy" />
             </template>
           </GwField>
           <template v-else-if="form.kind === 'deny_pattern'">
-            <GwField label="Pattern" hint="A JavaScript regular expression, without the slashes.">
+            <GwField :label="t('Pattern')" :hint="t('A JavaScript regular expression, without the slashes.')">
               <template #default="{ id, describedBy }">
                 <input :id="id" v-model="form.pattern" class="input mono" spellcheck="false" autocomplete="off" :aria-describedby="describedBy" />
               </template>
             </GwField>
             <fieldset class="flags">
-              <legend class="label">Options</legend>
+              <legend class="label">{{ t('Options') }}</legend>
               <label v-for="f in PATTERN_FLAGS" :key="f.flag" class="check">
                 <input type="checkbox" :checked="form.flags.includes(f.flag)" @change="toggleFlag(f.flag)" />
-                <span>{{ f.label }}</span>
+                <span>{{ t(f.label) }}</span>
               </label>
             </fieldset>
           </template>
-          <GwField v-else-if="form.kind === 'judged'" label="The rule, in words" hint="Write what a broken prompt does, for example: “The prompt asks for a diagnosis about a named patient.”">
+          <GwField v-else-if="form.kind === 'judged'" :label="t('The rule, in words')" :hint="t('Write what a broken prompt does, for example: “The prompt asks for a diagnosis about a named patient.”')">
             <template #default="{ id, describedBy }">
               <textarea :id="id" v-model="form.ruleText" class="input" rows="4" maxlength="500" :aria-describedby="describedBy" />
             </template>
           </GwField>
 
           <div class="field">
-            <span id="scope-label" class="label">Applies to</span>
+            <span id="scope-label" class="label">{{ t('Applies to') }}</span>
             <div class="segmented" role="group" aria-labelledby="scope-label">
-              <button type="button" :aria-pressed="scopeAll" @click="setScopeAll(true)">Every call</button>
-              <button type="button" :aria-pressed="!scopeAll" @click="setScopeAll(false)">One namespace</button>
+              <button type="button" :aria-pressed="scopeAll" @click="setScopeAll(true)">{{ t('Every call') }}</button>
+              <button type="button" :aria-pressed="!scopeAll" @click="setScopeAll(false)">{{ t('One namespace') }}</button>
             </div>
             <template v-if="!scopeAll">
-              <input v-model="form.scopeNamespace" class="input" list="rule-ns" autocomplete="off" aria-label="Namespace" placeholder="billing" />
+              <input v-model="form.scopeNamespace" class="input" list="rule-ns" autocomplete="off" :aria-label="t('Namespace')" placeholder="billing" />
               <datalist id="rule-ns"><option v-for="n in namespaces" :key="n" :value="n" /></datalist>
-              <p class="hint">A namespace covers the ones under it: billing covers billing.invoices.</p>
+              <p class="hint">{{ t('A namespace covers the ones under it: billing covers billing.invoices.') }}</p>
             </template>
           </div>
 
           <div class="field">
-            <span id="action-label" class="label">When it hits</span>
+            <span id="action-label" class="label">{{ t('When it hits') }}</span>
             <div class="segmented" role="group" aria-labelledby="action-label">
-              <button type="button" :aria-pressed="form.action === 'flag'" @click="setAction('flag')">Flag the call</button>
-              <button type="button" :aria-pressed="form.action === 'block'" @click="setAction('block')">Block the call</button>
+              <button type="button" :aria-pressed="form.action === 'flag'" @click="setAction('flag')">{{ t('Flag the call') }}</button>
+              <button type="button" :aria-pressed="form.action === 'block'" @click="setAction('block')">{{ t('Block the call') }}</button>
             </div>
-            <p v-if="form.kind === 'judged'" class="hint">Start with flag. A judge can be wrong, and text in a prompt can try to steer it. Read the flagged calls in Logs before you switch to block.</p>
-            <p v-else class="hint">{{ form.action === 'block' ? 'The caller gets an error that names this rule.' : 'The call goes on, and its log row is marked flagged.' }}</p>
+            <p v-if="form.kind === 'judged'" class="hint">{{ t('Start with flag. A judge can be wrong, and text in a prompt can try to steer it. Read the flagged calls in Logs before you switch to block.') }}</p>
+            <p v-else class="hint">{{ form.action === 'block' ? t('The caller gets an error that names this rule.') : t('The call goes on, and its log row is marked flagged.') }}</p>
           </div>
 
           <label class="check">
             <input v-model="form.enabled" type="checkbox" />
-            <span>Rule is on</span>
+            <span>{{ t('Rule is on') }}</span>
           </label>
 
           <p v-if="formError" class="form-error" role="alert">
@@ -640,74 +655,74 @@ function onRetry() {
 
           <div v-if="editing" class="danger-zone">
             <template v-if="!confirmDelete">
-              <p>Deleting removes the rule from the run order. Past hits stay in the logs.</p>
-              <div><GwButton variant="danger" @click="onAskDelete">Delete rule</GwButton></div>
+              <p>{{ t('Deleting removes the rule from the run order. Past hits stay in the logs.') }}</p>
+              <div><GwButton variant="danger" @click="onAskDelete">{{ t('Delete rule') }}</GwButton></div>
             </template>
             <template v-else>
-              <p>Delete “{{ editing.name }}”? This cannot be undone.</p>
+              <p>{{ t('Delete “{name}”? This cannot be undone.', { name: editing.name }) }}</p>
               <div class="confirm-row">
-                <GwButton variant="danger" :busy="deleting" @click="onDelete">Delete</GwButton>
-                <GwButton variant="ghost" @click="onKeep">Keep it</GwButton>
+                <GwButton variant="danger" :busy="deleting" @click="onDelete">{{ t('Delete') }}</GwButton>
+                <GwButton variant="ghost" @click="onKeep">{{ t('Keep it') }}</GwButton>
               </div>
             </template>
           </div>
         </form>
         <template #footer>
-          <GwButton variant="ghost" @click="onClosePanel">Cancel</GwButton>
-          <GwButton variant="primary" type="submit" form="rule-form" :busy="saving">{{ editing ? 'Save rule' : 'Add rule' }}</GwButton>
+          <GwButton variant="ghost" @click="onClosePanel">{{ t('Cancel') }}</GwButton>
+          <GwButton variant="primary" type="submit" form="rule-form" :busy="saving">{{ editing ? t('Save rule') : t('Add rule') }}</GwButton>
         </template>
       </GwPanel>
 
       <!-- Judge panel -->
-      <GwPanel :open="judgeOpen" title="Judge settings" description="The model that reads prompts for judged rules." @close="onCloseJudge">
+      <GwPanel :open="judgeOpen" :title="t('Judge settings')" :description="t('The model that reads prompts for judged rules.')" @close="onCloseJudge">
         <form id="judge-form" class="rule-form" novalidate @submit.prevent="onSaveJudge">
-          <GwField label="Judge model" :hint="judgeHint">
+          <GwField :label="t('Judge model')" :hint="judgeHint">
             <template #default="{ id, describedBy }">
               <GwSelect :id="id" :model-value="jForm.model" :options="judgeOptions" :aria-describedby="describedBy" @update:model-value="setJudgeModel" />
             </template>
           </GwField>
-          <GwField label="Second judge" hint="Asked only when the first judge is unsure.">
+          <GwField :label="t('Second judge')" :hint="t('Asked only when the first judge is unsure.')">
             <template #default="{ id, describedBy }">
               <GwSelect :id="id" :model-value="jForm.secondModel" :options="secondOptions" :aria-describedby="describedBy" @update:model-value="setSecondModel" />
             </template>
           </GwField>
           <div class="field">
-            <span id="adapter-label" class="label">How the judge is asked</span>
+            <span id="adapter-label" class="label">{{ t('How the judge is asked') }}</span>
             <div class="segmented" role="group" aria-labelledby="adapter-label">
               <button type="button" :aria-pressed="jForm.adapter === 'chat'" @click="setAdapter('chat')">Chat</button>
               <button type="button" :aria-pressed="jForm.adapter === 'jev'" @click="setAdapter('jev')">Jev</button>
             </div>
-            <p class="hint">{{ jForm.adapter === 'chat' ? 'Puts the prompt between marker lines and tells the model to treat it as data.' : 'Needs an openrouter model. It has no marker lines around the prompt.' }}</p>
+            <p class="hint">{{ jForm.adapter === 'chat' ? t('Puts the prompt between marker lines and tells the model to treat it as data.') : t('Needs an openrouter model. It has no marker lines around the prompt.') }}</p>
           </div>
           <div class="field">
-            <span class="label">Unsure between</span>
+            <span class="label">{{ t('Unsure between') }}</span>
             <div class="band">
-              <input v-model="jForm.low" class="input num" inputmode="decimal" aria-label="Low end of the unsure band" />
-              <span class="muted">and</span>
-              <input v-model="jForm.high" class="input num" inputmode="decimal" aria-label="High end of the unsure band" />
+              <input v-model="jForm.low" class="input num" inputmode="decimal" :aria-label="t('Low end of the unsure band')" />
+              <span class="muted">{{ t('and') }}</span>
+              <input v-model="jForm.high" class="input num" inputmode="decimal" :aria-label="t('High end of the unsure band')" />
             </div>
-            <p class="hint">At or below the low number the rule is kept; at or above the high one it is broken. An unsure answer flags the call and never blocks it.</p>
+            <p class="hint">{{ t('At or below the low number the rule is kept; at or above the high one it is broken. An unsure answer flags the call and never blocks it.') }}</p>
           </div>
-          <GwField label="Time limit" hint="In milliseconds, 200 to 30,000.">
+          <GwField :label="t('Time limit')" :hint="t('In milliseconds, 200 to 30,000.')">
             <template #default="{ id, describedBy }">
               <input :id="id" v-model="jForm.timeoutMs" class="input num limit" inputmode="numeric" :aria-describedby="describedBy" />
             </template>
           </GwField>
           <div class="field">
-            <span id="failure-label" class="label">If the judge fails or runs out of time</span>
+            <span id="failure-label" class="label">{{ t('If the judge fails or runs out of time') }}</span>
             <div class="segmented" role="group" aria-labelledby="failure-label">
-              <button type="button" :aria-pressed="jForm.onFailure === 'flag'" @click="setFailure('flag')">Flag the call</button>
-              <button type="button" :aria-pressed="jForm.onFailure === 'block'" @click="setFailure('block')">Block the call</button>
+              <button type="button" :aria-pressed="jForm.onFailure === 'flag'" @click="setFailure('flag')">{{ t('Flag the call') }}</button>
+              <button type="button" :aria-pressed="jForm.onFailure === 'block'" @click="setFailure('block')">{{ t('Block the call') }}</button>
             </div>
           </div>
-          <p class="hint">Each judge check is a call that costs money. It is logged under the namespace gateway.rules and counts toward caps.</p>
+          <p class="hint">{{ t('Each judge check is a call that costs money. It is logged under the namespace gateway.rules and counts toward caps.') }}</p>
           <p v-if="jError" class="form-error" role="alert">
             {{ typeof jError === 'string' ? jError : jError.message }} <span v-if="typeof jError !== 'string'" class="fix">{{ jError.fix }}</span>
           </p>
         </form>
         <template #footer>
-          <GwButton variant="ghost" @click="onCloseJudge">Cancel</GwButton>
-          <GwButton variant="primary" type="submit" form="judge-form" :busy="jSaving">Save judge</GwButton>
+          <GwButton variant="ghost" @click="onCloseJudge">{{ t('Cancel') }}</GwButton>
+          <GwButton variant="primary" type="submit" form="judge-form" :busy="jSaving">{{ t('Save judge') }}</GwButton>
         </template>
       </GwPanel>
     </div>

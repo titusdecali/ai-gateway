@@ -85,7 +85,7 @@ The sync answer lists each provider with `ok`, `added`, `updated`, and `retired`
 
 ## Namespaces
 
-A namespace names a feature or project. Calls, spend, caps, alerts, and rules are tracked per namespace. A dot makes a child: `billing.invoice-summary` is inside `billing`. A rule or cap on `billing` covers both. Names that start with `gateway` are reserved. The gateway uses `gateway.rules` for the cost of rule checks.
+A namespace names a feature or project. Calls, spend, caps, alerts, and rules are tracked per namespace. A dot makes a child: `billing.invoice-summary` is inside `billing`. A rule or cap on `billing` covers both. Names that start with `gateway` are reserved. The gateway uses `gateway.rules` for the cost of rule checks and `gateway.insights` for the cost of written reports.
 
 Each namespace has a `log_text` flag and a `text_retention_days` value. They are stored, but the gateway does not record prompts or answers yet. See [security.md](security.md).
 
@@ -142,6 +142,7 @@ Revoke with `POST /admin/api/tokens/<id>/revoke`. An engineer makes their own to
 | Log retention | 400 days, never below 32 | Settings | The daily job deletes older call logs. |
 | Rule block | off | Rules | See [rules.md](rules.md). |
 | Judge | no model | Rules | See [rules.md](rules.md). |
+| Reports | off, no model picked | Settings | Written reports on the Overview page. They cost money and send numbers and names to a provider. See [dashboard.md](dashboard.md). |
 
 ## Background jobs
 

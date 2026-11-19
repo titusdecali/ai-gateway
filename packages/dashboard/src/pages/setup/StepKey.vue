@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, ApiError, type ProviderKey } from '../../api'
 import GwButton from '../../components/GwButton.vue'
@@ -33,9 +34,9 @@ const missing = ref<Record<'provider' | 'label' | 'secret', string | null>>({ pr
 
 function checkFilled(): boolean {
   missing.value = {
-    provider: provider.value ? null : 'Choose the provider this key is for.',
-    label: label.value.trim() ? null : 'Give the key a label.',
-    secret: secret.value.trim() ? null : 'Paste the API key from the provider.',
+    provider: provider.value ? null : t('Choose the provider this key is for.'),
+    label: label.value.trim() ? null : t('Give the key a label.'),
+    secret: secret.value.trim() ? null : t('Paste the API key from the provider.'),
   }
   return !missing.value.provider && !missing.value.label && !missing.value.secret
 }
@@ -62,25 +63,25 @@ onBeforeUnmount(() => { secret.value = '' })
 <template>
   <div v-if="saved" class="result" role="status">
     <span class="dot ok" aria-hidden="true" />
-    <p>Saved the {{ keySummary(saved) }}. The gateway stores it encrypted and never shows it again.</p>
+    <p>{{ t('Saved the {key}. The gateway stores it encrypted and never shows it again.', { key: keySummary(saved) }) }}</p>
   </div>
   <form v-else class="step-form" novalidate @submit.prevent="onSave">
     <div class="pair">
-      <GwField v-slot="{ id, describedBy }" label="Provider" hint="The service that bills you for the calls." :error="missing.provider">
-        <GwSelect :id="id" v-model="provider" :options="options" placeholder="Choose a provider" :aria-describedby="describedBy" />
+      <GwField v-slot="{ id, describedBy }" :label="t('Provider')" :hint="t('The service that bills you for the calls.')" :error="missing.provider">
+        <GwSelect :id="id" v-model="provider" :options="options" :placeholder="t('Choose a provider')" :aria-describedby="describedBy" />
       </GwField>
-      <GwField v-slot="{ id, describedBy }" label="Label" hint="A name to tell your keys apart." :error="missing.label">
+      <GwField v-slot="{ id, describedBy }" :label="t('Label')" :hint="t('A name to tell your keys apart.')" :error="missing.label">
         <input :id="id" v-model="label" class="input" type="text" autocomplete="off" maxlength="100" required :aria-describedby="describedBy">
       </GwField>
     </div>
-    <GwField v-slot="{ id, describedBy, invalid }" label="API key" hint="Sent once, then stored encrypted." :error="missing.secret ?? error">
+    <GwField v-slot="{ id, describedBy, invalid }" :label="t('API key')" :hint="t('Sent once, then stored encrypted.')" :error="missing.secret ?? error">
       <input
         :id="id" v-model="secret" class="input code" type="password" autocomplete="off" spellcheck="false" required
         :aria-describedby="describedBy" :aria-invalid="invalid"
       >
     </GwField>
     <div class="actions">
-      <GwButton variant="primary" type="submit" :busy="busy">Save key</GwButton>
+      <GwButton variant="primary" type="submit" :busy="busy">{{ t('Save key') }}</GwButton>
     </div>
   </form>
 </template>

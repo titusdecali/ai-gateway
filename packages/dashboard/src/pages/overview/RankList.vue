@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import GwProviderIcon from '../../components/GwProviderIcon.vue'
 import { count, money, plural } from '../../format'
+import { t } from '../../i18n'
 
 // One ranked list of the overview: namespaces, actors or models, by spend or by calls.
 // Each row: the name, the ranked figure on the right with the other figure under it, and a 2px bar
 // under the name as long as its share of the top row (grey, the top row in ink). A list of
-// namespaces can be chosen from: the chosen row is the one the spend chart draws in the data hue.
-export interface RankRow { key: string; label: string; spend: number; calls: number }
+// namespaces can be chosen from: each row's square is its colour in the chart by namespace, and the
+// chosen row is the one that chart draws thicker.
+export interface RankRow { key: string; label: string; spend: number; calls: number; /** Its colour in the chart, as a CSS value. */ colour?: string }
 
 const props = withDefaults(defineProps<{
   title: string
@@ -16,7 +19,9 @@ const props = withDefaults(defineProps<{
   /** Set for the namespace list: the row drawn in the chart's hue. */
   selected?: string | null
   selectable?: boolean
-}>(), { loading: false, selected: null, selectable: false })
+  /** Set for the model list: each row starts with its provider's mark. */
+  icons?: boolean
+}>(), { loading: false, selected: null, selectable: false, icons: false })
 
 const emit = defineEmits<{ select: [key: string] }>()
 
@@ -54,13 +59,13 @@ function onToggle() {
     <header>
       <h2>{{ title }}</h2>
       <button v-if="!loading && rows.length > FIRST_ROWS" type="button" class="card-link" :aria-expanded="expanded" @click="onToggle">
-        {{ expanded ? `Top ${FIRST_ROWS}` : `All ${rows.length}` }}
+        {{ expanded ? t('Top {n}', { n: FIRST_ROWS }) : t('All {n}', { n: rows.length }) }}
       </button>
     </header>
     <ol v-if="loading" class="rows">
       <li v-for="i in FIRST_ROWS" :key="i" class="row"><span class="skeleton name-bar" /><span class="skeleton num-bar" /></li>
     </ol>
-    <p v-else-if="rows.length === 0" class="empty">No calls in this range.</p>
+    <p v-else-if="rows.length === 0" class="empty">{{ t('No calls in this range.') }}</p>
     <ol v-else class="rows">
       <li v-for="r in shown" :key="r.key">
         <component
@@ -69,12 +74,12 @@ function onToggle() {
           class="item"
           :class="{ chosen: selectable && r.key === selected }"
           :aria-pressed="selectable ? r.key === selected : undefined"
-          :title="selectable ? `Draw ${r.label} in the chart` : undefined"
+          :title="selectable ? t('Make {name} the thick line in the chart by namespace', { name: r.label }) : undefined"
           @click="onRow(r)"
         >
           <span class="name">
-            <span v-if="selectable" class="swatch" aria-hidden="true" />
-            <span class="label" :title="r.label">{{ r.label }}</span>
+            <span v-if="selectable" class="swatch" aria-hidden="true" :style="r.colour ? { background: r.colour } : undefined" />
+            <span class="label" :title="r.label"><GwProviderIcon v-if="icons" :name="r.key" class="lead-icon" />{{ r.label }}</span>
             <span class="track" aria-hidden="true"><span class="fill" :class="{ lead: r[by] === top && top > 0 }" :style="{ width: share(r) }" /></span>
           </span>
           <span class="figures num">
@@ -96,8 +101,9 @@ button.item { cursor: pointer; }
 button.item:hover .label { text-decoration: underline; text-underline-offset: 3px; }
 .name { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; row-gap: 6px; flex: 1; min-width: 0; }
 .label { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.swatch { grid-column: 1; width: 8px; height: 8px; border-radius: 2px; background: var(--chart-muted); }
-.chosen .swatch { background: var(--data); }
+.lead-icon { margin-right: 8px; }
+.swatch { grid-column: 1; width: 10px; height: 10px; border-radius: 3px; background: var(--chart-muted); }
+.chosen .swatch { outline: 1px solid var(--text); outline-offset: 2px; }
 .chosen .label { font-weight: 500; }
 .track { grid-column: 1 / -1; height: 2px; background: none; }
 .name:not(:has(.swatch)) .label, .name:not(:has(.swatch)) .track { grid-column: 1 / -1; }

@@ -1,33 +1,50 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Charts } from '../../charts'
-import { money } from '../../format'
+import { money, shortDate } from '../../format'
+import { t } from '../../i18n'
 import type { Overview } from '../../reports'
 
-// Spend over time, one bar per day (or per hour for a span of two days or less), stacked by
-// namespace: the gateway sends the top 8 and "other". The chosen namespace sits on the baseline in
-// the one data hue; the rest of each bar is grey, split by 1px seams. One hue, so the chart reads
-// as "this namespace against everything else", and choosing a namespace in the list beside it
-// changes which part is blue.
+// Spend over time by namespace: one line per namespace, all from the same zero line, so two
+// namespaces can be compared on any day and a rising one stands out. (Stacked bars made every part
+// but the bottom one start at a different height, which is hard to read.)
+// Each namespace has its own colour and its name in the key: the top 8 by spend, then
+// "N more namespaces" when there are more than 8, then "No namespace" for calls that carry none.
+// The same data can be drawn as bars instead: one bar per namespace per day, side by side, every
+// bar from zero. Lines suit a long range, bars suit a short one where single days matter.
+// The chosen namespace is drawn thicker (or at full strength, as bars) and the others fainter. Pointing at the chart lists every
+// namespace's spend for that day, largest first, so the chart does not depend on telling hues apart.
 const props = defineProps<{
   series: Overview['series']
   from: number
   to: number
-  /** The namespace drawn in the data hue. */
+  /** The namespace drawn thicker. */
   selected: string | null
+  /** Namespaces by spend, largest first. A namespace keeps its colour while the list keeps its order. */
+  order: string[]
+  /** How many namespaces the gateway folded into "other". */
+  moreCount: number
+  shape: 'lines' | 'bars'
 }>()
 
+/** The gateway's series key for calls with no namespace (reports.ts NO_NAMESPACE). */
+const NO_NAMESPACE = ''
+/** Eight colours for eight named namespaces (reports.ts SERIES_NAMESPACES), in tokens --cat-1 to --cat-8. */
+const COLOURS = 8
 const HOUR_MS = 3_600_000
 const DAY_MS = 86_400_000
 /** The gateway charts by hour up to two days, by day after that (reports.ts HOURLY_MAX_SPAN_MS). */
 const HOURLY_MAX_SPAN_MS = 2 * DAY_MS
-const HEIGHT = 200
+const HEIGHT = 280
 const PAD_LEFT = 44
+const PAD_RIGHT = 10
+const PAD_TOP = 10
 const PAD_BOTTOM = 24
-const PAD_TOP = 8
+/** A round top for the axis: the first of these steps, times a power of ten, at or above the largest value. */
+const TOP_STEPS = [1, 1.5, 2, 3, 4, 5, 6, 8, 10]
 
 const root = ref<HTMLElement | null>(null)
 const width = ref(720)
+const hover = ref<number | null>(null)
 let observer: ResizeObserver | null = null
 
 onMounted(() => {
@@ -41,100 +58,154 @@ onMounted(() => {
 onBeforeUnmount(() => observer?.disconnect())
 
 const size = computed(() => (props.to - props.from <= HOURLY_MAX_SPAN_MS ? HOUR_MS : DAY_MS))
-
-interface Bar { bucket: number; selected: number; rest: number; total: number }
-const bars = computed<Bar[]>(() => {
+const buckets = computed<number[]>(() => {
   const s = size.value
-  const first = Math.floor(props.from / s) * s
-  const last = Math.floor((props.to - 1) / s) * s
-  const byBucket = new Map<number, Bar>()
-  for (let b = first; b <= last; b += s) byBucket.set(b, { bucket: b, selected: 0, rest: 0, total: 0 })
+  const out: number[] = []
+  for (let b = Math.floor(props.from / s) * s; b < props.to; b += s) out.push(b)
+  return out
+})
+
+interface Line { key: string; name: string; colour: string; values: number[] }
+const lines = computed<Line[]>(() => {
+  const by = new Map<string, Map<number, number>>()
   for (const p of props.series) {
-    const bar = byBucket.get(p.bucket)
-    if (!bar) continue
-    if (p.namespace === props.selected) bar.selected += p.spend
-    else bar.rest += p.spend
-    bar.total += p.spend
+    const m = by.get(p.namespace) ?? new Map<number, number>()
+    m.set(p.bucket, (m.get(p.bucket) ?? 0) + p.spend)
+    by.set(p.namespace, m)
   }
-  return [...byBucket.values()]
+  const line = (key: string, name: string, colour: string): Line => ({ key, name, colour, values: buckets.value.map((b) => by.get(key)?.get(b) ?? 0) })
+  const out = props.order.filter((n) => by.has(n)).slice(0, COLOURS).map((n) => line(n, n, `var(--cat-${props.order.indexOf(n) % COLOURS + 1})`))
+  if (by.has('other')) out.push(line('other', props.moreCount === 1 ? t('{n} more namespace', { n: props.moreCount }) : t('{n} more namespaces', { n: props.moreCount }), 'var(--chart-2)'))
+  if (by.has(NO_NAMESPACE)) out.push(line(NO_NAMESPACE, t('No namespace'), 'var(--chart-muted)'))
+  return out
 })
 
-const ticks = computed<number[]>(() => {
-  const max = Math.max(0, ...bars.value.map((b) => b.total))
-  return max === 0 ? [0, 1] : Charts.ticks(0, max, 4)
+const top = computed(() => {
+  const max = Math.max(0, ...lines.value.flatMap((l) => l.values))
+  if (max === 0) return 1
+  const pow = 10 ** Math.floor(Math.log10(max))
+  return TOP_STEPS.map((m) => m * pow).find((v) => v >= max)!
 })
-const top = computed(() => ticks.value[ticks.value.length - 1]!)
-const plotW = computed(() => Math.max(120, width.value - PAD_LEFT))
-const plotH = HEIGHT - PAD_BOTTOM - PAD_TOP
-const step = computed(() => plotW.value / Math.max(1, bars.value.length))
-const barW = computed(() => Math.max(2, Math.min(28, step.value * 0.7)))
-const y = (v: number) => PAD_TOP + plotH - (v / top.value) * plotH
-
-/** Enough decimals that no two ticks print the same: a step of 0.005 needs three. */
-const tickDigits = computed(() => {
-  const step = ticks.value.length > 1 ? ticks.value[1]! - ticks.value[0]! : 1
-  return Math.min(4, Math.max(0, -Math.floor(Math.log10(step) + 1e-9)))
+const innerW = computed(() => Math.max(1, width.value - PAD_LEFT - PAD_RIGHT))
+const innerH = HEIGHT - PAD_TOP - PAD_BOTTOM
+/** The width one day (or hour) takes when drawn as bars. */
+const slot = computed(() => innerW.value / Math.max(1, buckets.value.length))
+/** A point's x: spread edge to edge for lines, the middle of its slot for bars. */
+const x = (i: number) => (props.shape === 'bars'
+  ? PAD_LEFT + (i + 0.5) * slot.value
+  : PAD_LEFT + (buckets.value.length > 1 ? (i / (buckets.value.length - 1)) * innerW.value : innerW.value / 2))
+/** A day's bars fill this share of its slot. The rest is the gap to the next day. */
+const GROUP_SHARE = 0.8
+const barW = computed(() => Math.max(1, (slot.value * GROUP_SHARE) / Math.max(1, lines.value.length)))
+interface BarRect { key: string; x: number; y: number; h: number; colour: string; dim: boolean }
+const barRects = computed<BarRect[]>(() => {
+  const out: BarRect[] = []
+  lines.value.forEach((l, n) => l.values.forEach((v, i) => {
+    if (v <= 0) return
+    out.push({
+      key: `${l.key}/${i}`, x: PAD_LEFT + i * slot.value + slot.value * (1 - GROUP_SHARE) / 2 + n * barW.value,
+      y: y(v), h: y(0) - y(v), colour: l.colour, dim: props.selected !== null && l.key !== props.selected,
+    })
+  }))
+  return out
 })
+const y = (v: number) => PAD_TOP + innerH - (v / top.value) * innerH
+const path = (l: Line) => l.values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('')
 
-function tickText(v: number): string {
-  if (v === 0) return '$0'
-  const d = tickDigits.value
-  return `$${v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })}`
+/** The chosen line is drawn last, so it sits on top of the others. */
+const drawn = computed(() => [...lines.value].sort((a, b) => Number(a.key === props.selected) - Number(b.key === props.selected)))
+const ticks = computed(() => [0, 0.5, 1].map((f) => ({ y: y(top.value * f), label: money(top.value * f) })))
+
+function label(at: number): string {
+  if (size.value === HOUR_MS) return new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  return shortDate(at, { utc: true })
 }
 
-function label(b: number): string {
-  if (size.value === HOUR_MS) return new Date(b).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-  return new Date(b).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
-}
-
-/** Every k-th label, so at most about one label per 72px. */
-const labelled = computed(() => {
-  const n = bars.value.length
-  const k = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(plotW.value / 72))))
-  return new Set(bars.value.map((_, i) => i).filter((i) => (n - 1 - i) % k === 0))
+/** About one x label per 110px, always the first and the last. */
+const xLabels = computed(() => {
+  const n = buckets.value.length
+  if (n === 0) return []
+  const want = Math.max(2, Math.floor(innerW.value / 110))
+  const step = Math.max(1, Math.round((n - 1) / (want - 1)))
+  const out: { x: number; text: string; anchor: 'start' | 'middle' | 'end' }[] = []
+  for (let i = 0; i < n; i += step) out.push({ x: x(i), text: label(buckets.value[i]!), anchor: i === 0 ? 'start' : 'middle' })
+  if (out[out.length - 1]!.x < x(n - 1) - 60) out.push({ x: x(n - 1), text: label(buckets.value[n - 1]!), anchor: 'end' })
+  return out
 })
 
-function tip(b: Bar): string {
-  const when = label(b.bucket)
-  const part = props.selected && b.selected > 0 ? `, ${props.selected} ${money(b.selected)}` : ''
-  return `${when}: ${money(b.total)}${part}`
+/** The key under the chart. While pointing at the chart, each entry carries that day's spend, largest first. */
+const keyRows = computed(() => {
+  const i = hover.value
+  const rows = lines.value.map((l) => ({ key: l.key, name: l.name, colour: l.colour, value: i === null ? null : l.values[i] ?? 0 }))
+  return i === null ? rows : rows.sort((a, b) => (b.value ?? 0) - (a.value ?? 0))
+})
+const hoverX = computed(() => (hover.value === null ? null : x(hover.value)))
+const hoverWhen = computed(() => (hover.value === null ? null : label(buckets.value[hover.value]!)))
+
+function onMove(e: MouseEvent) {
+  const box = (e.currentTarget as SVGElement).getBoundingClientRect()
+  const ratio = (e.clientX - box.left - PAD_LEFT) / innerW.value
+  const n = buckets.value.length
+  const i = props.shape === 'bars' ? Math.floor(ratio * n) : Math.round(ratio * (n - 1))
+  hover.value = Math.min(n - 1, Math.max(0, i))
+}
+
+function onLeave() {
+  hover.value = null
 }
 
 const ariaLabel = computed(() => {
-  const peak = bars.value.reduce((m, b) => (b.total > m.total ? b : m), bars.value[0] ?? { bucket: 0, total: 0 } as Bar)
-  return `Spend per ${size.value === HOUR_MS ? 'hour' : 'day'}, ${bars.value.length} bars. Highest ${money(peak.total)} on ${label(peak.bucket)}.`
+  const totals = lines.value.map((l) => `${l.name} ${money(l.values.reduce((a, v) => a + v, 0))}`).join(', ')
+  return size.value === HOUR_MS ? t('Spend per hour by namespace. {totals}.', { totals }) : t('Spend per day by namespace. {totals}.', { totals })
 })
 </script>
 
 <template>
   <div ref="root" class="spend-chart">
-    <svg :width="width" :height="HEIGHT" role="img" :aria-label="ariaLabel">
+    <svg :viewBox="`0 0 ${width} ${HEIGHT}`" :width="width" :height="HEIGHT" role="img" :aria-label="ariaLabel" @mousemove="onMove" @mouseleave="onLeave">
       <g class="grid">
-        <g v-for="t in ticks" :key="t">
-          <line :x1="PAD_LEFT" :x2="width" :y1="y(t)" :y2="y(t)" :class="{ base: t === 0 }" />
-          <text :x="PAD_LEFT - 8" :y="y(t)" dy="0.32em" text-anchor="end">{{ tickText(t) }}</text>
-        </g>
+        <line v-for="tick in ticks" :key="tick.label" :x1="PAD_LEFT" :x2="width - PAD_RIGHT" :y1="tick.y" :y2="tick.y" />
       </g>
-      <g v-for="(b, i) in bars" :key="b.bucket" class="bar">
-        <title>{{ tip(b) }}</title>
-        <!-- a hit area as tall as the plot, so a thin bar still shows its tooltip -->
-        <rect class="hit" :x="PAD_LEFT + i * step" :y="PAD_TOP" :width="step" :height="plotH" />
-        <rect v-if="b.selected > 0" class="sel" :x="PAD_LEFT + i * step + (step - barW) / 2" :y="y(b.selected)" :width="barW" :height="y(0) - y(b.selected)" />
-        <rect v-if="b.rest > 0" class="rest" :x="PAD_LEFT + i * step + (step - barW) / 2" :y="y(b.total)" :width="barW" :height="Math.max(0, y(b.selected) - y(b.total) - (b.selected > 0 ? 1 : 0))" />
-        <text v-if="labelled.has(i)" class="x" :x="PAD_LEFT + i * step + step / 2" :y="HEIGHT - 6" text-anchor="middle">{{ label(b.bucket) }}</text>
+      <g class="axis">
+        <text v-for="tick in ticks" :key="tick.label" :x="PAD_LEFT - 8" :y="tick.y + 4" text-anchor="end">{{ tick.label }}</text>
+        <text v-for="l in xLabels" :key="l.x" :x="l.x" :y="HEIGHT - 6" :text-anchor="l.anchor">{{ l.text }}</text>
       </g>
+      <template v-if="shape === 'bars'">
+        <rect v-if="hoverX !== null" class="band" :x="hoverX - slot / 2" :y="PAD_TOP" :width="slot" :height="HEIGHT - PAD_TOP - PAD_BOTTOM" />
+        <rect v-for="b in barRects" :key="b.key" class="bar" :class="{ dim: b.dim }" :x="b.x" :y="b.y" :width="Math.max(1, barW - (barW > 3 ? 1 : 0))" :height="b.h" :fill="b.colour" />
+      </template>
+      <template v-else>
+        <path v-for="l in drawn" :key="l.key" class="line" :class="{ chosen: l.key === selected, dim: selected !== null && l.key !== selected }" :d="path(l)" :stroke="l.colour" />
+        <line v-if="hoverX !== null" class="cursor" :x1="hoverX" :x2="hoverX" :y1="PAD_TOP" :y2="HEIGHT - PAD_BOTTOM" />
+      </template>
     </svg>
+    <p class="when" aria-hidden="true">{{ hoverWhen ?? (size === HOUR_MS ? t('Point at the chart to read one hour.') : t('Point at the chart to read one day.')) }}</p>
+    <ul v-if="keyRows.length" class="legend" :aria-label="t('Key')">
+      <li v-for="r in keyRows" :key="r.key" :class="{ chosen: r.key === selected }">
+        <span class="key" aria-hidden="true" :style="{ background: r.colour }" />{{ r.name }}
+        <span v-if="r.value !== null" class="num value">{{ money(r.value) }}</span>
+      </li>
+    </ul>
   </div>
 </template>
 
 <style scoped>
 .spend-chart { min-width: 0; }
-svg { display: block; overflow: visible; font-variant-numeric: tabular-nums; }
+svg { display: block; width: 100%; overflow: visible; }
 .grid line { stroke: var(--grid); stroke-width: 1; }
-.grid line.base { stroke: var(--axis-ink); }
-text { fill: var(--axis-ink); font-size: var(--fs-small); }
-.hit { fill: transparent; }
-.sel { fill: var(--data); }
-.rest { fill: var(--chart-muted); }
-.bar:hover .rest { fill: var(--chart-2); }
+.axis text { fill: var(--axis-ink); font-size: 11px; font-family: var(--font-mono); }
+.line { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.line.chosen { stroke-width: 2.5; }
+.line.dim { opacity: 0.55; }
+/* bars fade less than lines: a faint bar loses its colour, and the colour is how a bar is named */
+.bar.dim { opacity: 0.8; }
+.band { fill: var(--raised); }
+.cursor { stroke: var(--control); stroke-width: 1; }
+.when { min-height: 20px; margin-top: 6px; color: var(--muted); font-size: var(--fs-small); font-family: var(--font-mono); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 8px; color: var(--text); font-size: var(--fs-body); }
+.legend li { display: inline-flex; align-items: center; gap: 8px; }
+.legend li.chosen { font-weight: 600; }
+.legend .value { color: var(--text); }
+/* a 14px square: large enough to tell two colours apart at a glance */
+.key { width: 14px; height: 14px; flex: none; border-radius: 4px; }
 </style>

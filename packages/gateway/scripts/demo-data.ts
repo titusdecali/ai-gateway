@@ -1,9 +1,9 @@
-// Dev use only. Sample data for looking at the dashboard: 30 days of calls at a freight forwarder,
+// Dev use only. Sample data for looking at the dashboard: 60 days of calls at a freight forwarder,
 // "Larkspur Freight", written through the gateway's own functions. Run it with `dev-seed.ts --demo`.
 //
 // What it holds:
 // - 6 namespaces, 5 actors (2 people, and 3 agents owned by those 2 people), 4 models on 2 providers.
-// - About 5,000 calls. Some fall back to the other provider, a few fail, a few are aborted.
+// - About 10,000 calls. Some fall back to the other provider, a few fail, a few are aborted.
 // - An Anthropic outage 9 days ago: for three hours most Anthropic attempts answer 529, and calls fall back to OpenAI.
 // - A daily cap on the agent outreach-drafter that is over its limit today. Calls after it was reached are rejected.
 // - Three rules with hits: card numbers (block), API keys (flag), and a judged rule (flag) whose judge calls are logged.
@@ -26,7 +26,8 @@ import { createToken } from '../src/tokens'
 
 const DAY_MS = 86_400_000
 const HOUR_MS = 3_600_000
-const DAYS = 30
+// Twice the default 30-day view, so "vs previous" has a range to compare with.
+const DAYS = 60
 /** The demo is marked by this person. A second run stops when she exists. */
 const MARKER_EMAIL = 'mira.okafor@larkspurfreight.com'
 
@@ -320,8 +321,8 @@ export async function seedDemo(db: Db, deps: Pick<Deps, 'db' | 'masterKey' | 'pr
       const dayStart = start + day * DAY_MS
       const weekday = new Date(dayStart).getUTCDay()
       const weekend = weekday === 0 || weekday === 6
-      // Quiet growth over the month: the last week runs about 15% busier than the first.
-      const growth = 0.9 + (day / DAYS) * 0.2
+      // Growth over the two months: the last 30 days run about 27% busier than the 30 before, so "vs previous" has something to show.
+      const growth = 0.8 + (day / DAYS) * 0.5
       const isToday = dayStart === todayStart
       for (const w of WORKLOADS) {
         const people = w.actor === 'mira' || w.actor === 'tomas'

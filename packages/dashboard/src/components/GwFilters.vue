@@ -3,6 +3,8 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { TIERS } from '../api'
 import { dateInputMs, dateInputValue, fromQuery, PRESETS, presetLabel, rangeText, STATUSES, toQuery, type Filters, type Preset } from '../filters'
+import { plural } from '../format'
+import { t } from '../i18n'
 import { actorName, loadFilterValues, loadPeople, type FilterValues, type Person } from '../reports'
 import GwButton from './GwButton.vue'
 import GwField from './GwField.vue'
@@ -46,7 +48,7 @@ const name = (id: string) => actorName(id, people.value) ?? id
 // ---- range ----
 const rangeOptions = computed<GwOption[]>(() => [
   ...PRESETS.map((p) => ({ value: p, label: presetLabel(p) })),
-  { value: 'custom', label: filters.value.range === 'custom' ? rangeText(filters.value) : 'Custom range' },
+  { value: 'custom', label: filters.value.range === 'custom' ? rangeText(filters.value) : t('Custom range') },
 ])
 
 function onRange(v: string) {
@@ -69,7 +71,7 @@ function onDates(e: Event) {
   if (from === undefined) return
   const to = lastDay === undefined ? undefined : new Date(lastDay).setDate(new Date(lastDay).getDate() + 1)
   if (to !== undefined && to <= from) {
-    dateError.value = 'The last day comes before the first day.'
+    dateError.value = t('The last day comes before the first day.')
     return
   }
   dateError.value = null
@@ -91,19 +93,19 @@ const namespaceOptions = computed<GwOption[]>(() => {
     const top = n.split('.')[0]!
     if (top !== n) parents.set(top, (parents.get(top) ?? 0) + 1)
   }
-  const opts: GwOption[] = [{ value: '', label: 'All namespaces' }]
+  const opts: GwOption[] = [{ value: '', label: t('All namespaces') }]
   const seen = new Set<string>()
   for (const n of names) {
     const top = n.split('.')[0]!
     if ((parents.get(top) ?? 0) >= 2 && !seen.has(top)) {
       seen.add(top)
-      opts.push({ value: `p:${top}`, label: `${top}.*`, hint: `${parents.get(top)} namespaces` })
+      opts.push({ value: `p:${top}`, label: `${top}.*`, hint: plural(parents.get(top) ?? 0, 'namespace') })
     }
     opts.push({ value: `p:${n}`, label: n })
   }
   const f = filters.value
   if (f.namespace !== undefined && !opts.some((o) => o.value === `p:${f.namespace}`)) opts.splice(1, 0, { value: `p:${f.namespace}`, label: f.namespace })
-  if (f.namespaceExact !== undefined) opts.splice(1, 0, { value: `e:${f.namespaceExact}`, label: `${f.namespaceExact} only`, hint: 'not its children' })
+  if (f.namespaceExact !== undefined) opts.splice(1, 0, { value: `e:${f.namespaceExact}`, label: t('{name} only', { name: f.namespaceExact }), hint: t('not its children') })
   return opts
 })
 
@@ -120,12 +122,12 @@ const options = computed<Record<Field, GwOption[]>>(() => {
   const f = filters.value
   const v = values.value
   return {
-    actor: [{ value: '', label: 'All actors' }, ...withCurrent(v.actors, f.actor).map((a) => ({ value: a, label: name(a) }))],
-    owner: [{ value: '', label: 'All owners' }, ...withCurrent(v.owners, f.owner).map((a) => ({ value: a, label: name(a) }))],
-    provider: [{ value: '', label: 'All providers' }, ...withCurrent(v.providers, f.provider).map((p) => ({ value: p, label: p }))],
-    model: [{ value: '', label: 'All models' }, ...withCurrent(v.models, f.model).map((m) => ({ value: m, label: m }))],
-    tier: [{ value: '', label: 'All tiers' }, ...withCurrent([...TIERS], f.tier).map((t) => ({ value: t, label: t }))],
-    status: [{ value: '', label: 'Any status' }, ...STATUSES.map((s) => ({ value: s, label: s }))],
+    actor: [{ value: '', label: t('All actors') }, ...withCurrent(v.actors, f.actor).map((a) => ({ value: a, label: name(a) }))],
+    owner: [{ value: '', label: t('All owners') }, ...withCurrent(v.owners, f.owner).map((a) => ({ value: a, label: name(a) }))],
+    provider: [{ value: '', label: t('All providers') }, ...withCurrent(v.providers, f.provider).map((p) => ({ value: p, label: p }))],
+    model: [{ value: '', label: t('All models') }, ...withCurrent(v.models, f.model).map((m) => ({ value: m, label: m }))],
+    tier: [{ value: '', label: t('All tiers') }, ...withCurrent([...TIERS], f.tier).map((tier) => ({ value: tier, label: tier }))],
+    status: [{ value: '', label: t('Any status') }, ...STATUSES.map((s) => ({ value: s, label: s }))],
   }
 })
 
@@ -144,14 +146,14 @@ interface Chip { key: string; label: string; inBar: boolean; clear: Partial<Filt
 const chips = computed<Chip[]>(() => {
   const f = filters.value
   const out: Chip[] = []
-  if (f.namespace !== undefined) out.push({ key: 'namespace', label: `Namespace ${f.namespace}`, inBar: true, clear: { namespace: undefined } })
-  if (f.namespaceExact !== undefined) out.push({ key: 'namespace_exact', label: `Namespace ${f.namespaceExact} only`, inBar: true, clear: { namespaceExact: undefined } })
-  if (f.actor !== undefined) out.push({ key: 'actor', label: `Actor ${name(f.actor)}`, inBar: true, clear: { actor: undefined } })
-  if (f.model !== undefined) out.push({ key: 'model', label: `Model ${f.model}`, inBar: true, clear: { model: undefined } })
-  if (f.owner !== undefined) out.push({ key: 'owner', label: `Owner ${name(f.owner)}`, inBar: false, clear: { owner: undefined } })
-  if (f.provider !== undefined) out.push({ key: 'provider', label: `Provider ${f.provider}`, inBar: false, clear: { provider: undefined } })
-  if (f.tier !== undefined) out.push({ key: 'tier', label: `Tier ${f.tier}`, inBar: false, clear: { tier: undefined } })
-  if (f.status !== undefined) out.push({ key: 'status', label: `Status ${f.status}`, inBar: false, clear: { status: undefined } })
+  if (f.namespace !== undefined) out.push({ key: 'namespace', label: t('Namespace {value}', { value: f.namespace }), inBar: true, clear: { namespace: undefined } })
+  if (f.namespaceExact !== undefined) out.push({ key: 'namespace_exact', label: t('Namespace {value} only', { value: f.namespaceExact }), inBar: true, clear: { namespaceExact: undefined } })
+  if (f.actor !== undefined) out.push({ key: 'actor', label: t('Actor {value}', { value: name(f.actor) }), inBar: true, clear: { actor: undefined } })
+  if (f.model !== undefined) out.push({ key: 'model', label: t('Model {value}', { value: f.model }), inBar: true, clear: { model: undefined } })
+  if (f.owner !== undefined) out.push({ key: 'owner', label: t('Owner {value}', { value: name(f.owner) }), inBar: false, clear: { owner: undefined } })
+  if (f.provider !== undefined) out.push({ key: 'provider', label: t('Provider {value}', { value: f.provider }), inBar: false, clear: { provider: undefined } })
+  if (f.tier !== undefined) out.push({ key: 'tier', label: t('Tier {value}', { value: f.tier }), inBar: false, clear: { tier: undefined } })
+  if (f.status !== undefined) out.push({ key: 'status', label: t('Status {value}', { value: f.status }), inBar: false, clear: { status: undefined } })
   return out
 })
 const hiddenCount = computed(() => chips.value.filter((c) => !c.inBar).length)
@@ -179,64 +181,64 @@ function onClosePanel() {
 </script>
 
 <template>
-  <div class="gw-filters" role="group" aria-label="Filters">
+  <div class="gw-filters" role="group" :aria-label="t('Filters')">
     <div class="bar">
-      <div class="slot range"><GwSelect :model-value="filters.range" :options="rangeOptions" aria-label="Time range" @update:model-value="onRange" /></div>
-      <div class="slot wide-only namespace"><GwSelect :model-value="namespaceValue" :options="namespaceOptions" aria-label="Namespace" @update:model-value="onNamespace" /></div>
-      <div class="slot wide-only actor"><GwSelect :model-value="filters.actor ?? ''" :options="options.actor" aria-label="Actor" @update:model-value="onActor" /></div>
-      <div class="slot wide-only model"><GwSelect :model-value="filters.model ?? ''" :options="options.model" aria-label="Model" @update:model-value="onModel" /></div>
+      <div class="slot range"><GwSelect :model-value="filters.range" :options="rangeOptions" :aria-label="t('Time range')" @update:model-value="onRange" /></div>
+      <div class="slot wide-only namespace"><GwSelect :model-value="namespaceValue" :options="namespaceOptions" :aria-label="t('Namespace')" @update:model-value="onNamespace" /></div>
+      <div class="slot wide-only actor"><GwSelect :model-value="filters.actor ?? ''" :options="options.actor" :aria-label="t('Actor')" @update:model-value="onActor" /></div>
+      <div class="slot wide-only model"><GwSelect :model-value="filters.model ?? ''" :options="options.model" :aria-label="t('Model')" @update:model-value="onModel" /></div>
       <GwButton variant="outline" class="more" aria-haspopup="dialog" @click="onOpenPanel">
-        <span class="wide-only">All filters</span><span class="phone-only">Filters</span>
+        <span class="wide-only">{{ t('All filters') }}</span><span class="phone-only">{{ t('Filters') }}</span>
         <span v-if="hiddenCount" class="count wide-only">{{ hiddenCount }}</span>
         <span v-if="chips.length" class="count phone-only">{{ chips.length }}</span>
       </GwButton>
       <div v-if="$slots.default" class="end"><slot /></div>
     </div>
-    <ul v-if="chips.length" class="chips" aria-label="Filters that are set">
+    <ul v-if="chips.length" class="chips" :aria-label="t('Filters that are set')">
       <li v-for="c in chips" :key="c.key" :class="{ 'in-bar': c.inBar }">
-        <button type="button" class="chip" :aria-label="`Remove filter: ${c.label}`" @click="onChipRemove(c)">
+        <button type="button" class="chip" :aria-label="t('Remove filter: {label}', { label: c.label })" @click="onChipRemove(c)">
           {{ c.label }}
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5l6 6M11 5l-6 6" /></svg>
         </button>
       </li>
     </ul>
 
-    <GwPanel :open="panelOpen" title="Filters" description="Every change applies at once and is kept in the page address." @close="onClosePanel">
-      <GwField label="Time range" v-slot="{ id }">
+    <GwPanel :open="panelOpen" :title="t('Filters')" :description="t('Every change applies at once and is kept in the page address.')" @close="onClosePanel">
+      <GwField :label="t('Time range')" v-slot="{ id }">
         <GwSelect :id="id" :model-value="filters.range" :options="rangeOptions" @update:model-value="onRange" />
       </GwField>
       <div class="dates">
-        <GwField label="First day" v-slot="{ id }">
+        <GwField :label="t('First day')" v-slot="{ id }">
           <input :id="id" class="input" type="date" name="from" :value="fromDate" @change="onDates" />
         </GwField>
-        <GwField label="Last day" :error="dateError" v-slot="{ id, describedBy, invalid }">
+        <GwField :label="t('Last day')" :error="dateError" v-slot="{ id, describedBy, invalid }">
           <input :id="id" class="input" type="date" name="to" :value="toDate" :aria-describedby="describedBy" :aria-invalid="invalid" @change="onDates" />
         </GwField>
       </div>
-      <GwField label="Namespace" hint="A name ending in .* covers every namespace under it." v-slot="{ id, describedBy }">
+      <GwField :label="t('Namespace')" :hint="t('A name ending in .* covers every namespace under it.')" v-slot="{ id, describedBy }">
         <GwSelect :id="id" :model-value="namespaceValue" :options="namespaceOptions" :aria-describedby="describedBy" @update:model-value="onNamespace" />
       </GwField>
-      <GwField label="Actor" v-slot="{ id }">
+      <GwField :label="t('Actor')" v-slot="{ id }">
         <GwSelect :id="id" :model-value="filters.actor ?? ''" :options="options.actor" @update:model-value="onActor" />
       </GwField>
-      <GwField label="Owner" hint="A person's own calls and their agents' calls." v-slot="{ id, describedBy }">
+      <GwField :label="t('Owner')" :hint="t('A person\'s own calls and their agents\' calls.')" v-slot="{ id, describedBy }">
         <GwSelect :id="id" :model-value="filters.owner ?? ''" :options="options.owner" :aria-describedby="describedBy" @update:model-value="onOwner" />
       </GwField>
-      <GwField label="Provider" v-slot="{ id }">
+      <GwField :label="t('Provider')" v-slot="{ id }">
         <GwSelect :id="id" :model-value="filters.provider ?? ''" :options="options.provider" @update:model-value="onProvider" />
       </GwField>
-      <GwField label="Model" v-slot="{ id }">
+      <GwField :label="t('Model')" v-slot="{ id }">
         <GwSelect :id="id" :model-value="filters.model ?? ''" :options="options.model" @update:model-value="onModel" />
       </GwField>
-      <GwField label="Tier" v-slot="{ id }">
+      <GwField :label="t('Tier')" v-slot="{ id }">
         <GwSelect :id="id" :model-value="filters.tier ?? ''" :options="options.tier" @update:model-value="onTier" />
       </GwField>
-      <GwField label="Status" v-slot="{ id }">
+      <GwField :label="t('Status')" v-slot="{ id }">
         <GwSelect :id="id" :model-value="filters.status ?? ''" :options="options.status" @update:model-value="onStatus" />
       </GwField>
       <template #footer>
-        <GwButton variant="ghost" @click="onClearAll">Clear filters</GwButton>
-        <GwButton variant="primary" @click="onClosePanel">Done</GwButton>
+        <GwButton variant="ghost" @click="onClearAll">{{ t('Clear filters') }}</GwButton>
+        <GwButton variant="primary" @click="onClosePanel">{{ t('Done') }}</GwButton>
       </template>
     </GwPanel>
   </div>

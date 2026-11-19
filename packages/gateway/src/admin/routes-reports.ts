@@ -2,7 +2,10 @@ import type { Deps } from '../pipeline'
 import { fail } from '../errors'
 import type { AdminApp } from './app'
 import { DEFAULT_LIMIT, filterValues, getLog, hasMoreThan, listLogs, MAX_LIMIT, overview, parseFilter, type LogListRow } from './reports'
-import { requireRole } from './session'
+import { z } from 'zod'
+import { getSetting, setSetting } from '../settings'
+import { answerQuestion, MAX_CHAT_MESSAGES, MAX_MESSAGE_CHARS, writeReport } from './insights'
+import { readBody, requireRole } from './session'
 
 /** One CSV download holds at most this many rows. */
 export const MAX_CSV_ROWS = 100_000
@@ -39,6 +42,35 @@ export function reportRoutes(deps: Deps, opts: { csvRowCap?: number } = {}): (ap
 
   return (app) => {
     const viewer = requireRole(deps, 'viewer')
+    const admin = requireRole(deps, 'admin')
+
+    // Insights: a written report and questions about the numbers. See insights.ts.
+    // `filter` holds the same names and values as the query of GET /overview.
+    const filterBody = z.record(z.string().max(40), z.string().max(200))
+    const language = z.enum(['en', 'ko']).optional()
+    app.get('/insights', viewer, async (c) => c.json(await getSetting(deps.db, 'insights')))
+
+    app.put('/insights', admin, async (c) => {
+      const body = await readBody(c, z.strictObject({ enabled: z.boolean(), model: z.string().min(1).max(200).nullable() }))
+      if (body.model !== null) {
+        const found = await deps.db.selectFrom('catalog_models').select('id').where('id', '=', body.model).where('status', '=', 'active').executeTakeFirst()
+        if (!found) throw fail('invalid_input', `"${body.model}" is not an active model.`, 'Pick a model from the Models page, or choose the automatic pick.')
+      }
+      await setSetting(deps.db, 'insights', body, deps.now())
+      return c.json({ ok: true })
+    })
+
+    app.post('/insights/report', viewer, async (c) => {
+      const body = await readBody(c, z.strictObject({ filter: filterBody, language }))
+      return c.json(await writeReport(deps, c.get('user'), filterOf(body.filter), body.language))
+    })
+
+    app.post('/insights/chat', viewer, async (c) => {
+      const message = z.strictObject({ role: z.enum(['user', 'assistant']), content: z.string().min(1).max(MAX_MESSAGE_CHARS) })
+      const body = await readBody(c, z.strictObject({ filter: filterBody, language, messages: z.array(message).min(1).max(MAX_CHAT_MESSAGES) }))
+      if (body.messages[body.messages.length - 1]!.role !== 'user') throw fail('invalid_input', 'The last message must be a question.', 'Send your question as the last message.')
+      return c.json(await answerQuestion(deps, c.get('user'), filterOf(body.filter), body.messages, body.language))
+    })
 
     app.get('/logs', viewer, async (c) => {
       const query = c.req.query()

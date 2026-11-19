@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, ref, watch } from 'vue'
 import { api, ApiError, TIERS, type Page, type Role, type User } from '../../api'
 import GwButton from '../../components/GwButton.vue'
@@ -20,19 +21,21 @@ const list = useLoad(() => api<Page<Person>>('/users', { query: { limit: 200 } }
 const rows = computed(() => list.data.value?.items ?? [])
 const activeCount = computed(() => rows.value.filter((p) => !p.disabled).length)
 
-const ROLE_OPTIONS: GwOption[] = [
-  { value: 'admin', label: 'Admin', hint: 'Changes everything' },
-  { value: 'engineer', label: 'Engineer', hint: 'Makes their own tokens' },
-  { value: 'viewer', label: 'Viewer', hint: 'Reads the dashboard' },
-]
+const ROLE_OPTIONS = computed<GwOption[]>(() => [
+  { value: 'admin', label: t('Admin'), hint: t('Changes everything') },
+  { value: 'engineer', label: t('Engineer'), hint: t('Makes their own tokens') },
+  { value: 'viewer', label: t('Viewer'), hint: t('Reads the dashboard') },
+])
 const ROLE_LABEL: Record<string, string> = { admin: 'Admin', engineer: 'Engineer', viewer: 'Viewer' }
+/** The role's name in the current language. A role the page does not know shows as it is. */
+function roleText(role: string): string { return ROLE_LABEL[role] ? t(ROLE_LABEL[role]) : role }
 
-const columns: GwColumn<Person>[] = [
-  { key: 'name', label: 'Person', phone: 'main', width: '30%' },
-  { key: 'email', label: 'Email' },
-  { key: 'role', label: 'Role', phone: 'main', format: (p) => ROLE_LABEL[p.role] ?? p.role },
-  { key: 'disabled', label: 'State', format: (p) => (p.disabled ? 'Signed out for good' : 'Active') },
-]
+const columns = computed<GwColumn<Person>[]>(() => [
+  { key: 'name', label: t('Person'), phone: 'main', width: '30%' },
+  { key: 'email', label: t('Email') },
+  { key: 'role', label: t('Role'), phone: 'main', format: (p) => roleText(p.role) },
+  { key: 'disabled', label: t('State'), format: (p) => (p.disabled ? t('Signed out for good') : t('Active')) },
+])
 
 // ---- invite
 const inviting = ref(false)
@@ -48,8 +51,8 @@ async function onInviteSubmit() {
   const email = invite.value.email.trim()
   const name = invite.value.name.trim()
   inviteErrors.value = {
-    email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? undefined : 'Type the email address the person signs in with.',
-    name: name ? undefined : 'Type the name to show in the dashboard.',
+    email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? undefined : t('Type the email address the person signs in with.'),
+    name: name ? undefined : t('Type the name to show in the dashboard.'),
   }
   if (inviteErrors.value.email || inviteErrors.value.name) return
   inviteBusy.value = true
@@ -57,7 +60,7 @@ async function onInviteSubmit() {
   try {
     await api('/users', { body: { email, name, role: invite.value.role } })
     inviting.value = false
-    toast(`Added ${name}. They can sign in with ${email}.`)
+    toast(t('Added {name}. They can sign in with {email}.', { name, email }))
     await list.reload()
   } catch (e) {
     if (e instanceof ApiError) inviteError.value = e
@@ -131,14 +134,14 @@ async function patch(body: { role?: Role; disabled?: boolean }): Promise<boolean
 async function onSaveRole() {
   roleBusy.value = true
   roleMsg.value = ''
-  if (await patch({ role: role.value })) roleMsg.value = `Saved. ${open.value?.name} is ${ROLE_LABEL[role.value]?.toLowerCase()} now. Their open sessions ended, so they sign in again.`
+  if (await patch({ role: role.value })) roleMsg.value = t('Saved. {name} is {role} now. Their open sessions ended, so they sign in again.', { name: open.value?.name ?? '', role: t(role.value) })
   roleBusy.value = false
 }
 async function onToggleDisabled() {
   if (!open.value) return
   stateBusy.value = true
   const turnOff = !open.value.disabled
-  if (await patch({ disabled: turnOff })) roleMsg.value = turnOff ? 'Turned off. They are signed out and cannot sign in.' : 'Turned on. They can sign in again.'
+  if (await patch({ disabled: turnOff })) roleMsg.value = turnOff ? t('Turned off. They are signed out and cannot sign in.') : t('Turned on. They can sign in again.')
   stateBusy.value = false
 }
 
@@ -157,7 +160,7 @@ async function onSaveGrant() {
   try {
     await api(`/users/${encodeURIComponent(open.value.id)}/grant`, { method: 'PUT', body: r.body })
     hasGrant.value = true
-    grantMsg.value = `Saved. ${open.value.name}'s own tokens may use ${r.body.allowedNamespaces.join(', ')}, ${r.body.allowedTiers ? r.body.allowedTiers.join(', ') : 'every tier'}, for up to ${r.body.maxTtlHours} hours.`
+    grantMsg.value = t('Saved. {name}\'s own tokens may use {namespaces}, {tiers}, for up to {hours} hours.', { name: open.value.name, namespaces: r.body.allowedNamespaces.join(', '), tiers: r.body.allowedTiers ? r.body.allowedTiers.join(', ') : t('every tier'), hours: r.body.maxTtlHours })
   } catch (e) {
     if (e instanceof ApiError) grantError.value = e
     else throw e
@@ -171,94 +174,94 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
 </script>
 
 <template>
-  <section aria-label="People">
+  <section :aria-label="t('People')">
     <div class="count-row">
       <p class="muted" role="status" aria-live="polite">
-        <template v-if="list.loading.value && !list.data.value">Loading the people.</template>
-        <template v-else>{{ plural(activeCount, 'person', 'people') }} can sign in.</template>
+        <template v-if="list.loading.value && !list.data.value">{{ t('Loading the people.') }}</template>
+        <template v-else>{{ t('{people} can sign in.', { people: plural(activeCount, 'person', 'people') }) }}</template>
       </p>
-      <GwButton variant="primary" @click="onInvite">Add a person</GwButton>
+      <GwButton variant="primary" @click="onInvite">{{ t('Add a person') }}</GwButton>
     </div>
 
     <div class="with-aside">
     <GwTable
-      :columns="columns" :rows="rows" :loading="list.loading.value && !list.data.value" :error="list.error.value" caption="People who can sign in" selectable
-      empty-text="No one yet." :loading-rows="4" :phone-sub="(p: Person) => [p.email, p.disabled ? 'turned off' : 'active']" @select="onSelect" @retry="onRetry"
+      :columns="columns" :rows="rows" :loading="list.loading.value && !list.data.value" :error="list.error.value" :caption="t('People who can sign in')" selectable
+      :empty-text="t('No one yet.')" :loading-rows="4" :phone-sub="(p: Person) => [p.email, p.disabled ? t('turned off') : t('active')]" @select="onSelect" @retry="onRetry"
     >
       <template #cell-name="{ row }">
-        <span class="person"><span class="avatar" :style="{ background: personTint(row.name) }" aria-hidden="true">{{ initial(row) }}</span><span>{{ row.name }}<span v-if="row.id === userId" class="muted"> (you)</span></span></span>
+        <span class="person"><span class="avatar" :style="{ background: personTint(row.name) }" aria-hidden="true">{{ initial(row) }}</span><span>{{ row.name }}<span v-if="row.id === userId" class="muted"> {{ t('(you)') }}</span></span></span>
       </template>
-      <template #cell-role="{ row }"><span class="pill">{{ ROLE_LABEL[row.role] ?? row.role }}</span></template>
-      <template #cell-disabled="{ row }"><span class="pill" :class="{ pos: !row.disabled }">{{ row.disabled ? 'Turned off' : 'Active' }}</span></template>
+      <template #cell-role="{ row }"><span class="pill">{{ roleText(row.role) }}</span></template>
+      <template #cell-disabled="{ row }"><span class="pill" :class="{ pos: !row.disabled }">{{ row.disabled ? t('Turned off') : t('Active') }}</span></template>
     </GwTable>
     <aside class="panel aside">
-      <h2 class="block-title">What each role can do</h2>
+      <h2 class="block-title">{{ t('What each role can do') }}</h2>
       <dl class="roles">
-        <dt>Admin</dt><dd>Changes everything: keys, models, people, rules.</dd>
-        <dt>Engineer</dt><dd>Makes their own tokens, inside the grant you set. Reads Models.</dd>
-        <dt>Viewer</dt><dd>Reads the Overview and the Logs. Changes nothing.</dd>
+        <dt>{{ t('Admin') }}</dt><dd>{{ t('Changes everything: keys, models, people, rules.') }}</dd>
+        <dt>{{ t('Engineer') }}</dt><dd>{{ t('Makes their own tokens, inside the grant you set. Reads Models.') }}</dd>
+        <dt>{{ t('Viewer') }}</dt><dd>{{ t('Reads the Overview and the Logs. Changes nothing.') }}</dd>
       </dl>
     </aside>
     </div>
 
-    <GwPanel :open="inviting" title="Add a person" description="They sign in with a code sent to this email, or with single sign-on if it is set up." @close="onInviteClose">
+    <GwPanel :open="inviting" :title="t('Add a person')" :description="t('They sign in with a code sent to this email, or with single sign-on if it is set up.')" @close="onInviteClose">
       <form class="panel-form" novalidate @submit.prevent="onInviteSubmit">
-        <GwField v-slot="{ id, describedBy }" label="Email" :error="inviteErrors.email">
+        <GwField v-slot="{ id, describedBy }" :label="t('Email')" :error="inviteErrors.email">
           <input :id="id" v-model="invite.email" class="input" type="email" autocomplete="off" :aria-describedby="describedBy">
         </GwField>
-        <GwField v-slot="{ id, describedBy }" label="Name" :error="inviteErrors.name">
+        <GwField v-slot="{ id, describedBy }" :label="t('Name')" :error="inviteErrors.name">
           <input :id="id" v-model="invite.name" class="input" autocomplete="off" maxlength="100" :aria-describedby="describedBy">
         </GwField>
-        <GwField v-slot="{ id }" label="Role" hint="An engineer also needs a token grant, which you set after adding them.">
+        <GwField v-slot="{ id }" :label="t('Role')" :hint="t('An engineer also needs a token grant, which you set after adding them.')">
           <GwSelect :id="id" :model-value="invite.role" :options="ROLE_OPTIONS" @update:model-value="onInviteRole" />
         </GwField>
         <p v-if="inviteError" class="form-error" role="alert">{{ inviteError.message }} <span class="fix">{{ inviteError.fix }}</span></p>
-        <div class="form-actions"><GwButton variant="primary" type="submit" :busy="inviteBusy">Add person</GwButton></div>
+        <div class="form-actions"><GwButton variant="primary" type="submit" :busy="inviteBusy">{{ t('Add person') }}</GwButton></div>
       </form>
     </GwPanel>
 
-    <GwPanel :open="open !== null" :title="open?.name ?? ''" :description="open ? `${open.email}. Added ${shortTime(open.created_at)}.` : ''" @close="onPanelClose">
+    <GwPanel :open="open !== null" :title="open?.name ?? ''" :description="open ? t('{email}. Added {when}.', { email: open.email, when: shortTime(open.created_at) }) : ''" @close="onPanelClose">
       <template v-if="open">
         <section class="block" aria-labelledby="p-role">
-          <h3 id="p-role">Role</h3>
+          <h3 id="p-role">{{ t('Role') }}</h3>
           <form class="panel-form" novalidate @submit.prevent="onSaveRole">
-            <GwField v-slot="{ id }" label="Role" hint="Admins change everything. Engineers make their own tokens. Viewers read.">
+            <GwField v-slot="{ id }" :label="t('Role')" :hint="t('Admins change everything. Engineers make their own tokens. Viewers read.')">
               <GwSelect :id="id" :model-value="role" :options="ROLE_OPTIONS" @update:model-value="onRole" />
             </GwField>
             <div class="form-actions">
-              <GwButton variant="outline" type="submit" :busy="roleBusy" :disabled="role === open.role">Save role</GwButton>
+              <GwButton variant="outline" type="submit" :busy="roleBusy" :disabled="role === open.role">{{ t('Save role') }}</GwButton>
               <GwButton :variant="open.disabled ? 'outline' : 'danger'" :busy="stateBusy" :disabled="isSelf && !open.disabled" @click="onToggleDisabled">
-                {{ open.disabled ? 'Turn on' : 'Turn off sign-in' }}
+                {{ open.disabled ? t('Turn on') : t('Turn off sign-in') }}
               </GwButton>
             </div>
-            <p v-if="isSelf" class="muted">This is you. You cannot turn off your own sign-in.</p>
+            <p v-if="isSelf" class="muted">{{ t('This is you. You cannot turn off your own sign-in.') }}</p>
             <p v-if="personError" class="form-error" role="alert">{{ personError.message }} <span class="fix">{{ personError.fix }}</span></p>
             <p class="saved" role="status" aria-live="polite">{{ roleMsg }}</p>
           </form>
         </section>
 
         <section class="block" aria-labelledby="p-grant">
-          <h3 id="p-grant">Token grant</h3>
-          <p class="muted">What this person's own tokens may reach. Without a grant, an engineer cannot make a token. Saving replaces the old grant.</p>
+          <h3 id="p-grant">{{ t('Token grant') }}</h3>
+          <p class="muted">{{ t('What this person\'s own tokens may reach. Without a grant, an engineer cannot make a token. Saving replaces the old grant.') }}</p>
           <form class="panel-form" novalidate @submit.prevent="onSaveGrant">
-            <p v-if="grantLoading" class="muted" role="status">Loading the grant.</p>
-            <p v-else-if="!hasGrant" class="notice" role="status">No grant yet. Set one so this person can make tokens.</p>
-            <GwField v-slot="{ id, describedBy }" label="Namespaces" hint="Separate with commas. * allows every namespace." :error="grantErrors.namespaces">
+            <p v-if="grantLoading" class="muted" role="status">{{ t('Loading the grant.') }}</p>
+            <p v-else-if="!hasGrant" class="notice" role="status">{{ t('No grant yet. Set one so this person can make tokens.') }}</p>
+            <GwField v-slot="{ id, describedBy }" :label="t('Namespaces')" :hint="t('Separate with commas. * allows every namespace.')" :error="grantErrors.namespaces">
               <input :id="id" v-model="grant.namespaces" class="input" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" placeholder="billing.*, support.chat">
             </GwField>
             <fieldset class="fieldset">
-              <legend>Tiers</legend>
+              <legend>{{ t('Tiers') }}</legend>
               <div class="check-grid">
                 <label v-for="t in TIERS" :key="t"><input type="checkbox" :checked="grant.tiers.includes(t)" @change="onTier(t, $event)">{{ t }}</label>
               </div>
-              <p class="muted hint-line">None chosen means every tier.</p>
+              <p class="muted hint-line">{{ t('None chosen means every tier.') }}</p>
             </fieldset>
-            <GwField v-slot="{ id, describedBy }" label="Longest token life, in hours" hint="168 is 7 days." :error="grantErrors.maxHours">
+            <GwField v-slot="{ id, describedBy }" :label="t('Longest token life, in hours')" :hint="t('168 is 7 days.')" :error="grantErrors.maxHours">
               <input :id="id" v-model="grant.maxHours" class="input num-input" inputmode="numeric" autocomplete="off" :aria-describedby="describedBy">
             </GwField>
             <p v-if="grantError" class="form-error" role="alert">{{ grantError.message }} <span class="fix">{{ grantError.fix }}</span></p>
             <p class="saved" role="status" aria-live="polite">{{ grantMsg }}</p>
-            <div class="form-actions"><GwButton variant="outline" type="submit" :busy="grantBusy">Save grant</GwButton></div>
+            <div class="form-actions"><GwButton variant="outline" type="submit" :busy="grantBusy">{{ t('Save grant') }}</GwButton></div>
           </form>
         </section>
       </template>

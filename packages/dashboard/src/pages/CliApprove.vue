@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { api, ApiError } from '../api'
 import GwButton from '../components/GwButton.vue'
@@ -37,9 +38,14 @@ const tick = ref(Date.now())
 let timer: ReturnType<typeof setInterval> | undefined
 onBeforeUnmount(() => clearInterval(timer))
 
-const who = computed(() => session.state?.user?.name ?? 'you')
+const who = computed(() => session.state?.user?.name ?? t('you'))
 const code = computed(() => normalizeCliCode(typed.value))
-const age = computed(() => ageText(ageAtRead.value + Math.max(0, tick.value - readAt.value)))
+const age = computed(() => t(ageText(ageAtRead.value + Math.max(0, tick.value - readAt.value))))
+// One sentence with the command name in the middle, split at the {command} mark so the name can be styled.
+const approveText = computed(() => {
+  const [before = '', after = ''] = t('Approve only if you started {command} in your own terminal just now. Approving gives that terminal access as {who} for 12 hours.', { who: who.value }).split('{command}')
+  return [before, after]
+})
 
 function ageOf(r: CliLogin, nowLocal: number): number {
   if (typeof r.ageMs === 'number') return r.ageMs
@@ -56,7 +62,7 @@ function onInput(e: Event) {
 async function onCheck() {
   const problem = cliCodeProblem(typed.value)
   if (problem) {
-    fieldError.value = problem
+    fieldError.value = t(problem)
     return
   }
   checking.value = true
@@ -105,10 +111,10 @@ async function onCancel() {
 <template>
   <GwShell plain>
     <section class="cli">
-      <h1>Approve a sign-in from your terminal</h1>
+      <h1>{{ t('Approve a sign-in from your terminal') }}</h1>
 
       <form v-if="!request" class="card" novalidate @submit.prevent="onCheck">
-        <label for="cli-code" class="label">Type the code your terminal shows</label>
+        <label for="cli-code" class="label">{{ t('Type the code your terminal shows') }}</label>
         <input
           id="cli-code"
           ref="input"
@@ -127,28 +133,28 @@ async function onCancel() {
         <p id="cli-code-note" :class="fieldError || checkError ? 'error' : 'muted'" aria-live="polite">
           <template v-if="fieldError">{{ fieldError }}</template>
           <template v-else-if="checkError">{{ checkError.message }} {{ checkError.fix }}</template>
-          <template v-else>8 letters and digits. Spaces, dashes and small letters are fine.</template>
+          <template v-else>{{ t('8 letters and digits. Spaces, dashes and small letters are fine.') }}</template>
         </p>
-        <GwButton variant="primary" type="submit" :busy="checking">Check code</GwButton>
+        <GwButton variant="primary" type="submit" :busy="checking">{{ t('Check code') }}</GwButton>
       </form>
 
       <div v-else class="card">
-        <p class="label">Code</p>
+        <p class="label">{{ t('Code') }}</p>
         <p class="code">{{ showCliCode(request.userCode) }}</p>
 
         <div v-if="request.state === 'pending'" class="ask">
-          <p class="muted">Started {{ age }}.</p>
-          <p>Approve only if you started <code>gw login</code> in your own terminal just now. Approving gives that terminal access as {{ who }} for 12 hours.</p>
+          <p class="muted">{{ t('Started {age}.', { age }) }}</p>
+          <p>{{ approveText[0] }}<code>gw login</code>{{ approveText[1] }}</p>
           <p v-if="approveError" class="error" role="alert">{{ approveError.message }} {{ approveError.fix }}</p>
           <div class="actions">
-            <GwButton variant="primary" :busy="approving" @click="onApprove">Approve sign-in</GwButton>
-            <button type="button" class="card-link cancel" @click="onCancel">Cancel</button>
+            <GwButton variant="primary" :busy="approving" @click="onApprove">{{ t('Approve sign-in') }}</GwButton>
+            <button type="button" class="card-link cancel" @click="onCancel">{{ t('Cancel') }}</button>
           </div>
         </div>
 
         <div v-else class="done" role="status" aria-live="polite">
-          <p class="result"><span class="dot" aria-hidden="true" />{{ approvedNow ? 'Approved.' : 'This sign-in is already approved.' }} Your terminal is signed in as {{ who }}.</p>
-          <p class="muted">You can close this tab.</p>
+          <p class="result"><span class="dot" aria-hidden="true" />{{ approvedNow ? t('Approved.') : t('This sign-in is already approved.') }} {{ t('Your terminal is signed in as {who}.', { who }) }}</p>
+          <p class="muted">{{ t('You can close this tab.') }}</p>
         </div>
       </div>
     </section>

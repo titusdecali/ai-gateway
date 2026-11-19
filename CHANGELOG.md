@@ -4,7 +4,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## Unreleased
 
-- Nothing yet.
+Tested with a local fake provider. No real model has written a report yet.
+
+### Added
+
+- **Overview: vs previous.** Totals show the change against the range just before. Highlight cards name the largest changes.
+- **Overview: charts.** A usage line that reads new numbers every 15 seconds, with the previous range as a dashed line. Spend per namespace as lines or as bars, with one colour per namespace, "N more namespaces", and "No namespace".
+- **Written reports.** A report on the Overview numbers and questions about them, written by a model the gateway calls. Off by default. Logged under `gateway.insights`. Limit of 30 answers an hour per person.
+- **Korean.** The dashboard shows English or Korean. It follows the browser's language on the first visit.
+- **Provider logos** on the Overview page.
+- **Docs.** `docs/integrating.md` and `docs/dashboard.md`.
+
+### Changed
+
+- **Dashboard look.** Dark by default, with a light theme. Theme and language buttons at the top right of every screen. New logo.
+- **Overview report API.** `GET /admin/api/overview` also returns `previous` (totals and series for the range before). Calls with no namespace use the series key `""`.
+- **Demo data** covers 60 days.
 
 ## 0.1.0
 

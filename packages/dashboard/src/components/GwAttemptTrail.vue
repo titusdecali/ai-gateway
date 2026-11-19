@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CallAttempt } from '../api'
+import { t } from '../i18n'
 
 // The attempt trail: the signature element of this dashboard. A call's attempts as a short chain
 // of model names, in the order they were tried. A filled dot marks the attempt that answered; a
@@ -21,20 +22,23 @@ function tip(a: CallAttempt): string | undefined {
 
 /** What a failed attempt's status means, in a few words. */
 function failure(a: CallAttempt): string {
-  if (a.status === 0) return 'no answer'
-  if (a.status === 200) return 'unusable'
+  if (a.status === 0) return t('no answer')
+  if (a.status === 200) return t('unusable')
   return String(a.status)
 }
 
 function spoken(a: CallAttempt): string {
-  if (a.status === 200 && !a.error) return `${a.model} answered`
-  return `${a.model} failed, ${a.status === 0 ? 'no answer' : `HTTP ${a.status}`}${a.error ? `: ${a.error}` : ''}`
+  if (a.status === 200 && !a.error) return t('{model} answered', { model: a.model })
+  const why = a.status === 0 ? t('no answer') : `HTTP ${a.status}`
+  return a.error
+    ? t('{model} failed, {why}: {error}', { model: a.model, why, error: a.error })
+    : t('{model} failed, {why}', { model: a.model, why })
 }
 </script>
 
 <template>
-  <ol class="trail" aria-label="Attempts, in order">
-    <li v-if="attempts.length === 0" class="none">No provider was called.</li>
+  <ol class="trail" :aria-label="t('Attempts, in order')">
+    <li v-if="attempts.length === 0" class="none">{{ t('No provider was called.') }}</li>
     <li v-for="(a, i) in attempts" :key="i" :class="a.status === 200 && !a.error ? 'ok' : 'failed'" :title="tip(a)">
       <span class="visually-hidden">{{ spoken(a) }}</span>
       <span aria-hidden="true" class="dot" />

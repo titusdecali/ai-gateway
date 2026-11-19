@@ -11,7 +11,7 @@ const sse = (data: unknown) => encoder.encode(`data: ${typeof data === 'string' 
 
 const app = new Hono()
 app.post('/v1/chat/completions', async (c) => {
-  const body = (await c.req.json()) as { model?: string; stream?: boolean }
+  const body = (await c.req.json()) as { model?: string; stream?: boolean; messages?: { role: string; content: unknown }[] }
   const model = body.model ?? 'echo'
   // Model names that start with "fail-" return HTTP 500. They let a person see fallback work.
   if (model.startsWith('fail-')) return c.json({ error: { message: 'fake provider failure' } }, 500)
@@ -31,9 +31,17 @@ app.post('/v1/chat/completions', async (c) => {
     })
     return new Response(stream, { headers: { 'content-type': 'text/event-stream' } })
   }
+  // A dashboard report or question (src/admin/insights.ts): answer in the report's shape, so the panel
+  // can be looked at with no real key. The text says plainly that no model read the numbers.
+  const system = typeof body.messages?.[0]?.content === 'string' ? body.messages[0].content : ''
+  const insight = system.startsWith('You write for the people who run an AI gateway')
+  const content = !insight ? 'Hello from the fake provider.'
+    : system.includes('## Summary')
+      ? ['## Summary', 'This is sample text from the **fake provider**. No model read your numbers.', '## What changed', '- A real model lists the largest moves against the previous range here, each with both numbers.', '## Where the money goes', '- A real model names the namespaces, actors and models that hold most of the spend.', '## Reliability', '- A real model reports errors, fallbacks and rejected calls by provider.', '## What to check next', '- Add a real provider key, approve a model, and pick it for reports in Settings.'].join('\n')
+      : 'Sample answer from the fake provider. No model read your numbers. Add a real provider key to get a real answer.'
   return c.json({
     id: 'fake-1', object: 'chat.completion', model,
-    choices: [{ index: 0, message: { role: 'assistant', content: 'Hello from the fake provider.' }, finish_reason: 'stop' }],
+    choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
     usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
   })
 })

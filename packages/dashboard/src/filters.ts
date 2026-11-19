@@ -9,6 +9,7 @@
 // /admin/logs?from=1763463600000&to=1763467200000&actor=invoice-reader. That reads as a custom range.
 
 import { API_BASE } from './api'
+import { dateTag, t } from './i18n'
 
 export const PRESETS = ['today', '7d', '30d', 'month'] as const
 export type Preset = (typeof PRESETS)[number]
@@ -132,14 +133,15 @@ export function csvHref(f: Filters, now: number): string {
   return `${API_BASE}/logs.csv?${params.toString()}`
 }
 
+/** The English labels are the lookup keys: they are translated where they are read (t runs per call). */
 const PRESET_LABEL: Record<Preset, string> = { today: 'Today', '7d': 'Last 7 days', '30d': 'Last 30 days', month: 'This month' }
 
 export function presetLabel(p: Preset): string {
-  return PRESET_LABEL[p]
+  return t(PRESET_LABEL[p])
 }
 
 function dayText(ms: number): string {
-  return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  return new Date(ms).toLocaleDateString(dateTag(), { day: 'numeric', month: 'short' })
 }
 
 function clockText(ms: number): string {
@@ -148,18 +150,18 @@ function clockText(ms: number): string {
 
 /** The range in words: "Last 30 days", "12 Nov 09:00 to 10:00", "3 Nov to 9 Nov". */
 export function rangeText(f: Filters): string {
-  if (f.range !== 'custom') return PRESET_LABEL[f.range]
-  if (f.from === undefined) return PRESET_LABEL[DEFAULT_PRESET]
+  if (f.range !== 'custom') return presetLabel(f.range)
+  if (f.from === undefined) return presetLabel(DEFAULT_PRESET)
   const from = f.from
-  if (f.to === undefined) return `Since ${dayText(from)} ${clockText(from)}`
+  if (f.to === undefined) return t('Since {day} {time}', { day: dayText(from), time: clockText(from) })
   const to = f.to
   const wholeDays = from === dayStart(from) && to === dayStart(to)
   if (wholeDays) {
     const last = to - DAY_MS
-    return last === from ? dayText(from) : `${dayText(from)} to ${dayText(last)}`
+    return last === from ? dayText(from) : t('{from} to {to}', { from: dayText(from), to: dayText(last) })
   }
-  if (dayStart(from) === dayStart(to - 1)) return `${dayText(from)} ${clockText(from)} to ${clockText(to)}`
-  return `${dayText(from)} ${clockText(from)} to ${dayText(to)} ${clockText(to)}`
+  if (dayStart(from) === dayStart(to - 1)) return t('{day} {from} to {to}', { day: dayText(from), from: clockText(from), to: clockText(to) })
+  return t('{from} to {to}', { from: `${dayText(from)} ${clockText(from)}`, to: `${dayText(to)} ${clockText(to)}` })
 }
 
 /** True when any filter other than the range is set. */

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, ref } from 'vue'
 import { api, type Page, type ProviderKey } from '../../api'
 import GwButton from '../../components/GwButton.vue'
@@ -19,17 +20,17 @@ const providers = useLoad(() => api<{ providers: string[] }>('/providers'))
 const rows = computed(() => keys.data.value?.items ?? [])
 const live = computed(() => rows.value.filter((k) => k.status !== 'retired').length)
 
-const columns: GwColumn<ProviderKey>[] = [
-  { key: 'label', label: 'Key', phone: 'main', width: '26%' },
-  { key: 'status', label: 'State', phone: 'main' },
-  { key: 'provider', label: 'Provider', format: (k) => providerName(k.provider) },
-  { key: 'last4', label: 'Ends in', format: (k) => (k.last4 ? `…${k.last4}` : DASH) },
-  { key: 'created_at', label: 'Added', format: (k) => shortTime(k.created_at) },
-]
+const columns = computed<GwColumn<ProviderKey>[]>(() => [
+  { key: 'label', label: t('Key'), phone: 'main', width: '26%' },
+  { key: 'status', label: t('State'), phone: 'main', format: (k) => stateText(k) },
+  { key: 'provider', label: t('Provider'), format: (k) => providerName(k.provider) },
+  { key: 'last4', label: t('Ends in'), format: (k) => (k.last4 ? `…${k.last4}` : DASH) },
+  { key: 'created_at', label: t('Added'), format: (k) => shortTime(k.created_at) },
+])
 
 function stateText(k: ProviderKey): string {
-  if (k.status === 'draining') return k.drain_until ? `Draining until ${shortTime(k.drain_until)}` : 'Draining'
-  return k.status === 'active' ? 'Active' : 'Retired'
+  if (k.status === 'draining') return k.drain_until ? t('Draining until {time}', { time: shortTime(k.drain_until) }) : t('Draining')
+  return k.status === 'active' ? t('Active') : t('Retired')
 }
 
 const adding = ref(false)
@@ -44,7 +45,7 @@ function onAddClose() {
 }
 function onSaved(key: ProviderKey) {
   adding.value = false
-  toast(`Saved the ${providerName(key.provider)} key "${key.label}". It ends in ${key.last4}.`)
+  toast(t('Saved the {provider} key "{label}". It ends in {last4}.', { provider: providerName(key.provider), label: key.label, last4: key.last4 }))
   void keys.reload()
 }
 function onSelect(k: ProviderKey) { open.value = k }
@@ -55,20 +56,20 @@ const current = computed(() => (open.value ? rows.value.find((k) => k.id === ope
 </script>
 
 <template>
-  <section aria-label="Provider keys">
+  <section :aria-label="t('Provider keys')">
     <div class="count-row">
       <p class="muted" role="status" aria-live="polite">
-        <template v-if="keys.loading.value && !keys.data.value">Loading the keys.</template>
-        <template v-else>{{ live }} in use of {{ rows.length }}.</template>
+        <template v-if="keys.loading.value && !keys.data.value">{{ t('Loading the keys.') }}</template>
+        <template v-else>{{ t('{live} in use of {total}.', { live, total: rows.length }) }}</template>
       </p>
-      <GwButton variant="primary" @click="onAdd">Add key</GwButton>
+      <GwButton variant="primary" @click="onAdd">{{ t('Add key') }}</GwButton>
     </div>
 
     <div class="with-aside">
     <GwTable
-      :columns="columns" :rows="rows" :loading="keys.loading.value && !keys.data.value" :error="keys.error.value" caption="Provider keys" selectable
-      empty-text="No provider key yet. Add one so the gateway can call a provider." :loading-rows="3"
-      :phone-sub="(k: ProviderKey) => [providerName(k.provider), k.last4 ? `ends in ${k.last4}` : 'no digits']" @select="onSelect" @retry="onRetry"
+      :columns="columns" :rows="rows" :loading="keys.loading.value && !keys.data.value" :error="keys.error.value" :caption="t('Provider keys')" selectable
+      :empty-text="t('No provider key yet. Add one so the gateway can call a provider.')" :loading-rows="3"
+      :phone-sub="(k: ProviderKey) => [providerName(k.provider), k.last4 ? t('ends in {last4}', { last4: k.last4 }) : t('no digits')]" @select="onSelect" @retry="onRetry"
     >
       <template #cell-status="{ row }">
         <span class="pill" :class="{ pos: row.status === 'active', warn: row.status === 'draining' }">{{ stateText(row) }}</span>
@@ -76,16 +77,16 @@ const current = computed(() => (open.value ? rows.value.find((k) => k.id === ope
       <template #cell-last4="{ row }"><span class="mono">{{ row.last4 ? `…${row.last4}` : DASH }}</span></template>
     </GwTable>
     <aside class="panel aside">
-      <h2 class="block-title">Changing a key without a gap</h2>
+      <h2 class="block-title">{{ t('Changing a key without a gap') }}</h2>
       <ol class="steps">
-        <li>Add the new key.</li>
-        <li>Open the old key and drain it for 24 hours. Calls prefer the new key, and the old one still works.</li>
-        <li>When the hours end, retire the old key. Then delete it.</li>
+        <li>{{ t('Add the new key.') }}</li>
+        <li>{{ t('Open the old key and drain it for 24 hours. Calls prefer the new key, and the old one still works.') }}</li>
+        <li>{{ t('When the hours end, retire the old key. Then delete it.') }}</li>
       </ol>
     </aside>
     </div>
 
-    <GwPanel :open="adding" title="Add a provider key" description="The key is stored encrypted. You will not see it again." @close="onAddClose">
+    <GwPanel :open="adding" :title="t('Add a provider key')" :description="t('The key is stored encrypted. You will not see it again.')" @close="onAddClose">
       <KeyAddForm ref="form" :providers="providers.data.value?.providers ?? []" @saved="onSaved" />
     </GwPanel>
     <KeyPanel :provider-key="current" @close="onKeyClose" @changed="onChanged" />

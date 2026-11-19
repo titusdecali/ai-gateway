@@ -5,6 +5,7 @@ import GwButton from '../../components/GwButton.vue'
 import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
 import { count, DASH, money, plural } from '../../format'
+import { t } from '../../i18n'
 import { filterCatalog, idParts, type CatalogRow } from '../../models-logic'
 import { toast } from '../../toast'
 import ModelPanel from './ModelPanel.vue'
@@ -23,33 +24,34 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ filter: [patch: { status?: string; provider?: string; q?: string }]; changed: []; retry: [] }>()
 
-const STATUS_OPTIONS: GwOption[] = [
-  { value: '', label: 'Any status' }, { value: 'pending', label: 'Pending approval' }, { value: 'active', label: 'Active' }, { value: 'retired', label: 'Retired' },
-]
+const statusOptions = computed<GwOption[]>(() => [
+  { value: '', label: t('Any status') }, { value: 'pending', label: t('Pending approval') }, { value: 'active', label: t('Active') }, { value: 'retired', label: t('Retired') },
+])
 const STATUS_LABEL: Record<string, string> = { active: 'Active', pending: 'Pending', retired: 'Retired' }
+const statusLabel = (s: string) => t(STATUS_LABEL[s] ?? s)
 
 const providerOptions = computed<GwOption[]>(() => [
-  { value: '', label: 'Any provider' },
+  { value: '', label: t('Any provider') },
   ...[...new Set(props.models.map((m) => m.provider))].sort().map((p) => ({ value: p, label: p })),
 ])
 
 const shown = computed(() => filterCatalog(props.models, { status: props.status, provider: props.provider, q: props.q }))
 const pendingShown = computed(() => shown.value.filter((m) => m.status === 'pending'))
 
-const columns: GwColumn<CatalogRow>[] = [
-  { key: 'id', label: 'Model', phone: 'main', width: '38%' },
-  { key: 'status', label: 'Status', phone: 'main' },
-  { key: 'inputPrice', label: 'Input / 1M', numeric: true, format: (r) => money(r.inputPrice) },
-  { key: 'outputPrice', label: 'Output / 1M', numeric: true, format: (r) => money(r.outputPrice) },
-  { key: 'contextWindow', label: 'Context', numeric: true, format: (r) => (r.contextWindow === null ? DASH : count(r.contextWindow)) },
-  { key: 'quality', label: 'Quality', numeric: true, format: (r) => `${r.quality}${mark(r.qualitySource)}` },
-  { key: 'speed', label: 'Speed', numeric: true, format: (r) => `${r.speed}${mark(r.speedSource)}` },
+const columns = computed<GwColumn<CatalogRow>[]>(() => [
+  { key: 'id', label: t('Model'), phone: 'main', width: '38%' },
+  { key: 'status', label: t('Status'), phone: 'main' },
+  { key: 'inputPrice', label: t('Input / 1M'), numeric: true, format: (r) => money(r.inputPrice) },
+  { key: 'outputPrice', label: t('Output / 1M'), numeric: true, format: (r) => money(r.outputPrice) },
+  { key: 'contextWindow', label: t('Context'), numeric: true, format: (r) => (r.contextWindow === null ? DASH : count(r.contextWindow)) },
+  { key: 'quality', label: t('Quality'), numeric: true, format: (r) => `${r.quality}${mark(r.qualitySource)}` },
+  { key: 'speed', label: t('Speed'), numeric: true, format: (r) => `${r.speed}${mark(r.speedSource)}` },
   { key: 'act', label: '', width: '96px' },
-]
+])
 
 /** A small mark after a score that was not measured: set by an admin, from the feed, or estimated. */
 function mark(source: string): string {
-  return source === 'admin' ? ' (you)' : source === 'feed' ? ' (feed)' : ''
+  return source === 'admin' ? t(' (you)') : source === 'feed' ? t(' (feed)') : ''
 }
 
 const open = ref<CatalogRow | null>(null)
@@ -68,7 +70,7 @@ async function onApprove(m: CatalogRow) {
   actionError.value = null
   try {
     await setStatus(m, 'active')
-    toast(`Approved ${m.id}.`)
+    toast(t('Approved {id}.', { id: m.id }))
     emit('changed')
   } catch (e) {
     if (e instanceof ApiError) actionError.value = e
@@ -84,7 +86,7 @@ async function onApproveShown() {
   let done = 0
   try {
     for (const m of pendingShown.value) { await setStatus(m, 'active'); done++ }
-    toast(`Approved ${plural(done, 'model')}.`)
+    toast(t('Approved {models}.', { models: plural(done, 'model') }))
   } catch (e) {
     if (e instanceof ApiError) actionError.value = e
     else throw e
@@ -104,38 +106,39 @@ function onSaved() { emit('changed') }
 function onClearFilters() { emit('filter', { status: '', provider: '', q: '' }) }
 const hasFilter = computed(() => !!(props.status || props.provider || props.q))
 const emptyText = computed(() => (props.models.length === 0
-  ? 'The catalog is empty. Add a provider key under Access, then sync on the Sync tab.'
-  : props.status === 'pending' ? 'No model waits for approval.' : 'No model matches these filters.'))
+  ? t('The catalog is empty. Add a provider key under Access, then sync on the Sync tab.')
+  : props.status === 'pending' ? t('No model waits for approval.') : t('No model matches these filters.')))
 const panelOpen = computed(() => open.value !== null)
 const current = computed(() => (open.value ? props.models.find((m) => m.id === open.value!.id) ?? open.value : null))
 </script>
 
 <template>
-  <section aria-label="Catalog">
+  <section :aria-label="t('Catalog')">
     <div class="tools">
       <div class="tool-field">
-        <label id="cat-status">Status</label>
-        <GwSelect :model-value="status" :options="STATUS_OPTIONS" aria-labelledby="cat-status" @update:model-value="onStatus" />
+        <label id="cat-status">{{ t('Status') }}</label>
+        <GwSelect :model-value="status" :options="statusOptions" aria-labelledby="cat-status" @update:model-value="onStatus" />
       </div>
       <div class="tool-field">
-        <label id="cat-provider">Provider</label>
+        <label id="cat-provider">{{ t('Provider') }}</label>
         <GwSelect :model-value="provider" :options="providerOptions" aria-labelledby="cat-provider" @update:model-value="onProvider" />
       </div>
       <div class="tool-field grow">
-        <label for="cat-q">Search</label>
-        <input id="cat-q" class="input" type="search" autocomplete="off" placeholder="A model name" :value="q" @input="onSearch">
+        <label for="cat-q">{{ t('Search') }}</label>
+        <input id="cat-q" class="input" type="search" autocomplete="off" :placeholder="t('A model name')" :value="q" @input="onSearch">
       </div>
     </div>
 
     <div class="count-row">
       <p class="muted" role="status" aria-live="polite">
-        <template v-if="loading">Loading the catalog.</template>
-        <template v-else>{{ plural(shown.length, 'model') }}<template v-if="hasFilter"> in this view of {{ models.length }}</template>.</template>
+        <template v-if="loading">{{ t('Loading the catalog.') }}</template>
+        <template v-else-if="hasFilter">{{ t('{models} in this view of {total}.', { models: plural(shown.length, 'model'), total: models.length }) }}</template>
+        <template v-else>{{ plural(shown.length, 'model') }}.</template>
       </p>
       <div class="count-actions">
-        <GwButton v-if="hasFilter" variant="ghost" @click="onClearFilters">Clear filters</GwButton>
+        <GwButton v-if="hasFilter" variant="ghost" @click="onClearFilters">{{ t('Clear filters') }}</GwButton>
         <GwButton v-if="isAdmin && status === 'pending' && pendingShown.length > 1" variant="primary" :busy="bulkBusy" @click="onApproveShown">
-          Approve these {{ pendingShown.length }}
+          {{ t('Approve these {n}', { n: pendingShown.length }) }}
         </GwButton>
       </div>
     </div>
@@ -143,19 +146,19 @@ const current = computed(() => (open.value ? props.models.find((m) => m.id === o
     <p v-if="actionError" class="form-error" role="alert">{{ actionError.message }} <span class="fix">{{ actionError.fix }}</span></p>
 
     <GwTable
-      :columns="columns" :rows="shown" :loading="loading" :error="error" caption="Models in the catalog" selectable
-      :empty-text="emptyText" :loading-rows="8" :phone-sub="(r: CatalogRow) => [r.provider, `${money(r.inputPrice)} in`, `${money(r.outputPrice)} out`]"
+      :columns="columns" :rows="shown" :loading="loading" :error="error" :caption="t('Models in the catalog')" selectable
+      :empty-text="emptyText" :loading-rows="8" :phone-sub="(r: CatalogRow) => [r.provider, t('{price} in', { price: money(r.inputPrice) }), t('{price} out', { price: money(r.outputPrice) })]"
       @select="onSelect" @retry="onRetry"
     >
       <template #cell-id="{ row }">
         <span class="model-id"><span class="mono"><template v-for="part in idParts(row.id)" :key="part">{{ part }}<wbr></template></span></span>
-        <span v-if="row.blockedByCap" class="pill warn capped">Capped</span>
+        <span v-if="row.blockedByCap" class="pill warn capped">{{ t('Capped') }}</span>
       </template>
       <template #cell-status="{ row }">
-        <span class="pill" :class="{ pos: row.status === 'active', warn: row.status === 'pending' }">{{ STATUS_LABEL[row.status] ?? row.status }}</span>
+        <span class="pill" :class="{ pos: row.status === 'active', warn: row.status === 'pending' }">{{ statusLabel(row.status) }}</span>
       </template>
       <template #cell-act="{ row }">
-        <GwButton v-if="isAdmin && row.status === 'pending'" variant="outline" class="row-btn" :busy="busyId === row.id" @click.stop="onApprove(row)">Approve</GwButton>
+        <GwButton v-if="isAdmin && row.status === 'pending'" variant="outline" class="row-btn" :busy="busyId === row.id" @click.stop="onApprove(row)">{{ t('Approve') }}</GwButton>
         <span v-else aria-hidden="true" />
       </template>
     </GwTable>

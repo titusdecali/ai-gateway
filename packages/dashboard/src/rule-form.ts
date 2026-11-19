@@ -2,6 +2,8 @@
 // The kinds and their settings match the gateway (packages/gateway/src/rules/admin.ts, validateSettings).
 
 import { api } from './api'
+import { plural } from './format'
+import { t } from './i18n'
 
 export const RULE_KINDS = [
   'allow_models', 'deny_models', 'max_input_tokens', 'max_output_tokens',
@@ -32,6 +34,7 @@ export interface RuleHit { rule_id: string; kind: RuleKind | 'judge'; action: Ru
 /** The answer of POST /rules/test. */
 export interface RuleTestResult { hits: RuleHit[]; blockedBy: string | null; ms: number }
 
+/** KIND_LABEL, KIND_HELP, PATTERN_FLAGS and missingFields keep English text (the lookup keys): wrap each with t() where it is shown. */
 export const KIND_LABEL: Record<RuleKind, string> = {
   allow_models: 'Allow only these models',
   deny_models: 'Deny these models',
@@ -141,7 +144,7 @@ export function missingFields(f: RuleForm): string[] {
 
 /** Where the scope reads in a list: "Every call" or "billing and below". */
 export function scopeText(scopeNamespace: string | null): string {
-  return scopeNamespace === null ? 'Every call' : `${scopeNamespace} and below`
+  return scopeNamespace === null ? t('Every call') : t('{name} and below', { name: scopeNamespace })
 }
 
 /** A short line on the settings, for the rule list: "2 models", "Over 8,000 tokens", "/password/i". */
@@ -151,11 +154,11 @@ export function settingsSummary(r: Pick<Rule, 'kind' | 'settings'>): string {
     case 'allow_models':
     case 'deny_models': {
       const m = Array.isArray(s.models) ? s.models : []
-      return m.length === 1 ? String(m[0]) : `${m.length} models`
+      return m.length === 1 ? String(m[0]) : plural(m.length, 'model')
     }
     case 'max_input_tokens':
     case 'max_output_tokens':
-      return typeof s.limit === 'number' ? `Over ${s.limit.toLocaleString('en-US')} tokens` : ''
+      return typeof s.limit === 'number' ? t('Over {limit} tokens', { limit: s.limit.toLocaleString('en-US') }) : ''
     case 'deny_pattern':
       return typeof s.pattern === 'string' ? `/${s.pattern}/${typeof s.flags === 'string' ? s.flags : ''}` : ''
     case 'judged':

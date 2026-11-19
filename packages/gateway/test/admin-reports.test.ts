@@ -413,3 +413,38 @@ test('people: id and name only, for viewers and up, capped', async () => {
   for (let i = 0; i < MAX_PEOPLE + 5; i++) await addUser(deps, `p${String(i).padStart(4, '0')}`, 'viewer')
   expect(((await (await c.get('/people')).json()) as { people: unknown[] }).people).toHaveLength(MAX_PEOPLE)
 })
+
+test('overview gives the span before this one for "vs previous"', async () => {
+  const { deps, now, add } = await setup()
+  const from = now - 2 * DAY, to = now
+  await add({ time: now - HOUR, cost_usd: 3, namespace: 'billing' })
+  await add({ time: now - 3 * DAY, cost_usd: 2, namespace: 'billing' })           // previous span
+  await add({ time: now - 3 * DAY, cost_usd: 5, namespace: 'support' })           // previous span, filtered out below
+  await add({ time: now - 3 * DAY, cost_usd: 0, namespace: 'billing', status: 'failed' })
+  await add({ time: now - 5 * DAY, cost_usd: 9, namespace: 'billing' })           // older than the previous span
+  const o = await overview(deps.db, parseFilter({ from: String(from), to: String(to), namespace: 'billing' }, now))
+  expect(o.totals.spend).toBe(3)
+  expect(o.previous.from).toBe(from - 2 * DAY)
+  expect(o.previous.to).toBe(from)
+  expect(o.previous.totals).toMatchObject({ spend: 2, calls: 2, errors: 1 })
+  expect(o.previous.series).toHaveLength(1)
+  expect(o.previous.series[0]).toMatchObject({ spend: 2, calls: 2 })
+})
+
+test('overview series: calls with no namespace get their own line, apart from "other"', async () => {
+  const { deps, add, now } = await setup()
+  const t0 = Math.floor(now / HOUR) * HOUR
+  await add({ namespace: 'billing', time: t0 + 1000, cost_usd: 2 })
+  await add({ namespace: null, time: t0 + 1000, cost_usd: 3 })
+  const f = parseFilter({ from: String(t0 - HOUR), to: String(t0 + HOUR) }, now)
+  const o = await overview(deps.db, f)
+  expect(o.series).toEqual([
+    { bucket: t0, namespace: 'billing', spend: 2, calls: 1 },
+    { bucket: t0, namespace: '', spend: 3, calls: 1 },
+  ])
+  // Only calls with no namespace: there is no named line and no "other" line.
+  const only = await overview(deps.db, { ...f, actor: 'nobody' })
+  expect(only.series).toEqual([])
+  await deps.db.deleteFrom('call_logs').where('namespace', '=', 'billing').execute()
+  expect((await overview(deps.db, f)).series).toEqual([{ bucket: t0, namespace: '', spend: 3, calls: 1 }])
+})

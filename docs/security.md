@@ -38,6 +38,8 @@ Two fields hold text that you or the provider supply:
 - `purpose` and `metadata` are stored as sent. Put ids in them, not names, not secrets, not prompt text. `metadata` is limited to 2 KB and `purpose` to 500 characters.
 - A failed attempt keeps up to 500 characters of the provider's error text, with the key removed. A provider can echo part of a prompt in an error. People who can read logs (viewers and up) can read it.
 
+**Written reports send log numbers to a provider.** They are off by default. When an admin turns them on, a report or a question on the Overview page sends that page's numbers and names (namespaces, people, agents, models, spend, counts) to the provider of the report model. No prompt or answer text is sent. See [dashboard.md](dashboard.md).
+
 Logs are deleted after 400 days by default. The shortest setting is 32 days. See [configuration.md](configuration.md).
 
 The server's own console log holds one line per start and per failed job, and **the sign-in and setup codes in some cases (see below)**. It holds no prompt and no key.

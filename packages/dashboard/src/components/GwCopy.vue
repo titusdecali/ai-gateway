@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
+import { t } from '../i18n'
 
 // A copy button. It says "Copied" for two seconds after a copy, and says why when the browser
 // refuses (a page served over plain HTTP from another machine has no clipboard).
@@ -28,7 +29,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 <template>
   <button type="button" class="btn outline gw-copy" @click="onCopy">
-    <span aria-live="polite">{{ result === 'copied' ? 'Copied' : result === 'failed' ? 'Select and copy by hand' : label }}</span>
+    <span aria-live="polite">{{ result === 'copied' ? t('Copied') : result === 'failed' ? t('Select and copy by hand') : t(label) }}</span>
   </button>
 </template>
 

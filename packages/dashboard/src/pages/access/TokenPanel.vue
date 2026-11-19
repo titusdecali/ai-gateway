@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../../i18n'
 import { computed, ref, watch } from 'vue'
 import { api, ApiError, TIERS, type NewGatewayToken, type User } from '../../api'
 import GwButton from '../../components/GwButton.vue'
@@ -105,51 +106,51 @@ function onClose() {
 
 <template>
   <GwPanel
-    :open="open" :title="created ? 'Your new token' : 'New token'" :description="created ? '' : isAdmin ? 'A token is what a caller holds to use the gateway.' : 'A token for you, inside your grant.'" @close="onClose"
+    :open="open" :title="created ? t('Your new token') : t('New token')" :description="created ? '' : isAdmin ? t('A token is what a caller holds to use the gateway.') : t('A token for you, inside your grant.')" @close="onClose"
   >
     <div v-if="created" class="reveal">
-      <p class="notice" role="status">Copy it now. The gateway keeps no copy it can show again. When you close this panel, the token is gone from the page.</p>
+      <p class="notice" role="status">{{ t('Copy it now. The gateway keeps no copy it can show again. When you close this panel, the token is gone from the page.') }}</p>
       <div class="secret-box">
-        <span class="muted">Token</span>
+        <span class="muted">{{ t('Token') }}</span>
         <span class="mono" data-testid="new-token">{{ created.token }}</span>
-        <div><GwCopy :text="created.token" label="Copy token" /></div>
+        <div><GwCopy :text="created.token" :label="t('Copy token')" /></div>
       </div>
       <div>
-        <p class="muted example-label">Try it. This call runs as pasted.</p>
-        <pre class="code-block" tabindex="0" aria-label="A curl call that uses the new token">{{ created.example }}</pre>
-        <div class="form-actions"><GwCopy :text="created.example" label="Copy curl" /></div>
+        <p class="muted example-label">{{ t('Try it. This call runs as pasted.') }}</p>
+        <pre class="code-block" tabindex="0" :aria-label="t('A curl call that uses the new token')">{{ created.example }}</pre>
+        <div class="form-actions"><GwCopy :text="created.example" :label="t('Copy curl')" /></div>
       </div>
-      <div class="form-actions"><GwButton variant="primary" @click="onClose">Done</GwButton></div>
+      <div class="form-actions"><GwButton variant="primary" @click="onClose">{{ t('Done') }}</GwButton></div>
     </div>
 
     <form v-else id="token-form" class="panel-form" novalidate @submit.prevent="onSubmit">
       <p v-if="!isAdmin && grant" class="grant-sum">
-        Your grant: namespaces {{ grant.allowedNamespaces.join(', ') }}; {{ grant.allowedTiers ? 'tiers ' + grant.allowedTiers.join(', ') : 'all tiers' }}; tokens last up to {{ grant.maxTtlHours }} hours.
+        {{ t('Your grant: namespaces {namespaces}; {tiers}; tokens last up to {hours} hours.', { namespaces: grant.allowedNamespaces.join(', '), tiers: grant.allowedTiers ? t('tiers {tiers}', { tiers: grant.allowedTiers.join(', ') }) : t('all tiers'), hours: grant.maxTtlHours }) }}
       </p>
 
       <template v-if="isAdmin">
-        <div class="segmented" role="group" aria-label="Who the token is for">
-          <button type="button" :aria-pressed="form.actorType === 'human'" @click="onActor('human')">A person</button>
-          <button type="button" :aria-pressed="form.actorType === 'agent'" @click="onActor('agent')">An agent</button>
+        <div class="segmented" role="group" :aria-label="t('Who the token is for')">
+          <button type="button" :aria-pressed="form.actorType === 'human'" @click="onActor('human')">{{ t('A person') }}</button>
+          <button type="button" :aria-pressed="form.actorType === 'agent'" @click="onActor('agent')">{{ t('An agent') }}</button>
         </div>
-        <GwField v-if="form.actorType === 'human'" v-slot="{ id }" label="Person" hint="The calls are logged under this person." :error="errors.actorId">
-          <GwSelect :id="id" v-model="form.actorId" :options="personOptions" placeholder="Choose a person" />
+        <GwField v-if="form.actorType === 'human'" v-slot="{ id }" :label="t('Person')" :hint="t('The calls are logged under this person.')" :error="errors.actorId">
+          <GwSelect :id="id" v-model="form.actorId" :options="personOptions" :placeholder="t('Choose a person')" />
         </GwField>
         <template v-else>
-          <GwField v-slot="{ id, describedBy }" label="Agent name" hint="A short name such as invoice-reader. Calls are logged under it." :error="errors.actorId">
+          <GwField v-slot="{ id, describedBy }" :label="t('Agent name')" :hint="t('A short name such as invoice-reader. Calls are logged under it.')" :error="errors.actorId">
             <input :id="id" v-model="form.actorId" class="input" autocomplete="off" maxlength="200" :aria-describedby="describedBy">
           </GwField>
-          <GwField v-slot="{ id }" label="Owner" hint="The person who answers for this agent." :error="errors.ownerId">
-            <GwSelect :id="id" :model-value="form.ownerId" :options="personOptions" placeholder="Choose the owner" @update:model-value="(v: string) => (form.ownerId = v)" />
+          <GwField v-slot="{ id }" :label="t('Owner')" :hint="t('The person who answers for this agent.')" :error="errors.ownerId">
+            <GwSelect :id="id" :model-value="form.ownerId" :options="personOptions" :placeholder="t('Choose the owner')" @update:model-value="(v: string) => (form.ownerId = v)" />
           </GwField>
         </template>
       </template>
 
-      <GwField v-slot="{ id, describedBy }" label="Label" hint="Tells this token from the others, such as laptop or nightly job." :error="errors.label">
+      <GwField v-slot="{ id, describedBy }" :label="t('Label')" :hint="t('Tells this token from the others, such as laptop or nightly job.')" :error="errors.label">
         <input :id="id" v-model="form.label" class="input" autocomplete="off" maxlength="200" :aria-describedby="describedBy">
       </GwField>
 
-      <GwField v-slot="{ id, describedBy }" label="Namespaces" hint="Separate with commas. billing.* allows billing and everything under it." :error="errors.namespaces ?? (apiField === 'namespaces' ? apiError : null)">
+      <GwField v-slot="{ id, describedBy }" :label="t('Namespaces')" :hint="t('Separate with commas. billing.* allows billing and everything under it.')" :error="errors.namespaces ?? (apiField === 'namespaces' ? apiError : null)">
         <input :id="id" v-model="form.namespaces" class="input" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" placeholder="billing.*, support.chat">
         <div v-if="suggestions.length" class="chips">
           <button v-for="n in suggestions.slice(0, 8)" :key="n" type="button" class="chip" @click="onAddNamespace(n)">{{ n }}</button>
@@ -157,36 +158,36 @@ function onClose() {
       </GwField>
 
       <fieldset class="fieldset">
-        <legend>Tiers</legend>
+        <legend>{{ t('Tiers') }}</legend>
         <div class="check-grid">
           <label v-for="t in tierChoices" :key="t"><input type="checkbox" :checked="form.tiers.includes(t)" @change="onTier(t, $event)">{{ t }}</label>
         </div>
         <p v-if="errors.tiers" class="form-error" role="alert">{{ errors.tiers }}</p>
         <p v-else-if="apiField === 'tiers' && apiError" class="form-error" role="alert">{{ apiError.message }} <span class="fix">{{ apiError.fix }}</span></p>
-        <p v-else class="muted hint-line">{{ ctx.grantTiers ? 'Choose from the tiers your grant allows.' : 'None chosen means every tier.' }}</p>
+        <p v-else class="muted hint-line">{{ ctx.grantTiers ? t('Choose from the tiers your grant allows.') : t('None chosen means every tier.') }}</p>
       </fieldset>
 
-      <GwField v-slot="{ id, describedBy }" label="Models (optional)" hint="Pin the token to named models. Empty means any model the tiers use." >
+      <GwField v-slot="{ id, describedBy }" :label="t('Models (optional)')" :hint="t('Pin the token to named models. Empty means any model the tiers use.')" >
         <input :id="id" v-model="form.models" class="input" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" placeholder="openai/gpt-4.1-mini">
       </GwField>
 
       <div class="field-pair">
-        <GwField v-slot="{ id, describedBy }" label="Daily cap, US dollars" hint="Empty means no cap." :error="errors.dailyCap">
+        <GwField v-slot="{ id, describedBy }" :label="t('Daily cap, US dollars')" :hint="t('Empty means no cap.')" :error="errors.dailyCap">
           <input :id="id" v-model="form.dailyCap" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
         </GwField>
-        <GwField v-slot="{ id, describedBy }" label="Monthly cap, US dollars" hint="Empty means no cap." :error="errors.monthlyCap">
+        <GwField v-slot="{ id, describedBy }" :label="t('Monthly cap, US dollars')" :hint="t('Empty means no cap.')" :error="errors.monthlyCap">
           <input :id="id" v-model="form.monthlyCap" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
         </GwField>
       </div>
 
-      <GwField v-slot="{ id }" label="Expires" :error="apiField === 'expiry' ? apiError : null">
+      <GwField v-slot="{ id }" :label="t('Expires')" :error="apiField === 'expiry' ? apiError : null">
         <GwSelect :id="id" v-model="form.expiry" :options="expiry" />
       </GwField>
 
       <p v-if="apiError && !apiField" class="form-error" role="alert">{{ apiError.message }} <span class="fix">{{ apiError.fix }}</span></p>
     </form>
     <template v-if="!created" #footer>
-      <GwButton variant="primary" type="submit" form="token-form" :busy="busy">Make token</GwButton>
+      <GwButton variant="primary" type="submit" form="token-form" :busy="busy">{{ t('Make token') }}</GwButton>
     </template>
   </GwPanel>
 </template>

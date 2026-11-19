@@ -5,6 +5,7 @@ import { api, ApiError, API_BASE } from '../api'
 import GwButton from '../components/GwButton.vue'
 import GwField from '../components/GwField.vue'
 import GwShell from '../components/GwShell.vue'
+import { t } from '../i18n'
 import { refreshState, session } from '../session'
 import { providerName } from '../setup-state'
 
@@ -30,8 +31,8 @@ const delivery = computed(() => state.value?.signIn.emailDelivery ?? false)
 const oidc = computed(() => state.value?.signIn.oidc ?? [])
 // How the code arrives is the answer to this screen's question, so it is the line under the title.
 const deliveryLine = computed(() => (delivery.value
-  ? 'Enter the email address an admin added for you. We email you a one-time code.'
-  : 'Enter the email address an admin added for you. Email is not set up on this gateway, so the code is printed in the server log.'))
+  ? t('Enter the email address an admin added for you. We email you a one-time code.')
+  : t('Enter the email address an admin added for you. Email is not set up on this gateway, so the code is printed in the server log.')))
 
 // The gateway sends a fixed code here after a failed provider sign-in. Each gets a plain sentence.
 const SIGNIN_ERRORS: Record<string, string> = {
@@ -43,7 +44,7 @@ const SIGNIN_ERRORS: Record<string, string> = {
 const providerError = computed(() => {
   const v = route.query.signin_error
   if (typeof v !== 'string' || v === '') return null
-  return SIGNIN_ERRORS[v] ?? 'The sign-in did not finish. Try again.'
+  return t(SIGNIN_ERRORS[v] ?? 'The sign-in did not finish. Try again.')
 })
 
 const oidcHref = (name: string) => `${API_BASE}/signin/oidc/${encodeURIComponent(name)}`
@@ -60,7 +61,7 @@ async function load() {
 async function onSendCode() {
   emailError.value = null
   if (!email.value.trim()) {
-    emailError.value = new ApiError(0, 'missing', 'Enter your email address.', '')
+    emailError.value = new ApiError(0, 'missing', t('Enter your email address.'), '')
     return
   }
   busy.value = true
@@ -85,7 +86,7 @@ async function onResend() {
 async function onSignIn() {
   codeError.value = null
   if (!code.value.trim()) {
-    codeError.value = new ApiError(0, 'missing', 'Enter the code.', '')
+    codeError.value = new ApiError(0, 'missing', t('Enter the code.'), '')
     return
   }
   busy.value = true
@@ -119,50 +120,50 @@ onMounted(() => { if (!session.state) void load() })
 <template>
   <GwShell plain>
     <section class="signin">
-      <h1>Sign in</h1>
-      <p class="sub">{{ stage === 'email' ? deliveryLine : 'Enter the one-time code to finish signing in.' }}</p>
+      <h1>{{ t('Sign in') }}</h1>
+      <p class="sub">{{ stage === 'email' ? deliveryLine : t('Enter the one-time code to finish signing in.') }}</p>
 
       <div v-if="loadError" class="notice" role="alert">
         <p>{{ loadError.message }} {{ loadError.fix }}</p>
-        <GwButton variant="outline" @click="onRetry">Retry</GwButton>
+        <GwButton variant="outline" @click="onRetry">{{ t('Retry') }}</GwButton>
       </div>
 
       <p v-if="providerError" class="notice" role="alert">{{ providerError }}</p>
 
       <div v-if="oidc.length > 0 && stage === 'email'" class="providers">
-        <a v-for="name in oidc" :key="name" class="btn outline" :href="oidcHref(name)">Continue with {{ providerName(name) }}</a>
-        <p class="or">or with an email code</p>
+        <a v-for="name in oidc" :key="name" class="btn outline" :href="oidcHref(name)">{{ t('Continue with {provider}', { provider: providerName(name) }) }}</a>
+        <p class="or">{{ t('or with an email code') }}</p>
       </div>
 
       <form v-if="stage === 'email'" class="form" novalidate @submit.prevent="onSendCode">
-        <GwField v-slot="{ id, describedBy, invalid }" label="Email" :error="emailError">
+        <GwField v-slot="{ id, describedBy, invalid }" :label="t('Email')" :error="emailError">
           <input
             :id="id" v-model="email" class="input" type="email" name="email" autocomplete="email" inputmode="email"
             required :aria-describedby="describedBy" :aria-invalid="invalid"
           >
         </GwField>
-        <GwButton variant="primary" type="submit" :busy="busy">Send code</GwButton>
+        <GwButton variant="primary" type="submit" :busy="busy">{{ t('Send code') }}</GwButton>
       </form>
 
       <form v-else class="form" novalidate @submit.prevent="onSignIn">
         <div class="sent" aria-live="polite">
-          <p v-if="delivery">We sent a sign-in code to <strong>{{ email }}</strong>. It works for 10 minutes.</p>
+          <p v-if="delivery">{{ t('We sent a sign-in code to {email}. It works for 10 minutes.', { email }) }}</p>
           <p v-else>
-            Email is not set up on this gateway, so the code for <strong>{{ email }}</strong> is printed in the server log.
-            Look for the line that starts with “AI Gateway sign-in code”. It works for 10 minutes.
+            {{ t('Email is not set up on this gateway, so the code for {email} is printed in the server log.', { email }) }}
+            {{ t('Look for the line that starts with “AI Gateway sign-in code”. It works for 10 minutes.') }}
           </p>
-          <p v-if="resent" class="muted">A new code was sent. Use the newest one.</p>
+          <p v-if="resent" class="muted">{{ t('A new code was sent. Use the newest one.') }}</p>
         </div>
-        <GwField v-slot="{ id, describedBy, invalid }" label="Sign-in code" :error="codeError">
+        <GwField v-slot="{ id, describedBy, invalid }" :label="t('Sign-in code')" :error="codeError">
           <input
             :id="id" ref="codeInput" v-model="code" class="input code" type="text" name="one-time-code" autocomplete="one-time-code"
             autocapitalize="characters" spellcheck="false" required :aria-describedby="describedBy" :aria-invalid="invalid"
           >
         </GwField>
-        <GwButton variant="primary" type="submit" :busy="busy">Sign in</GwButton>
+        <GwButton variant="primary" type="submit" :busy="busy">{{ t('Sign in') }}</GwButton>
         <div class="links">
-          <button type="button" class="btn ghost" @click="onOtherEmail">Use another email</button>
-          <button type="button" class="btn ghost" :disabled="busy" @click="onResend">Send a new code</button>
+          <button type="button" class="btn ghost" @click="onOtherEmail">{{ t('Use another email') }}</button>
+          <button type="button" class="btn ghost" :disabled="busy" @click="onResend">{{ t('Send a new code') }}</button>
         </div>
       </form>
     </section>
