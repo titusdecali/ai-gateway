@@ -1,8 +1,7 @@
-/* The dashboard's base styles. Copied from the design skill's app.css (design-taste-frontend,
-   assets/app.css) with the app sheet's tokens put in. Components add their own scoped styles on top.
+/* The dashboard's base styles. Components add their own scoped styles on top.
    Use the tokens here; do not add new colours in a component. */
 
-/* ---------- tokens: the app sheet "Achromatic ledger", seed 902699218 (.taste-skill/sheet.md) ----------
+/* ---------- tokens ----------
    Money and counts are set in ink. One blue (--accent, the same hue as --data) marks the main data
    element and the thing a person acts on: the primary button, the active nav item, the selected tab,
    a switch that is on, and the focus ring. The greys lean slightly cool so they sit with that blue.
@@ -163,7 +162,7 @@ a { color: inherit; text-decoration: none; }
 .delta .up { color: var(--positive); } .delta .down { color: var(--negative); }
 /* KPIs as the chart's tabs: the selected one carries a 2px rule and an ink label; the others keep a grey label and
    their value in ink at a lighter weight (a grey value reads as disabled). When the tabs are the per-entity
-   breakdown the brief asks for (takings by shop), add .entities: nothing changes but the rule */
+   breakdown, add .entities: nothing changes but the rule */
 .kpis[role="tablist"] .kpi { position: relative; cursor: pointer; }
 .kpis[role="tablist"] .kpi[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent); }
 .kpis[role="tablist"]:not(.entities) .kpi[aria-selected="true"] .kpi-label { color: var(--text); }

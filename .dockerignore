@@ -10,7 +10,5 @@
 **/*.db-shm
 **/*.sqlite
 docs
-.superpowers
-.taste-skill
 deploy/api
 deploy/dashboard

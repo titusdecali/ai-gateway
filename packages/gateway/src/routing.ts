@@ -7,7 +7,7 @@ import type { ProviderAdapter } from './providers/types'
 import { getSetting } from './settings'
 import type { AuthedToken } from './tokens'
 
-// The brief, section 4.3: try the next model up to 2 times.
+// Try the next model up to 2 times.
 export const MAX_FALLBACKS = 2
 
 /** The `namespace` value of a tier_settings row that applies to every namespace. */

@@ -1,6 +1,6 @@
 import type { Db } from './db/types'
 
-// The brief: a request_id is unique per token for 24 hours.
+// A request_id is unique per token for 24 hours.
 export const REQUEST_ID_WINDOW_MS = 24 * 60 * 60 * 1000
 
 /**

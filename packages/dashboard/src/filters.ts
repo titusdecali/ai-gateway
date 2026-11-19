@@ -172,7 +172,7 @@ export function hasScope(f: Filters): boolean {
 /** A local date "2026-11-18" as an input of type date shows it, and back. */
 export function dateInputValue(ms: number): string {
   const d = new Date(ms)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` // taste-skill-ignore: a date for the date input, not a counter
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 export function dateInputMs(value: string): number | undefined {

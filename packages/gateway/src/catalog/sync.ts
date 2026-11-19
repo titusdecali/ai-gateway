@@ -9,12 +9,12 @@ import { SOURCES } from './sources'
 import { openRouterPublicPrices } from './sources/openrouter'
 import { SourceError, type CatalogSource, type SourceModel } from './sources/types'
 
-// The brief, section 4.1: every 6 hours by default.
+// Every 6 hours by default.
 export const CATALOG_SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 // Rows per INSERT. A catalog row has 16 columns. 100 rows stay far below the parameter limit of
 // SQLite (32,766) and Postgres (65,535). Cloudflare D1 allows 100 bound parameters per statement,
-// so the D1 driver in Plan 7 needs a smaller batch.
+// so the D1 driver needs a smaller batch.
 const INSERT_BATCH = 100
 
 export type SyncDeps = Pick<Deps, 'db' | 'masterKey' | 'fetch' | 'now'>

@@ -749,8 +749,8 @@ function onRetry() {
 .rule-open { justify-self: start; max-width: 100%; padding: 0; border: 0; background: none; font-weight: 500; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rule-open:hover { text-decoration: underline; text-underline-offset: 3px; }
 .rule-sub { color: var(--muted); font-size: 13px; line-height: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* a deny pattern is literal code, so it is set in the mono face. taste-skill-ignore */
-.code { font-family: var(--font-mono); font-size: 12px; } /* taste-skill-ignore */
+/* a deny pattern is literal code, so it is set in the mono face. */
+.code { font-family: var(--font-mono); font-size: 12px; } /* */
 .move { display: flex; flex: none; }
 .btn.icon { width: 32px; height: 32px; padding: 0; color: var(--muted); }
 .btn.icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }

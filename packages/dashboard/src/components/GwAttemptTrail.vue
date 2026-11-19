@@ -5,7 +5,7 @@ import { t } from '../i18n'
 // The attempt trail: the signature element of this dashboard. A call's attempts as a short chain
 // of model names, in the order they were tried. A filled dot marks the attempt that answered; a
 // hollow dot with its status marks an attempt that failed. A fallback reads at a glance.
-// Used by the setup wizard's test call, and by Logs and the Overview in later tasks.
+// Used by the setup wizard's test call, Logs, and the Overview.
 //   <GwAttemptTrail :attempts="row.attempts" />
 // `compact` drops the provider part of each model name ("claude-haiku-4-5", not
 // "anthropic/claude-haiku-4-5") for narrow rows. The full name stays in the spoken text and the tooltip.

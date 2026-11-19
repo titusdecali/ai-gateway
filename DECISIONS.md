@@ -1,8 +1,8 @@
 # Decisions
 
-The original brief left many things open. This file records each choice that was made, the reason, and what it costs if the choice is wrong. Choices are grouped by area. The last section lists what was cut or reduced from the brief.
+The original spec left many things open. This file records each choice that was made, the reason, and what it costs if the choice is wrong. Choices are grouped by area. The last section lists what was cut or reduced from the spec.
 
-Sources: the "Choices made in this plan" lists in each plan file and the notes files in `docs/superpowers/plans/`, and the brief in `docs/superpowers/specs/original-brief.md`. Where a choice has a limit that users must know, the user docs say it too, and the line here points to the page.
+Where a choice has a limit that users must know, the user docs say it too, and the line here points to the page.
 
 ## Envelope and errors
 
@@ -13,7 +13,7 @@ Sources: the "Choices made in this plan" lists in each plan file and the notes f
 5. **Only 14 OpenAI fields reach the provider** (`top_p`, `tools`, `tool_choice`, `parallel_tool_calls`, `response_format`, `stop`, `seed`, `presence_penalty`, `frequency_penalty`, `logit_bias`, `logprobs`, `top_logprobs`, `user`, `reasoning_effort`). Others are dropped without an error. Reason: a caller could send provider routing fields (`models`, `provider`, `route`) and bypass the gateway's model choice. Cost: a field not on the list (for example `n`) needs a code change.
 6. **A message must have a `content` key.** `null`, a string, or a list is valid.
 7. **`purpose` is at most 500 characters. `request_id` is printable ASCII with no spaces, at most 200.** Control characters are refused, except tab, newline, and carriage return in `purpose`. Reason: Postgres text columns reject the NUL character, and the log row of a streamed call would be lost.
-8. **A provider failure is a new code, `provider_error` (HTTP 502).** The provider's own error text goes to the log row, not to the caller. Reason: the brief says provider error text must not reach the caller. Other codes beyond the brief: `internal_error` (500), `not_found` (404), `rule_blocked` (403), `rate_limited` (429), and admin API codes.
+8. **A provider failure is a new code, `provider_error` (HTTP 502).** The provider's own error text goes to the log row, not to the caller. Reason: the spec says provider error text must not reach the caller. Other codes beyond the spec: `internal_error` (500), `not_found` (404), `rule_blocked` (403), `rate_limited` (429), and admin API codes.
 9. **Every call writes one log row,** also when an unexpected error happens (`failed`, `internal_error`, HTTP 500 with no internal text). If the log write fails after the provider answered, the caller still gets the answer and the failure is printed to the console. Reason: the provider may already have billed. Cost: that call has no log row.
 10. **A request body is limited to 10 MB.** Over the limit is HTTP 413 in the JSON error shape, and no log row, because no token was checked yet.
 11. **Unknown paths return JSON** (`not_found`, HTTP 404).
@@ -21,12 +21,12 @@ Sources: the "Choices made in this plan" lists in each plan file and the notes f
 13. **Unusable provider answers are errors.** A 200 answer that is not JSON, has an `error` object, or has no choices is a `ProviderError`. An `error` value counts only when it is a non-null object or a non-empty string. Reason: `"error": false` with good output must not be cut.
 14. **A stream the provider closes early with no error event is logged as `ok`.** The gateway cannot tell it from a short answer. For Anthropic, a stream that closes before `message_stop` is failed.
 15. **Time limits:** 120 seconds for a whole answer, 60 seconds to the first byte of a stream, and 90 seconds between chunks. Reason: a stream cut at a fixed total would record zero usage.
-16. **A timeout counts as a failure that falls back,** as the brief says.
+16. **A timeout counts as a failure that falls back,** as the spec says.
 17. **Mid-stream provider error events reach the caller as a fixed safe message,** not the provider's text.
 
 ## Vault and tokens
 
-18. **Provider keys use envelope encryption.** Each key has its own data key, wrapped by the master key. Stored secrets carry a format version and are bound to their row id and provider, so a copied row does not decrypt elsewhere. Old rows still decrypt. Reason: the brief asks for envelope encryption, and binding stops row swapping.
+18. **Provider keys use envelope encryption.** Each key has its own data key, wrapped by the master key. Stored secrets carry a format version and are bound to their row id and provider, so a copied row does not decrypt elsewhere. Old rows still decrypt. Reason: the spec asks for envelope encryption, and binding stops row swapping.
 19a. **Key-store calls have a 5 second limit, and unwrapped data keys are cached in memory** for 5 minutes (at most 500, keyed by the wrapped value and its row, dropped when a key row is retired, deleted, or rotated). Reason: a hung or slow key store must not hold every call, and every call must not make a key-store request. Cost: a key removed at the key store can still be used by a running gateway for up to 5 minutes.
 19. **The master key can be a base64 value in `GW_MASTER_KEY`, `aws-kms:<arn>`, or `gcp-kms:<name>`.** `rotate-master-key` moves every secret to a new master key. Cost: AWS KMS needs static credentials in the environment. Role lookup on ECS or EC2 is not built. `rotate-master-key` cannot reach a D1 database.
 20. **`last4` is empty for a secret shorter than 12 characters,** and an empty secret is refused. Reason: for a short secret, 4 characters reveal a third or more of it.
@@ -52,13 +52,13 @@ Sources: the "Choices made in this plan" lists in each plan file and the notes f
 37. **An admin can set a model to `active` or `pending` only.** `retired` belongs to the sync. Reason: the sync would undo an admin retire for a model the provider still lists. Cost: no separate "blocked" label.
 38. **Tier settings match a namespace by its exact name, then the global row `*`.** No prefix patterns. Reason: one lookup, no ordering rules to explain. Cost: ten namespaces need ten rows or the global one.
 39. **A tier setting has a pinned model and at most two fallbacks.** The pinned and fallback models are used as set, without a check against thresholds. Fallback on `free` must be free models.
-40. **The tier thresholds** (speed 70; speed 60 and quality 75) come from the brief and an admin can change them.
+40. **The tier thresholds** (speed 70; speed 60 and quality 75) come from the spec and an admin can change them.
 41. **`/v1/models` for a token limited to tiers is built from the global tier settings only.** Cost: when a namespace has its own tier row, the list can differ from what routing does.
 42. **`/v1/tiers` and `/v1/run` check "is the namespace registered" before "may this token use it",** so a token can learn which namespaces exist. Known gap.
 
 ## Routing and fallback
 
-43. **A call tries at most three models** (the pick and two fallbacks), as the brief says.
+43. **A call tries at most three models** (the pick and two fallbacks), as the spec says.
 44. **Fallback happens before the first byte only.** After a stream starts, a failure ends it with an error event.
 45. **A failed attempt that may have been billed is marked in the log** (`mayHaveBilled`). Its cost is not added to `cost_usd`, because the gateway does not know it. Cost: spend is undercounted by these amounts.
 46. **A request an adapter cannot translate moves on to the next model.** Nothing is sent and nothing is billed. If no candidate can serve it, the caller gets `provider_error`.
@@ -70,7 +70,7 @@ Sources: the "Choices made in this plan" lists in each plan file and the notes f
 
 ## Budgets and alerts
 
-52. **Email credentials and the sender address come from environment variables.** The sender is picked in this order: Resend, Postmark, SMTP, SES (`SES_REGION` with AWS keys). Reason: the brief lists email credentials as environment values, and it keeps secrets out of the database. Cost: changing the provider needs a restart.
+52. **Email credentials and the sender address come from environment variables.** The sender is picked in this order: Resend, Postmark, SMTP, SES (`SES_REGION` with AWS keys). Reason: the spec lists email credentials as environment values, and it keeps secrets out of the database. Cost: changing the provider needs a restart.
 53. **Windows are calendar windows in UTC** (hour, day, month). Reason: "until the window resets" needs a fixed reset time. Cost: a business far from UTC sees the day reset at an odd hour.
 54. **A cap counts recorded spend only.** Calls still running are not counted. Reason: counting them needs a reservation system. Unknown spend (failed attempts that may have been billed, streams that failed or were left) is not counted. See [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
 55. **A rule with scope value `*` is checked once per value,** each with its own cooldown. For namespaces `*` uses the exact name, so a child's spend is not counted twice. A value such as `billing` is a prefix.
@@ -82,7 +82,7 @@ Sources: the "Choices made in this plan" lists in each plan file and the notes f
 61. **Alert state changes are conditional writes,** so two processes send one email, not two. If a process stops between the write and the send, a recovery email can be lost.
 62. **Sender errors are stored as an HTTP status or an error name only.** The provider's body can repeat a credential.
 63. **Alert checks run every 5 minutes, catalog sync every 6 hours, cleanup once a day.** Each job skips itself unless it is due and takes a lock for up to 10 minutes.
-64. **Unusual usage compares the last hour with the same hour of the week over up to 4 weeks, and needs at least two weeks of history.** The brief said 7 days. Reason: a spread from one value means nothing. Cost: a new namespace gets no unusual-usage alert for about two weeks. With flat history, any rise over the floor alerts.
+64. **Unusual usage compares the last hour with the same hour of the week over up to 4 weeks, and needs at least two weeks of history.** The spec said 7 days. Reason: a spread from one value means nothing. Cost: a new namespace gets no unusual-usage alert for about two weeks. With flat history, any rise over the floor alerts.
 65. **Log retention is 400 days by default and cannot go under 32 days.** A month cap needs the whole month, and unusual usage needs four weeks.
 66. **Discovery lists capped models.** Calls are routed past them.
 
@@ -99,7 +99,7 @@ Sources: the "Choices made in this plan" lists in each plan file and the notes f
 75. **Namespaces under `gateway` are reserved.** A caller who names one gets `namespace_not_registered`. Judge calls are logged under `gateway.rules` and count toward spend.
 76. **A rule whose stored settings cannot be read does not match.** A broken row must not block calls.
 77. **The log row of a blocked or flagged call stores the rule id, kind, action, and the judge's number.** Never the matched text, the pattern, or the rule text. The caller's error names the rule by its name only.
-78. **This plan had no independent review.** A second reader should go through `src/rules/` before the rule block is relied on. No judge model was called in a real run.
+78. **The rule block has had no independent review.** A second reader should go through `src/rules/` before the rule block is relied on. No judge model was called in a real run.
 
 ## Sign-in and the admin API
 
@@ -118,7 +118,7 @@ Sources: the "Choices made in this plan" lists in each plan file and the notes f
 
 ## Dashboard
 
-91. **Design:** the `design-taste-frontend` skill, app-screen rules. The first style was "achromatic ledger". The owner then picked a dark "data terminal" style: dark by default, figures in a monospace font, one blue accent, and a thin accent line for the selected item. A light theme is kept. The product's own element is the attempt trail, the chain of models a call tried.
+91. **Design:** the first style was "achromatic ledger". The owner then picked a dark "data terminal" style: dark by default, figures in a monospace font, one blue accent, and a thin accent line for the selected item. A light theme is kept. The product's own element is the attempt trail, the chain of models a call tried.
     - **Namespace charts use eight colours, one per colour family** (blue, gold, purple, green, pink, ink, orange, brown), so two namespaces are never two shades of one colour. Namespaces beyond the top eight are added up.
     - **Korean uses the English sentence as the key.** A missed sentence shows in English and is never blank. No i18n library. Log values and the gateway's error messages stay in English.
     - **Written reports are off by default,** because each one costs money and sends numbers and names to a provider. They send no prompt text. The answer is shown as plain text blocks, never as HTML.
@@ -156,9 +156,9 @@ Sources: the "Choices made in this plan" lists in each plan file and the notes f
 112. **The dev fake provider** (`GW_DEV_FAKE_PROVIDER=1`) and its seed script refuse to run without a local SQLite database. Reason: they write a fake key and tokens. Cost: it is one environment variable that is not a per-host value.
 113. **Every check in this release used a local fake provider** (the setup wizard's test call, the compose run, the alert email through Mailpit). The checks that need real keys are in [docs/first-real-run.md](docs/first-real-run.md).
 
-## Cut or reduced from the brief
+## Cut or reduced from the spec
 
-- **Prompt and response text logging** (brief 6.1): the per-namespace switch and retention value exist, and nothing is recorded yet.
+- **Prompt and response text logging**: the per-namespace switch and retention value exist, and nothing is recorded yet.
 - **Anthropic direct** supports text only. Tools and images on Claude models go through OpenRouter or ZenMux.
 - **Speed scores** have no public feed. They are estimates from price, or admin values.
 - **The quality feed** is off by default because of the source's terms of use.
@@ -170,7 +170,7 @@ Sources: the "Choices made in this plan" lists in each plan file and the notes f
 - **Cloudflare:** no SMTP. `rotate-master-key` does not reach D1.
 - **Setup wizard, host guides, and end checks** were run with a local fake provider, not a real model. No real provider, single sign-on, email sender, key service, or host deploy has been run. See [docs/first-real-run.md](docs/first-real-run.md).
 - **The rule block** has no independent review. The judge was tested with recorded shapes only.
-- **Plans 5b, 6, and 7** were built by helper agents and checked by the coordinator. They have no independent code review yet.
+- **The dashboard, the CLI, the helpers, and the deploy files** have no independent code review yet.
 
 ## Known gaps
 

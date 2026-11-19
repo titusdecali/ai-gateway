@@ -14,6 +14,40 @@ This page is for the person who installs the gateway for a business. It lists th
 
 Read [the honest limit](../README.md#the-honest-limit) first. A gateway token can spend money, so caps and alerts are the real guard.
 
+## How a call works after the change
+
+```mermaid
+sequenceDiagram
+  participant App as App or agent
+  participant GW as Gateway
+  participant Vault as Vault (in the gateway)
+  participant P as AI provider
+  participant Log as Call log
+  participant Owner as Finance and owners
+
+  App->>GW: Call with gateway token, namespace, tier
+  GW->>GW: Check the token, the caps, and the rules
+  alt Token, cap, or rule says no
+    GW->>Log: Write one row, status rejected
+    GW-->>App: Error with a fix hint
+  else Allowed
+    GW->>GW: Pick a model for the tier
+    GW->>Vault: Get the provider key
+    Vault-->>GW: Provider key
+    GW->>P: Call the model with the provider key
+    opt The model fails
+      GW->>P: Call the next model (up to two fallbacks)
+    end
+    P-->>GW: Answer, token counts, cost
+    GW->>Log: Write one row: namespace, caller, model, cost
+    GW-->>App: Answer, model, cost
+  end
+  Log-->>GW: Alert job reads spend every 5 minutes
+  GW->>Owner: Email when spend passes a limit
+```
+
+The app never holds the provider key. It sends a gateway token, and the gateway adds the provider key for the call to the provider. Every call writes one log row, also a rejected one. The dashboard, the caps, and the alerts all read that log.
+
 ## The steps
 
 Plan about one day for steps 1 to 5, then one app at a time.

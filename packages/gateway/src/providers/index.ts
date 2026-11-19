@@ -3,7 +3,7 @@ import { anthropic } from './anthropic'
 import { openAICompatible } from './openai-compatible'
 import type { ProviderAdapter } from './types'
 
-// Field choices come from each provider's docs, read 2026-11-18. See docs/superpowers/research/2026-11-18-provider-apis.md.
+// Field choices come from each provider's docs, read 2026-11-18.
 export const PROVIDERS: Record<string, ProviderAdapter> = {
   // OpenRouter sends usage in every stream. Its docs say stream_options has no effect.
   openrouter: openAICompatible({ id: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', maxTokensField: 'max_completion_tokens', streamUsageOption: false, reportedCost: openRouterCost }),

@@ -11,7 +11,7 @@ type Kind = 'namespace' | 'actor'
 
 const HOUR_MS = 3_600_000
 const WEEK_MS = 7 * 24 * HOUR_MS
-/** The brief compares one hour with the same hour of the week over the last 4 weeks. */
+/** This compares one hour with the same hour of the week over the last 4 weeks. */
 const HISTORY_WEEKS = 4
 /** A mean and a spread from one value mean nothing, so at least two weeks are needed. */
 const MIN_HISTORY_VALUES = 2

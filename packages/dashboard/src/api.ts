@@ -94,7 +94,7 @@ export function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   return request<T>(API_BASE + path, opts)
 }
 
-// ---- Shapes the Task 1 screens read. Later tasks add theirs here.
+// ---- Shapes the screens read.
 
 export type Role = 'admin' | 'engineer' | 'viewer'
 export interface User { id: string; email: string; name: string; role: Role }

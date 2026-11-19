@@ -14,7 +14,7 @@ export type JobResult = { ran: boolean; ok?: boolean; error?: string }
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
 
-/** Plan 3, choice 7. Five minutes keeps a breach email within one check of the real crossing. */
+/** Five minutes keeps a breach email within one check of the real crossing. */
 export const ALERTS_INTERVAL_MS = 5 * MINUTE
 /** Retention and key retirement need no finer timing than a day. */
 export const DAILY_INTERVAL_MS = DAY

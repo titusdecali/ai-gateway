@@ -5,7 +5,7 @@ import { openPostgres, openSqlite } from '../src/db/open'
 import type { MasterKey } from '../src/vault'
 import { masterKeyFromSpec } from '../src/vault-kms'
 
-// Runs one catalog sync and prints the report. Plan 3 schedules the same function every 6 hours.
+// Runs one catalog sync and prints the report. The server runs the same function every 6 hours.
 const config = readConfig(process.env)
 if (!config.ok) { console.error(config.message); process.exit(1) }
 let masterKey: MasterKey

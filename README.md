@@ -139,7 +139,7 @@ Hosts (one page each): [Docker](docs/hosts/docker.md), [a plain VM](docs/hosts/v
 Project files:
 
 - [docs/first-real-run.md](docs/first-real-run.md): checks that need a real key or account.
-- [DECISIONS.md](DECISIONS.md): choices made where the brief was open, and what was cut.
+- [DECISIONS.md](DECISIONS.md): choices made where the spec was open, and what was cut.
 - [SETUP_PROMPT.md](SETUP_PROMPT.md): a prompt for a coding agent that sets the gateway up.
 - [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md), and the [LICENSE](LICENSE).
 

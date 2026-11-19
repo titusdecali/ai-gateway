@@ -3,7 +3,7 @@ import { TIERS, type Tier } from './catalog/tiers'
 import { fail } from './errors'
 
 export const NAMESPACE_PATTERN = /^[a-z0-9-]+(\.[a-z0-9-]+){0,4}$/
-// The brief sets 2 KB for metadata.
+// Metadata is limited to 2 KB.
 const METADATA_MAX_BYTES = 2048
 // Long enough for a UUID with a prefix. Short enough to index.
 const REQUEST_ID_MAX_LENGTH = 200

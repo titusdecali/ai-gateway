@@ -6,7 +6,7 @@ import { alertEmail, scopeText, summaryEmail, type AlertFacts } from './message'
 
 /**
  * A scope value gets at most one email per hour, of any kind. A breach inside a window is emailed once.
- * A breach that comes less than an hour after another email waits until the hour has passed. Brief section 10.
+ * A breach that comes less than an hour after another email waits until the hour has passed.
  */
 export const ALERT_EMAIL_COOLDOWN_MS = 60 * 60 * 1000
 /**

@@ -13,8 +13,6 @@ __pycache__/
 *.db-shm
 *.sqlite-wal
 *.sqlite-shm
-.taste-skill/
-.superpowers/
 
 # Built by `pnpm --filter @ai-gateway/gateway build:vercel`
 deploy/api/

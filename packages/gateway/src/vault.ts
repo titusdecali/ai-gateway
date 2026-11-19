@@ -2,7 +2,7 @@
 // Each secret has its own 256-bit data key. The master key encrypts ("wraps") the data key.
 //
 // Two stored formats:
-// - Old (Plans 1 to 6): base64 of a 12-byte IV, then AES-GCM output. No additional authenticated data.
+// - Old (format 1): base64 of a 12-byte IV, then AES-GCM output. No additional authenticated data.
 // - Version 2: "v2:" then base64 of the same layout, with the provider key's row id and provider
 //   name as additional authenticated data. A secret copied into another row no longer decrypts.
 //   A wrapped data key is "v2:<driver>:<base64>". The driver says which master key wrote it.

@@ -12,7 +12,7 @@ test('a row written with a context has version markers and reads back', async ()
   expect(await decryptSecret(mk, { ...row, ...ctx })).toBe('sk-or-v1-abcdef123456')
 })
 
-// This row was written by the code of Plans 1 to 6, with the master key 0x00..0x1f.
+// This row was written in the old format, with the master key 0x00..0x1f.
 const LEGACY = {
   masterKey: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=',
   plaintext: 'sk-or-v1-legacy-fixture-1234',

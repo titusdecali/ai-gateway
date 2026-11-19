@@ -81,7 +81,7 @@ test('provider failure: caller gets provider_error without the provider text; th
   expect(row.attempts).not.toContain('sk-or-test-key-1234')
 })
 
-// One row per rejection code this plan can produce. budget_exceeded comes in Plan 3, rule_blocked in Plan 4.
+// One row per rejection code of the pipeline. budget_exceeded and rule_blocked have their own test files.
 test.each([
   ['token_invalid', 401, () => ({ tokenOverride: 'gw_' + 'x'.repeat(43) })],
   ['envelope_invalid', 400, () => ({ body: envelope({ envelope_version: '9' }) })],
@@ -409,7 +409,7 @@ test('provider 200 with an error object: request_id is released, retry is allowe
   expect(calls).toBe(2)
 })
 
-// ---- Plan 2 Task 5: fallback to the next model ----
+// ---- Fallback to the next model ----
 
 type Answer = () => Response | Promise<Response>
 const okJson = () => new Response(fixture('openrouter-chat.json'), { status: 200 })
@@ -641,7 +641,7 @@ test('an internal error before the provider call frees the id', async () => {
   expect(again.status).toBe(200)
 })
 
-// ---- Task 5 fix round 1 ----
+// ---- Fallback: more cases ----
 
 /** Adds an openai key and moves the named models to provider openai. */
 async function moveToOpenai(deps: Parameters<typeof handleCall>[0], ids: Record<string, string>, wrapped?: string) {

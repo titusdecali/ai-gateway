@@ -18,7 +18,7 @@ const personName = z.string().min(1).max(100).regex(noControlChars, 'must not ho
 // Ties a single sign-on to the browser that started it.
 const OIDC_COOKIE = 'gw_oidc'
 
-/** Routes that later tasks add are registered through this, so each one gets the guards above them. */
+/** Other route files register through this, so each one gets the guards above them. */
 export type AdminApp = Hono<AdminEnv>
 
 /**

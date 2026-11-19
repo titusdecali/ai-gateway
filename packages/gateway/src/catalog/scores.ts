@@ -43,7 +43,7 @@ export function feedKeyFor(m: { provider: string; provider_model_id: string }): 
 /**
  * Artificial Analysis intelligence index, as relayed by OpenRouter's /benchmarks endpoint.
  * Needs an OpenRouter key. The index is "higher is better"; its docs state no upper limit, so
- * values are clamped to 0..100. Off by default: see "Choices made in this plan", number 5.
+ * values are clamped to 0..100. Off by default: see DECISIONS.md.
  */
 export const openRouterBenchmarks: ScoreFeed = {
   id: 'openrouter-benchmarks',

@@ -11,7 +11,7 @@ const ok = {
 const code = (fn: () => unknown) => { try { fn() } catch (e) { return (e as GatewayError).code } return 'no error' }
 
 describe('parseNative', () => {
-  test('accepts the brief example', () => {
+  test('accepts the example call', () => {
     const r = parseNative(ok)
     expect(r).toMatchObject({ namespace: 'billing.invoice-summary', tier: 'fast-cheap', model: null, requestId: 'r-1', maxOutputTokens: 800, stream: false, metadata: { customer_id: 'c_123' } })
   })
