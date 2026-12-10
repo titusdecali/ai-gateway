@@ -2,7 +2,7 @@
 
 ## One click
 
-Click the **Deploy to Cloudflare** button in the README. Paste a master key made with `openssl rand -base64 32` when asked, then open the Worker's URL and follow the setup wizard. The setup code is printed in the Worker's log (Workers > your Worker > Logs).
+Click the **Deploy to Cloudflare** button in the README. Paste a master key made with `openssl rand -base64 32` when asked, then open the Worker's address with `/admin` added (for example `https://ai-gateway.<you>.workers.dev/admin`) and follow the setup wizard. The setup code is printed in the Worker's log (Workers > your Worker > Logs).
 
 ---
 
