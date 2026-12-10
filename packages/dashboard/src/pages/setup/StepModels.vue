@@ -49,6 +49,7 @@ const matching = computed(() => {
   return q ? listed.value.filter((m) => m.id.toLowerCase().includes(q)) : listed.value
 })
 const visible = computed(() => matching.value.slice(0, shown.value))
+const emptyText = computed(() => t('No model matches "{query}".', { query: query.value.trim() }))
 const lastFetched = computed(() => {
   const at = settings.value?.lastSync?.time
   return at ? new Date(at).toLocaleString() : null
@@ -112,6 +113,13 @@ async function onToggle(m: CatalogModel) {
   }
 }
 
+/** The whole row turns a model on or off, not only the small switch. */
+function onRowClick(m: CatalogModel, e: MouseEvent) {
+  if ((e.target as HTMLElement).closest('input, label, button')) return
+  if (working.value === m.id || m.priceSource === 'none') return
+  void onToggle(m)
+}
+
 function onShowMore() {
   shown.value += ROWS_SHOWN
 }
@@ -164,8 +172,9 @@ onMounted(async () => {
             <input v-model="query" class="input" type="search" :placeholder="t('Search models')" autocomplete="off" @input="onSearch">
           </label>
         </div>
+        <p class="muted price-note">{{ t('AI is priced by the amount of text sent and received, counted in tokens. One token is about 4 characters.') }}</p>
         <ul class="models">
-          <li v-for="m in visible" :key="m.id" class="model">
+          <li v-for="m in visible" :key="m.id" class="model" @click="onRowClick(m, $event)">
             <div class="model-id">
               <span class="mono">{{ m.id }}</span>
               <span class="price num">{{ m.priceSource === 'none' ? t('No price known yet') : t('{input} in · {output} out, per million tokens', { input: perMillion(m.inputPrice), output: perMillion(m.outputPrice) }) }}</span>
@@ -179,7 +188,7 @@ onMounted(async () => {
               >
             </label>
           </li>
-          <li v-if="matching.length === 0"><GwEmpty :text="t('No model matches “{query}”.', { query: query.trim() })" /></li>
+          <li v-if="matching.length === 0"><GwEmpty :text="emptyText" /></li>
         </ul>
         <button v-if="matching.length > visible.length" type="button" class="card-link" @click="onShowMore">
           {{ t('Show {n} more of {rest}', { n: Math.min(ROWS_SHOWN, matching.length - visible.length), rest: count(matching.length - visible.length) }) }}
@@ -212,7 +221,8 @@ onMounted(async () => {
 .search { width: min(240px, 100%); }
 .search .input { height: var(--control-height); }
 .models { display: grid; margin: 0; padding: 0; list-style: none; }
-.model { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; }
+.model { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; cursor: pointer; }
+.price-note { font-size: var(--fs-small); }
 .model + .model { border-top: 1px solid var(--rule); }
 .model-id { display: grid; flex: 1; min-width: 0; gap: 2px; }
 .model-id .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

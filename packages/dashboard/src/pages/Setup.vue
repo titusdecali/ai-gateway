@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ApiError } from '../api'
 import GwButton from '../components/GwButton.vue'
 import GwShell from '../components/GwShell.vue'
@@ -7,15 +8,14 @@ import { count } from '../format'
 import { t } from '../i18n'
 import { currentState, session } from '../session'
 import { loadSetupInput, setupProgress, type SetupInput, type StepId } from '../setup-state'
-import StepCall from './setup/StepCall.vue'
+import StepApp from './setup/StepApp.vue'
 import StepClaim from './setup/StepClaim.vue'
 import StepKey from './setup/StepKey.vue'
 import StepModels from './setup/StepModels.vue'
-import StepNamespace from './setup/StepNamespace.vue'
 import './setup/setup.css'
 
 // The first-run setup wizard. The screen's question: "What do I do first?"
-// Five steps on one screen. Each step unlocks the next and shows its result. The steps are worked
+// Four steps on one screen. Each step unlocks the next and shows its result. The steps are worked
 // out from the gateway's real state (setup-state.ts), so the wizard can be left and resumed.
 //
 // Layout at 1440: the plain shell's 1040px column holds the steps card (728) and the facts card
@@ -36,23 +36,21 @@ const host = typeof location === 'undefined' ? '' : location.host
 
 const LOCKED_TEXT: Record<StepId, string> = {
   claim: '',
-  key: 'Opens once the gateway is claimed.',
+  key: 'Opens once your account exists.',
   models: 'Opens once a provider key is saved.',
-  namespace: 'Opens once a model is allowed.',
-  call: 'Opens once a namespace exists.',
+  app: 'Opens once a model is allowed.',
 }
 
 const finding = computed(() => {
   const p = progress.value
-  if (!p) return t('Five steps, from your account to a first call.')
-  if (p.current === null) return t('The gateway is set up. Calls with your token are logged and counted.')
+  if (!p) return t('Four steps, from your account to a first working app.')
+  if (p.current === null) return t('Your gateway is ready. Every call your apps make is counted on the dashboard.')
   const next = p.steps.find((s) => s.id === p.current)!
-  return t('{done} of 5 steps done. Next: {next}.', { done: p.done, next: next.title.toLowerCase() })
+  return t('{done} of 4 steps done. Next: {next}.', { done: p.done, next: next.title })
 })
 
 const activeModels = computed(() => input.value?.models.filter((m) => m.status === 'active').length ?? 0)
 const keyCount = computed(() => input.value?.keys.filter((k) => k.status !== 'retired').length ?? 0)
-const tokenCount = computed(() => input.value?.tokens.filter((tk) => tk.revoked_at === null).length ?? 0)
 const listedModels = computed(() => input.value?.models.filter((m) => m.status !== 'retired').length ?? 0)
 
 function isOpen(id: StepId): boolean {
@@ -70,16 +68,28 @@ async function load() {
   }
 }
 
+const router = useRouter()
+const stepsEl = ref<HTMLElement | null>(null)
+
+/** Keyboard users land in the step that just opened, not on the button they pressed. */
+async function focusCurrent() {
+  await nextTick()
+  const current = stepsEl.value?.querySelector('[aria-current="step"] .step-body')
+  const target = current?.querySelector<HTMLElement>('input, button, [role="radio"], select, textarea')
+  target?.focus()
+}
+
 async function onStepDone(id: StepId) {
   lastDone.value = id === 'claim' ? null : id
   await load()
+  await focusCurrent()
 }
 
 function onClaimDone() { void onStepDone('claim') }
 function onKeyDone() { void onStepDone('key') }
-function onModelsChanged() { lastDone.value = 'models'; void load() }
-function onNamespaceDone() { void onStepDone('namespace') }
-function onCallDone() { void onStepDone('call') }
+function onModelsChanged() { lastDone.value = 'models'; void load().then(focusCurrent) }
+function onAppDone() { lastDone.value = 'app'; void load() }
+function onDashboard() { void router.push('/overview') }
 function onRetry() { void load() }
 
 onMounted(load)
@@ -104,7 +114,7 @@ onMounted(load)
           <p>{{ loadError.message }} <span class="muted">{{ loadError.fix }}</span></p>
           <GwButton variant="outline" @click="onRetry">{{ t('Retry') }}</GwButton>
         </div>
-        <ol class="steps">
+        <ol ref="stepsEl" class="steps">
           <li
             v-for="s in progress?.steps ?? []" :key="s.id" class="step" :data-status="s.status"
             :aria-current="s.status === 'current' ? 'step' : undefined"
@@ -112,7 +122,7 @@ onMounted(load)
             <div class="step-head">
               <span class="step-mark" aria-hidden="true" />
               <h2>{{ s.title }}</h2>
-              <span class="step-state">{{ s.status === 'done' ? t('Done') : s.status === 'current' ? t('Next') : '' }}</span>
+              <span class="step-state">{{ s.status === 'done' ? t('Done') : '' }}</span>
             </div>
             <p v-if="s.status === 'done' && !isOpen(s.id)" class="step-summary">{{ s.summary }}</p>
             <p v-else-if="s.status === 'locked'" class="step-summary">{{ t(LOCKED_TEXT[s.id]) }}</p>
@@ -120,19 +130,19 @@ onMounted(load)
               <StepClaim v-if="s.id === 'claim'" @done="onClaimDone" />
               <StepKey v-else-if="s.id === 'key'" @done="onKeyDone" />
               <StepModels v-else-if="s.id === 'models'" :keys="input.keys" :models="input.models" @changed="onModelsChanged" />
-              <StepNamespace v-else-if="s.id === 'namespace'" @done="onNamespaceDone" />
-              <StepCall
-                v-else-if="s.id === 'call' && state?.user"
-                :namespaces="input.namespaces" :user="state.user" :tokens="input.tokens" @done="onCallDone"
-              />
+              <StepApp v-else-if="s.id === 'app' && state?.user" :namespaces="input.namespaces" :user="state.user" :done="s.status === 'done'" @done="onAppDone" />
             </div>
           </li>
           <template v-if="loading && !progress">
-            <li v-for="i in 5" :key="i" class="step" data-status="locked">
+            <li v-for="i in 4" :key="i" class="step" data-status="locked">
               <div class="step-head"><span class="step-mark" aria-hidden="true" /><span class="skeleton title-bar" /></div>
             </li>
           </template>
         </ol>
+        <div v-if="progress?.current === null && lastDone !== 'app'" class="finish">
+          <GwButton variant="primary" @click="onDashboard">{{ t('Go to your dashboard') }}</GwButton>
+          <span class="muted">{{ t('It shows what each app spends, day by day.') }}</span>
+        </div>
       </section>
 
       <aside class="facts">
@@ -140,6 +150,7 @@ onMounted(load)
           <template v-if="state?.setupNeedsCode">
             <h2>{{ t('Where is the setup code?') }}</h2>
             <p>{{ t('The gateway prints it in the server log when it starts, on a line that begins with {line}', { line: 'Setup code:' }) }}</p>
+            <p>{{ t('Deployed with the Cloudflare button? Open your Worker in the Cloudflare dashboard, then Logs, and search for {line}', { line: 'Setup code' }) }}</p>
             <p>{{ t('With Docker, this prints it:') }}</p>
             <p class="mono cmd">docker compose logs gateway | grep "Setup code"</p>
             <p class="muted">{{ t('Only a person who can read the server log can claim the gateway. Restarting the gateway prints a new code, and the old one stops working.') }}</p>
@@ -156,9 +167,8 @@ onMounted(load)
             <div><dt>{{ t('Address') }}</dt><dd>{{ host }}</dd></div>
             <div><dt>{{ t('Provider keys') }}</dt><dd class="num">{{ count(keyCount) }}</dd></div>
             <div><dt>{{ t('Models allowed') }}</dt><dd class="num">{{ count(activeModels) }} <span class="muted">{{ t('of {total}', { total: count(listedModels) }) }}</span></dd></div>
-            <div><dt>{{ t('Namespaces') }}</dt><dd class="num">{{ count(input?.namespaces.length ?? 0) }}</dd></div>
-            <div><dt>{{ t('Tokens') }}</dt><dd class="num">{{ count(tokenCount) }}</dd></div>
-            <div><dt>{{ t('Test call') }}</dt><dd>{{ input?.answeredCalls.length ? t('Answered') : t('Not yet') }}</dd></div>
+            <div><dt>{{ t('Apps') }}</dt><dd class="num">{{ count(input?.namespaces.length ?? 0) }}</dd></div>
+            <div><dt>{{ t('Test message') }}</dt><dd>{{ input?.answeredCalls.length ? t('Answered') : t('Not yet') }}</dd></div>
           </dl>
           <p class="muted">{{ t('Each step reads the gateway itself. Leave at any time and pick up where you stopped.') }}</p>
         </template>
@@ -199,6 +209,8 @@ onMounted(load)
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .only-admins { max-width: 640px; }
+.finish { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 16px 0 20px 22px; border-top: 1px solid var(--rule); }
+.finish .btn { height: var(--field-height); }
 @media (max-width: 860px) {
   .setup { grid-template-columns: minmax(0, 1fr); }
   .facts { padding: 12px 0 0; }

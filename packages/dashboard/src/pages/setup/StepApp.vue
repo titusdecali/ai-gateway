@@ -1,0 +1,196 @@
+<script setup lang="ts">
+import { t } from '../../i18n'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { api, ApiError, runCall, type Namespace, type NewGatewayToken, type RunAnswer, type User } from '../../api'
+import GwButton from '../../components/GwButton.vue'
+import GwCopy from '../../components/GwCopy.vue'
+import GwField from '../../components/GwField.vue'
+import { money } from '../../format'
+import { snippets, type SnippetLang } from './snippets'
+
+// Step 4: connect the first app. One name makes two things at once: a group for the app's calls
+// (a namespace) and a key the app uses to call (a gateway token). Then one button sends a test
+// message, so the owner sees it work. The code for a developer is folded away.
+// The key value lives in this component only; it is gone when the page is left.
+const props = defineProps<{ namespaces: Namespace[]; user: User; done: boolean }>()
+const emit = defineEmits<{ done: [] }>()
+const router = useRouter()
+
+// The cheapest model that works is enough to prove the setup. The developer picks later.
+const TEST_TIER = 'cheapest'
+// Namespace names allow lowercase letters, digits and dashes. Longer names are cut here.
+const MAX_SLUG = 60
+
+const appName = ref(t('My first app'))
+const creating = ref(false)
+const createError = ref<ApiError | null>(null)
+const token = ref<NewGatewayToken | null>(null)
+const namespace = ref<string | null>(null)
+const calling = ref(false)
+const callError = ref<ApiError | null>(null)
+const answer = ref<RunAnswer | null>(null)
+const cost = ref<number | null>(null)
+const lang = ref<SnippetLang>('curl')
+
+const origin = typeof location === 'undefined' ? '' : location.origin
+const code = computed(() => token.value && namespace.value ? snippets(lang.value, { origin, token: token.value.token, namespace: namespace.value, tier: TEST_TIER }) : '')
+const LANGS: { id: SnippetLang; label: string }[] = [{ id: 'curl', label: 'curl' }, { id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }]
+
+/** "Website chat!" becomes "website-chat". Empty becomes "app". */
+function slug(name: string): string {
+  const s = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, MAX_SLUG).replace(/-+$/, '')
+  return s || 'app'
+}
+
+/** The slug, with -2, -3... added when that namespace exists already. */
+function freeName(base: string): string {
+  const taken = new Set(props.namespaces.map((n) => n.name))
+  if (!taken.has(base)) return base
+  for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`
+}
+
+function requestId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  const b = crypto.getRandomValues(new Uint8Array(16))
+  b[6] = (b[6]! & 0x0f) | 0x40
+  b[8] = (b[8]! & 0x3f) | 0x80
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
+async function onCreate() {
+  createError.value = null
+  const name = appName.value.trim()
+  if (!name) {
+    createError.value = new ApiError(0, 'missing', t('Give the app a name.'), '')
+    return
+  }
+  creating.value = true
+  try {
+    const ns = freeName(slug(name))
+    await api<Namespace>('/namespaces', { body: { name: ns } })
+    namespace.value = ns
+    token.value = await api<NewGatewayToken>('/tokens', {
+      body: { label: name, actorType: 'human', actorId: props.user.id, allowedNamespaces: [ns] },
+    })
+  } catch (e) {
+    if (e instanceof ApiError) createError.value = e
+  } finally {
+    creating.value = false
+  }
+}
+
+async function onTest() {
+  if (!token.value || !namespace.value) return
+  const id = requestId()
+  calling.value = true
+  callError.value = null
+  answer.value = null
+  cost.value = null
+  try {
+    answer.value = await runCall(token.value.token, {
+      envelope_version: '1', namespace: namespace.value, tier: TEST_TIER, request_id: id,
+      input: { messages: [{ role: 'user', content: 'Say hello in five words.' }] },
+    })
+    cost.value = answer.value.usage.cost_usd
+    emit('done')
+  } catch (e) {
+    if (e instanceof ApiError) callError.value = e
+  } finally {
+    calling.value = false
+  }
+}
+
+function onLang(id: SnippetLang) {
+  lang.value = id
+}
+
+function onDashboard() {
+  void router.push('/overview')
+}
+
+onBeforeUnmount(() => { token.value = null })
+</script>
+
+<template>
+  <div class="step-form wide app-step">
+    <template v-if="!token">
+      <p class="lead">{{ t('An app is anything that will use AI through this gateway, such as a chat on your website or a script. Each app gets its own access key, so you can see what each one costs.') }}</p>
+      <form class="step-form" novalidate @submit.prevent="onCreate">
+        <GwField v-slot="{ id, describedBy, invalid }" :label="t('App name')" :hint="t('You can add more apps later.')" :error="createError">
+          <input :id="id" v-model="appName" class="input" type="text" autocomplete="off" maxlength="100" required :aria-describedby="describedBy" :aria-invalid="invalid">
+        </GwField>
+        <div class="actions">
+          <GwButton variant="primary" type="submit" :busy="creating">{{ t('Create app') }}</GwButton>
+        </div>
+      </form>
+    </template>
+
+    <template v-else>
+      <div class="secret">
+        <div class="secret-head">
+          <p><strong>{{ t('Access key for {app}', { app: token.label }) }}</strong></p>
+          <GwCopy :text="token.token" :label="t('Copy access key')" />
+        </div>
+        <code class="secret-value">{{ token.token }}</code>
+        <p class="save-note" role="note">{{ t('Copy this access key now and keep it somewhere safe. It is shown only once. Give it to whoever builds your app.') }}</p>
+      </div>
+
+      <div class="test">
+        <p v-if="!answer">{{ t('Send a test message to check that everything works.') }}</p>
+        <div v-if="!answer" class="actions">
+          <GwButton variant="primary" :busy="calling" @click="onTest">{{ t('Send a test message') }}</GwButton>
+        </div>
+        <div aria-live="polite">
+          <p v-if="callError" class="form-error" role="alert">{{ callError.message }} <span>{{ callError.fix }}</span></p>
+          <div v-if="answer" class="answer">
+            <p class="ok"><span class="dot ok" aria-hidden="true" /> {{ t('It works. The AI answered:') }}</p>
+            <blockquote class="answer-text">{{ answer.output.text }}</blockquote>
+            <p class="muted">{{ cost !== null ? t('This test cost {cost}. You can see it on the dashboard.', { cost: money(cost) }) : t('You can see this test on the dashboard.') }}</p>
+          </div>
+        </div>
+      </div>
+
+      <details class="dev">
+        <summary>{{ t('Example code for your developer') }}</summary>
+        <div class="code-block">
+          <p class="muted">{{ t('Your developer needs the access key above and this gateway address: {address}', { address: origin }) }}</p>
+          <div class="code-head">
+            <div class="segmented" role="group" :aria-label="t('Code language')">
+              <button v-for="l in LANGS" :key="l.id" type="button" :aria-pressed="lang === l.id" @click="onLang(l.id)">{{ l.label }}</button>
+            </div>
+            <GwCopy :text="code" :label="t('Copy code')" />
+          </div>
+          <pre><code>{{ code }}</code></pre>
+          <p v-if="lang !== 'curl'" class="muted note">{{ t('Set GW_TOKEN to the access key above. Any OpenAI-compatible client works. The gateway reads the app name and the model choice from the headers.') }}</p>
+        </div>
+      </details>
+    </template>
+
+    <div v-if="done" class="actions">
+      <GwButton variant="primary" @click="onDashboard">{{ t('Go to your dashboard') }}</GwButton>
+      <span class="muted">{{ t('It shows what each app spends, day by day.') }}</span>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.app-step { gap: 20px; }
+.lead { max-width: 560px; }
+.secret { display: grid; gap: 8px; padding: 16px; border-radius: var(--radius-card); background: var(--raised); }
+.secret-head, .code-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.secret-value { font-family: var(--font-mono); font-size: 13px; word-break: break-all; user-select: all; }
+.save-note { padding: 10px 12px; border-radius: var(--radius-control); background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
+.test { display: grid; gap: 12px; }
+.answer { display: grid; gap: 8px; }
+.ok { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.dot.ok { width: 8px; height: 8px; border-radius: 50%; background: var(--positive); }
+.answer-text { margin: 0; padding: 8px 0 8px 14px; border-left: 2px solid var(--border); font-size: var(--fs-section); line-height: 24px; }
+.dev summary { cursor: pointer; color: var(--muted); }
+.dev[open] summary { margin-bottom: 12px; }
+.code-block { display: grid; gap: 8px; }
+pre { margin: 0; padding: 16px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+pre code { font-family: var(--font-mono); font-size: 13px; line-height: 20px; white-space: pre; }
+.note { font-size: var(--fs-small); }
+</style>

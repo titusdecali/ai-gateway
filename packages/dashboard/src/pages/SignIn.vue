@@ -188,7 +188,7 @@ onMounted(() => { if (!session.state) void load() })
         </GwField>
         <GwButton variant="primary" type="submit" :busy="busy">{{ t('Sign in') }}</GwButton>
         <div class="links">
-          <button type="button" class="btn ghost" @click="onUseCode">{{ t('Sign in with an email code instead') }}</button>
+          <button type="button" class="btn ghost" @click="onUseCode">{{ t('No password yet, or forgot it? Sign in with an email code') }}</button>
         </div>
       </form>
 
@@ -210,7 +210,7 @@ onMounted(() => { if (!session.state) void load() })
           <p v-if="delivery">{{ t('We sent a sign-in code to {email}. It works for 10 minutes.', { email }) }}</p>
           <p v-else>
             {{ t('Email is not set up on this gateway, so the code for {email} is printed in the server log.', { email }) }}
-            {{ t('Look for the line that starts with “AI Gateway sign-in code”. It works for 10 minutes.') }}
+            {{ t('Look for the line that starts with "AI Gateway sign-in code". It works for 10 minutes. If you cannot read the server log, ask the person who set up this gateway.') }}
           </p>
           <p v-if="resent" class="muted">{{ t('A new code was sent. Use the newest one.') }}</p>
         </div>

@@ -4,7 +4,7 @@ import { api, type CatalogModel, type GatewayState, type GatewayToken, type LogR
 // The setup wizard's steps, worked out from the gateway's real state. Nothing about the wizard is
 // stored in the browser: leave the page and come back, and the same steps show as done.
 
-export type StepId = 'claim' | 'key' | 'models' | 'namespace' | 'call'
+export type StepId = 'claim' | 'key' | 'models' | 'app'
 export type StepStatus = 'done' | 'current' | 'locked'
 
 export interface SetupStep { id: StepId; title: string; status: StepStatus; summary: string }
@@ -22,14 +22,13 @@ export interface SetupInput {
 export interface SetupProgress { steps: SetupStep[]; current: StepId | null; done: number }
 
 export const STEP_TITLES: Record<StepId, string> = {
-  claim: 'Claim this gateway',
-  key: 'Add a provider key',
+  claim: 'Create your account',
+  key: 'Add your AI provider key',
   models: 'Choose the models your team can use',
-  namespace: 'Create a namespace',
-  call: 'Make a token and send a test call',
+  app: 'Connect your first app',
 }
 
-const ORDER: StepId[] = ['claim', 'key', 'models', 'namespace', 'call']
+const ORDER: StepId[] = ['claim', 'key', 'models', 'app']
 
 /** Display names for the provider ids the gateway knows. An unknown id shows as itself. */
 export const PROVIDER_NAMES: Record<string, string> = {
@@ -46,6 +45,8 @@ function list(names: string[], max = 3): string {
 
 export function keySummary(k: ProviderKey): string {
   const provider = providerName(k.provider)
+  // A key still called by its default name needs the name only once.
+  if (k.label === t('{provider} key', { provider })) return k.last4 ? t('{provider} key, ending in {last4}', { provider, last4: k.last4 }) : t('{provider} key', { provider })
   return k.last4 ? t('{provider} key "{label}", ending in {last4}', { provider, label: k.label, last4: k.last4 }) : t('{provider} key "{label}"', { provider, label: k.label })
 }
 
@@ -58,8 +59,8 @@ export function setupProgress(input: SetupInput): SetupProgress {
     claim: !input.state.needsSetup,
     key: keys.length > 0,
     models: active.length > 0,
-    namespace: input.namespaces.length > 0,
-    call: input.answeredCalls.length > 0,
+    // An app (namespace) and one answered call. The call proves the key, the models and the app all work.
+    app: input.namespaces.length > 0 && input.answeredCalls.length > 0,
   }
   const user = input.state.user
   const lastCall = input.answeredCalls[0]
@@ -67,8 +68,7 @@ export function setupProgress(input: SetupInput): SetupProgress {
     claim: user ? t('Signed in as {name} ({email}).', { name: user.name, email: user.email }) : t('The first admin exists.'),
     key: keys.length === 0 ? '' : keys.length === 1 ? t('{key}.', { key: keySummary(keys[0]!) }) : t('{key}, and {n} more.', { key: keySummary(keys[0]!), n: keys.length - 1 }),
     models: t(live.length === 1 ? '{active} of {live} model allowed.' : '{active} of {live} models allowed.', { active: active.length, live: live.length }),
-    namespace: input.namespaces.length === 1 ? t('The namespace {name} exists.', { name: input.namespaces[0]!.name }) : t('The namespaces {names} exist.', { names: list(input.namespaces.map((n) => n.name)) }),
-    call: lastCall ? t('A call in {namespace} came back from {model}.', { namespace: lastCall.namespace ?? t('a namespace'), model: lastCall.model ?? t('a model') }) : '',
+    app: lastCall ? t('{app} is connected. Its test message was answered by {model}.', { app: lastCall.namespace ?? list(input.namespaces.map((n) => n.name)), model: lastCall.model ?? t('a model') }) : '',
   }
   const current = ORDER.find((id) => !done[id]) ?? null
   return {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, ApiError, type ProviderKey } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwField from '../../components/GwField.vue'
@@ -20,11 +20,27 @@ const busy = ref(false)
 const error = ref<ApiError | null>(null)
 const saved = ref<ProviderKey | null>(null)
 
-const options = computed<GwOption[]>(() => providers.value.map((p) => ({ value: p, label: providerName(p) })))
+// Where each provider hands out API keys. A provider with no page here shows no link.
+const KEY_PAGES: Record<string, string> = {
+  openrouter: 'https://openrouter.ai/settings/keys',
+  openai: 'https://platform.openai.com/api-keys',
+  anthropic: 'https://console.anthropic.com/settings/keys',
+  google: 'https://aistudio.google.com/apikey',
+}
+// OpenRouter reaches models from every big provider with one key, so it is the simplest start.
+const SUGGESTED = 'openrouter'
+
+const options = computed<GwOption[]>(() => providers.value.map((p) => ({ value: p, label: p === SUGGESTED ? t('{provider} (one key for most AI models)', { provider: providerName(p) }) : providerName(p) })))
+const keyPage = computed(() => (provider.value ? KEY_PAGES[provider.value] ?? null : null))
+// The label follows the provider until the person types their own.
+let labelTouched = false
+watch(provider, (p) => { if (p && !labelTouched) label.value = t('{provider} key', { provider: providerName(p) }) })
+function onLabelInput() { labelTouched = true }
 
 async function loadProviders() {
   try {
     providers.value = (await api<{ providers: string[] }>('/providers')).providers
+    if (!provider.value && providers.value.includes(SUGGESTED)) provider.value = SUGGESTED
   } catch (e) {
     if (e instanceof ApiError) error.value = e
   }
@@ -35,7 +51,7 @@ const missing = ref<Record<'provider' | 'label' | 'secret', string | null>>({ pr
 function checkFilled(): boolean {
   missing.value = {
     provider: provider.value ? null : t('Choose the provider this key is for.'),
-    label: label.value.trim() ? null : t('Give the key a label.'),
+    label: label.value.trim() ? null : t('Give the key a name.'),
     secret: secret.value.trim() ? null : t('Paste the API key from the provider.'),
   }
   return !missing.value.provider && !missing.value.label && !missing.value.secret
@@ -63,25 +79,33 @@ onBeforeUnmount(() => { secret.value = '' })
 <template>
   <div v-if="saved" class="result" role="status">
     <span class="dot ok" aria-hidden="true" />
-    <p>{{ t('Saved the {key}. The gateway stores it encrypted and never shows it again.', { key: keySummary(saved) }) }}</p>
+    <p>{{ t('Saved the {key}. The gateway keeps it encrypted and never shows it again.', { key: keySummary(saved) }) }}</p>
   </div>
   <form v-else class="step-form" novalidate @submit.prevent="onSave">
-    <div class="pair">
-      <GwField v-slot="{ id, describedBy }" :label="t('Provider')" :hint="t('The service that bills you for the calls.')" :error="missing.provider">
-        <GwSelect :id="id" v-model="provider" :options="options" :placeholder="t('Choose a provider')" :aria-describedby="describedBy" />
-      </GwField>
-      <GwField v-slot="{ id, describedBy }" :label="t('Label')" :hint="t('A name to tell your keys apart.')" :error="missing.label">
-        <input :id="id" v-model="label" class="input" type="text" autocomplete="off" maxlength="100" required :aria-describedby="describedBy">
-      </GwField>
-    </div>
-    <GwField v-slot="{ id, describedBy, invalid }" :label="t('API key')" :hint="t('Sent once, then stored encrypted.')" :error="missing.secret ?? error">
+    <p>{{ t('The gateway uses this key to reach the AI. Your apps never see it.') }}</p>
+    <GwField v-slot="{ id, describedBy }" :label="t('AI provider')" :hint="t('The company that runs the AI models and bills you for them.')" :error="missing.provider">
+      <GwSelect :id="id" v-model="provider" :options="options" :placeholder="t('Choose a provider')" :aria-describedby="describedBy" />
+    </GwField>
+    <GwField v-slot="{ id, describedBy, invalid }" :label="t('API key')" :error="missing.secret ?? error">
       <input
         :id="id" v-model="secret" class="input code" type="password" autocomplete="off" spellcheck="false" required
         :aria-describedby="describedBy" :aria-invalid="invalid"
       >
+    </GwField>
+    <p v-if="keyPage" class="hint-line">
+      <a :href="keyPage" target="_blank" rel="noopener noreferrer">{{ t('Get a key from {provider}', { provider: providerName(provider ?? '') }) }}</a>
+      <span class="muted">{{ t('Opens in a new tab. Create a key there, copy it, and paste it above.') }}</span>
+    </p>
+    <GwField v-slot="{ id, describedBy }" :label="t('Name for this key')" :hint="t('Only you see this name. It helps if you add more keys later.')" :error="missing.label">
+      <input :id="id" v-model="label" class="input" type="text" autocomplete="off" maxlength="100" required :aria-describedby="describedBy" @input="onLabelInput">
     </GwField>
     <div class="actions">
       <GwButton variant="primary" type="submit" :busy="busy">{{ t('Save key') }}</GwButton>
     </div>
   </form>
 </template>
+
+<style scoped>
+.hint-line { display: grid; gap: 2px; margin-top: -8px; font-size: var(--fs-small); }
+.hint-line a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; width: fit-content; }
+</style>

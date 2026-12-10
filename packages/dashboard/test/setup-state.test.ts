@@ -23,7 +23,7 @@ describe('setupProgress', () => {
     const p = setupProgress(input({ state: fresh }))
     expect(p.current).toBe('claim')
     expect(p.done).toBe(0)
-    expect(statuses(input({ state: fresh }))).toEqual(['current', 'locked', 'locked', 'locked', 'locked'])
+    expect(statuses(input({ state: fresh }))).toEqual(['current', 'locked', 'locked', 'locked'])
   })
 
   it('asks for a key once the gateway is claimed, and names the person', () => {
@@ -48,21 +48,21 @@ describe('setupProgress', () => {
     expect(setupProgress(pendingOnly).current).toBe('models')
     const approved = input({ keys: [key()], models: [model('openrouter/a', 'active'), model('openrouter/b', 'pending'), model('openrouter/c', 'retired')] })
     const p = setupProgress(approved)
-    expect(p.current).toBe('namespace')
+    expect(p.current).toBe('app')
     expect(p.steps[2]!.summary).toBe('1 of 2 models allowed.')
   })
 
-  it('ends with the test call, and is done once a call was answered', () => {
+  it('ends with the app step, done once the app exists and a call was answered', () => {
     const almost = input({ keys: [key()], models: [model('openrouter/a', 'active')], namespaces: [ns('support.chat')], tokens: [{ id: 't1' } as GatewayToken] })
-    expect(setupProgress(almost).current).toBe('call')
+    expect(setupProgress(almost).current).toBe('app')
     const done = setupProgress({ ...almost, answeredCalls: [call] })
     expect(done.current).toBeNull()
-    expect(done.done).toBe(5)
-    expect(done.steps[4]!.summary).toBe('A call in support.chat came back from openrouter/small.')
+    expect(done.done).toBe(4)
+    expect(done.steps[3]!.summary).toBe('support.chat is connected. Its test message was answered by openrouter/small.')
   })
 
   it('shows a later step as done when its state exists, even before an earlier one', () => {
-    expect(statuses(input({ namespaces: [ns('support.chat')] }))).toEqual(['done', 'current', 'locked', 'done', 'locked'])
+    expect(statuses(input({ namespaces: [ns('support.chat')], answeredCalls: [call] }))).toEqual(['done', 'current', 'locked', 'done'])
   })
 })
 
@@ -88,7 +88,7 @@ describe('loadSetupInput', () => {
     const fetchMock = vi.fn(async (url: string) => new Response(JSON.stringify(answers[url.split('?')[0]!]), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
     const out = await loadSetupInput(admin, Date.UTC(2026, 10, 18))
-    expect(setupProgress(out).current).toBe('namespace')
+    expect(setupProgress(out).current).toBe('app')
     const logUrl = fetchMock.mock.calls.map((c) => c[0]).find((u) => u.startsWith('/admin/api/logs'))!
     expect(logUrl).toContain('status=ok')
     expect(logUrl).toContain('limit=1')

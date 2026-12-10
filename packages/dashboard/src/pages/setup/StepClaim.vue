@@ -24,8 +24,9 @@ const code = ref('')
 const email = ref('')
 const name = ref('')
 const password = ref('')
-// After a suggestion the password is shown, so the person can read and save it.
+// After a suggestion the password is shown, so the person can read and save it. Show/Hide works either way.
 const suggested = ref(false)
+const shown = ref(false)
 const busy = ref(false)
 const error = ref<ApiError | null>(null)
 // Empty fields are named when the person presses the button, so the button never sits greyed out.
@@ -57,12 +58,16 @@ function makePassword(): string {
 function onSuggest() {
   password.value = makePassword()
   suggested.value = true
+  shown.value = true
   missing.value.password = null
 }
 
 function onPasswordInput() {
-  // Typing over a suggestion hides it again.
   suggested.value = false
+}
+
+function onToggleShown() {
+  shown.value = !shown.value
 }
 
 async function onClaim() {
@@ -106,16 +111,19 @@ async function onClaim() {
     >
       <div class="password-row">
         <input
-          :id="id" v-model="password" class="input" :class="{ shown: suggested }" :type="suggested ? 'text' : 'password'"
+          :id="id" v-model="password" class="input" :class="{ shown }" :type="shown ? 'text' : 'password'"
           name="new-password" autocomplete="new-password" spellcheck="false" autocapitalize="off" required
           :aria-describedby="describedBy" :aria-invalid="invalid" @input="onPasswordInput"
         >
+        <button type="button" class="btn ghost reveal" :aria-pressed="shown" @click="onToggleShown">{{ shown ? t('Hide') : t('Show') }}</button>
+      </div>
+      <div class="password-tools">
         <GwCopy v-if="suggested" :text="password" :label="t('Copy password')" />
         <button v-else type="button" class="btn outline" @click="onSuggest">{{ t('Suggest a strong password') }}</button>
       </div>
     </GwField>
     <p v-if="suggested" class="save-note" role="note">
-      {{ t('Save this password in your password manager now. You sign in with your email and this password.') }}
+      {{ t('Save this password now. Let your browser save it, or keep it in a password manager. You need it to sign in.') }}
     </p>
     <GwField
       v-if="needsCode" v-slot="{ id, describedBy, invalid }" :label="t('Setup code')"
@@ -142,9 +150,8 @@ async function onClaim() {
 .password-row .input { flex: 1; min-width: 0; }
 .password-row .input.shown { font-family: var(--font-mono); letter-spacing: 0.02em; }
 .password-row .btn { flex: none; height: var(--field-height); }
+.password-tools { display: flex; gap: 8px; margin-top: 8px; }
+.password-tools .btn { height: var(--control-height); }
 .save-note { padding: 10px 12px; border-radius: var(--radius-control); background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
-@media (max-width: 640px) {
-  .password-row { flex-wrap: wrap; }
-  .password-row .btn { width: 100%; }
-}
+
 </style>
