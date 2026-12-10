@@ -44,7 +44,7 @@ const LOCKED_TEXT: Record<StepId, string> = {
 
 const finding = computed(() => {
   const p = progress.value
-  if (!p) return t('Five steps, from the setup code to a first call.')
+  if (!p) return t('Five steps, from your account to a first call.')
   if (p.current === null) return t('The gateway is set up. Calls with your token are logged and counted.')
   const next = p.steps.find((s) => s.id === p.current)!
   return t('{done} of 5 steps done. Next: {next}.', { done: p.done, next: next.title.toLowerCase() })
@@ -137,11 +137,18 @@ onMounted(load)
 
       <aside class="facts">
         <template v-if="!state || state.needsSetup">
-          <h2>{{ t('Where is the setup code?') }}</h2>
-          <p>{{ t('The gateway prints it in the server log when it starts, on a line that begins with {line}', { line: 'Setup code:' }) }}</p>
-          <p>{{ t('With Docker, this prints it:') }}</p>
-          <p class="mono cmd">docker compose logs gateway | grep "Setup code"</p>
-          <p class="muted">{{ t('Only a person who can read the server log can claim the gateway. Restarting the gateway prints a new code, and the old one stops working.') }}</p>
+          <template v-if="state?.setupNeedsCode">
+            <h2>{{ t('Where is the setup code?') }}</h2>
+            <p>{{ t('The gateway prints it in the server log when it starts, on a line that begins with {line}', { line: 'Setup code:' }) }}</p>
+            <p>{{ t('With Docker, this prints it:') }}</p>
+            <p class="mono cmd">docker compose logs gateway | grep "Setup code"</p>
+            <p class="muted">{{ t('Only a person who can read the server log can claim the gateway. Restarting the gateway prints a new code, and the old one stops working.') }}</p>
+          </template>
+          <template v-else>
+            <h2>{{ t('Who can set this up?') }}</h2>
+            <p>{{ t('For one hour after the gateway first starts, the first person here becomes its owner. That is you, if you just deployed it.') }}</p>
+            <p class="muted">{{ t('After that hour, the setup code from the server log is needed.') }}</p>
+          </template>
         </template>
         <template v-else>
           <h2>{{ t('This gateway') }}</h2>

@@ -7,7 +7,8 @@ export type ModelStatus = 'pending' | 'active' | 'retired'
 export type KeyStatus = 'active' | 'draining' | 'retired'
 export type CallStatus = 'ok' | 'rejected' | 'failed' | 'aborted'
 
-export interface UserRow { id: string; email: string; name: string; role: Role; created_at: number; disabled_at: number | null }
+export interface UserRow { id: string; email: string; name: string; role: Role; created_at: number; disabled_at: number | null; password_hash: string | null }
+export interface InstanceRow { id: number; created_at: number; master_key: string | null }
 
 export interface SessionRow { id_hash: string; user_id: string; created_at: number; expires_at: number }
 export interface LoginCodeRow {
@@ -152,6 +153,7 @@ export interface DB {
   user_grants: UserGrantRow
   local_usage: LocalUsageRow
   cli_logins: CliLoginRow
+  instance: InstanceRow
 }
 
 export type Db = Kysely<DB>

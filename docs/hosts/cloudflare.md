@@ -2,7 +2,14 @@
 
 ## One click
 
-Click the **Deploy to Cloudflare** button in the README. Paste a master key made with `openssl rand -base64 32` when asked, then open the Worker's address with `/admin` added (for example `https://ai-gateway.<you>.workers.dev/admin`) and follow the setup wizard. The setup code is printed in the Worker's log (Workers > your Worker > Logs).
+1. Click **Deploy to Cloudflare** in the README.
+2. On Cloudflare's page, keep the suggested settings and click **Deploy**. Nothing needs to be typed.
+3. When Cloudflare says the Worker is live, click **Visit**. The dashboard opens.
+4. Fill in your name, your email and a password. **Suggest a strong password** makes one; save it in your password manager. You are now the owner.
+
+Do step 4 within an hour of deploying. For one hour after its first start, the first person who opens the dashboard becomes the owner. After that hour, the dashboard asks for the setup code printed in the Worker's log (Workers > your Worker > Logs).
+
+The gateway makes its own master key on its first start and keeps it in the D1 database. To keep the master key apart from the data, set your own before the first start, as in step 4 of "Steps by hand".
 
 ---
 
@@ -52,7 +59,7 @@ All commands run from the repository root, where `wrangler.jsonc` is.
 
    You do not make tables. The Worker creates them on its first request.
 
-4. Make the master key and store it as a Worker secret. The master key protects the provider keys you add later.
+4. Optional: make your own master key and store it as a Worker secret. The master key protects the provider keys you add later. Without this step, the gateway makes one on its first start and keeps it in D1, next to the data it protects.
 
    ```
    openssl rand -base64 32

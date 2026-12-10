@@ -5,6 +5,7 @@ import { SOURCES } from './catalog/sources'
 import { parseOpenRouterModels } from './catalog/sources/openrouter'
 import { getJson, type CatalogSource } from './catalog/sources/types'
 import { ensureSetupCode } from './admin/signin'
+import { ensureInstance } from './instance'
 import { createApp } from './app'
 import { dashboardFromDir, pickSender } from './boot'
 import { FAKE_PROVIDER_PORT, readConfig } from './config'
@@ -72,7 +73,9 @@ const deps: Deps = {
   defer: (p) => { work.add(p) },
 }
 
-// While no user exists, the first admin is created with a one-time code. It is printed here and nowhere else.
+// The first start opens one hour to claim the gateway in the browser with no code.
+await ensureInstance(db, Date.now())
+// While no user exists, the first admin can also be created with a one-time code. It is printed here and nowhere else.
 const setupCode = await ensureSetupCode(deps)
 if (setupCode) console.log(`Setup code: ${setupCode} (open ${config.publicUrl ?? `http://localhost:${config.port}`}/admin to finish setup)`)
 

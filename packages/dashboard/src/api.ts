@@ -101,9 +101,10 @@ export interface User { id: string; email: string; name: string; role: Role }
 
 export interface GatewayState {
   needsSetup: boolean
+  setupNeedsCode: boolean
   signedIn: boolean
   user?: User
-  signIn: { email: boolean; emailDelivery: boolean; oidc: string[] }
+  signIn: { email: boolean; emailDelivery: boolean; password: boolean; oidc: string[] }
 }
 
 export interface ProviderKey {

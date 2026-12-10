@@ -2,6 +2,7 @@ import { escapeHtml } from '../alerts/message'
 import type { Db } from '../db/types'
 import type { Deps } from '../pipeline'
 import { hashToken } from '../tokens'
+import { verifyPassword } from './password'
 import { normalizeCode, normalizeEmail, randomCode, randomValue } from './session'
 
 // One-time codes: the setup code for the first admin, and sign-in codes sent by email.
@@ -127,6 +128,24 @@ export async function useSigninCode(deps: CodeDeps, typedEmail: string, typedCod
     return null
   }
   const user = await deps.db.selectFrom('users').select(['id', 'disabled_at']).where('email', '=', email).executeTakeFirst()
+  return user && user.disabled_at === null ? user.id : null
+}
+
+/**
+ * Checks an email and password. Returns the user id, or null. Wrong tries count with wrong sign-in
+ * codes, so the same 5-tries limit covers both ways in. An unknown email takes as long as a wrong password.
+ */
+export async function usePassword(deps: CodeDeps, typedEmail: string, password: string): Promise<string | null> {
+  const email = normalizeEmail(typedEmail)
+  const now = deps.now()
+  const wrong = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
+    .where('email', '=', email).where('purpose', '=', 'wrong_try').where('created_at', '>', now - SIGNIN_CODE_TTL_MS).executeTakeFirst()
+  if (Number(wrong?.n ?? 0) >= MAX_WRONG_TRIES) return null
+  const user = await deps.db.selectFrom('users').select(['id', 'disabled_at', 'password_hash']).where('email', '=', email).executeTakeFirst()
+  if (!(await verifyPassword(password, user?.password_hash ?? null))) {
+    if (user) await deps.db.insertInto('login_codes').values({ code_hash: await hashToken(`wrong:${crypto.randomUUID()}`), email, purpose: 'wrong_try', data: null, created_at: now, expires_at: now + SIGNIN_CODE_TTL_MS, used_at: null }).execute()
+    return null
+  }
   return user && user.disabled_at === null ? user.id : null
 }
 

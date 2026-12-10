@@ -205,7 +205,7 @@ export async function createUser(db: Db, input: { email: string; name: string; r
   if (await db.selectFrom('users').select('id').where('email', '=', input.email).executeTakeFirst()) {
     throw fail('conflict', `A user with the email ${input.email} exists.`, 'Edit that user instead.')
   }
-  const row: UserRow = { id: crypto.randomUUID(), email: input.email, name: input.name, role: input.role, created_at: now, disabled_at: null }
+  const row: UserRow = { id: crypto.randomUUID(), email: input.email, name: input.name, role: input.role, created_at: now, disabled_at: null, password_hash: null }
   await db.insertInto('users').values(row).execute()
   return publicUserRow(row)
 }

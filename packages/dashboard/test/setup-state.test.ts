@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CatalogModel, GatewayState, GatewayToken, LogRow, Namespace, ProviderKey } from '../src/api'
 import { loadSetupInput, setupProgress, type SetupInput } from '../src/setup-state'
 
-const fresh: GatewayState = { needsSetup: true, signedIn: false, signIn: { email: true, emailDelivery: false, oidc: [] } }
+const fresh: GatewayState = { needsSetup: true, setupNeedsCode: true, signedIn: false, signIn: { email: true, emailDelivery: false, password: false, oidc: [] } }
 const admin: GatewayState = {
-  needsSetup: false, signedIn: true, user: { id: 'u1', email: 'mira@example.com', name: 'Mira Okafor', role: 'admin' },
-  signIn: { email: true, emailDelivery: false, oidc: [] },
+  needsSetup: false, setupNeedsCode: false, signedIn: true, user: { id: 'u1', email: 'mira@example.com', name: 'Mira Okafor', role: 'admin' },
+  signIn: { email: true, emailDelivery: false, password: false, oidc: [] },
 }
 const key = (over: Partial<ProviderKey> = {}): ProviderKey => ({ id: 'k1', provider: 'openrouter', label: 'main', last4: '4f2a', status: 'active', drain_until: null, created_at: 1, ...over })
 const model = (id: string, status: string): CatalogModel => ({

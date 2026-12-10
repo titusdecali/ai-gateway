@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { getRequestListener } from '@hono/node-server'
 import { buildOidcClients } from './admin/oidc'
 import { ensureSetupCodeIfNoneLive } from './admin/signin'
+import { ensureInstance } from './instance'
 import { createApp } from './app'
 import { dashboardFromDir, pickSender } from './boot'
 import { readConfig } from './config'
@@ -40,6 +41,8 @@ async function start(): Promise<Ready> {
     oidc: config.publicUrl ? buildOidcClients(config.oidc, config.publicUrl) : {},
     defer: (p) => { work.add(p) },
   }
+  // The first start opens one hour to claim the gateway in the browser with no code.
+  await ensureInstance(db, Date.now())
   const setupCode = await ensureSetupCodeIfNoneLive(deps)
   if (setupCode) console.log(`Setup code: ${setupCode} (open ${config.publicUrl ?? 'your Vercel URL'}/admin to finish setup)`)
   const app = createApp(deps, {

@@ -1,2 +1,2 @@
-# Required. 32 random bytes in base64. Make one with: openssl rand -base64 32
-GW_MASTER_KEY=
+# The one-click deploy asks for no secrets. The gateway makes its own master key on its first start.
+# Optional: set GW_MASTER_KEY as a Worker secret to keep that key apart from the database. See docs/hosts/cloudflare.md.

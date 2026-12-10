@@ -14,7 +14,7 @@ It runs on Docker, a plain VM, Railway, Vercel, Cloudflare Workers, and the big 
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/titusdecali/ai-gateway)
 
-Deploys the gateway, dashboard and a D1 database to your Cloudflare account. See [docs/hosts/cloudflare.md](docs/hosts/cloudflare.md).
+Deploys the gateway, dashboard and a D1 database to your Cloudflare account. Nothing to type: click Deploy, then Visit, then create your owner account. See [docs/hosts/cloudflare.md](docs/hosts/cloudflare.md).
 
 ## Quick start (about 15 minutes, with Docker)
 

@@ -7,6 +7,8 @@ import { makeDeps, seed } from './helpers'
 
 afterEach(() => { vi.restoreAllMocks() })
 
+const PW = 'correct horse battery'
+
 const setup = async () => {
   const ctx = await makeDeps()
   await seed(ctx.deps)
@@ -17,7 +19,7 @@ const setup = async () => {
 test('state when nobody is signed in', async () => {
   const { deps } = await setup()
   const body = await (await client(deps).get('/state')).json()
-  expect(body).toEqual({ needsSetup: false, signedIn: false, signIn: { email: true, emailDelivery: true, oidc: [] } })
+  expect(body).toEqual({ needsSetup: false, setupNeedsCode: false, signedIn: false, signIn: { email: true, password: true, emailDelivery: true, oidc: [] } })
 })
 
 test('email sign-in: one email with a code, the code gives a session, and the cookie has the right flags', async () => {
@@ -225,15 +227,15 @@ test('setup: state, a wrong code, the right code once, then closed', async () =>
   const code = await ensureSetupCode(deps)
   expect(code).toMatch(/^[A-HJ-KM-NP-Z2-9]{4}-[A-HJ-KM-NP-Z2-9]{4}$/)
   expect((await (await client(deps).get('/state')).json() as any).needsSetup).toBe(true)
-  const wrong = await client(deps).post('/setup', { code: 'AAAA-AAAA', email: 'root@example.com', name: 'Root' })
+  const wrong = await client(deps).post('/setup', { code: 'AAAA-AAAA', email: 'root@example.com', name: 'Root', password: PW })
   expect(wrong.status).toBe(403)
   expect(await deps.db.selectFrom('users').selectAll().execute()).toEqual([])
   const c = client(deps)
-  const ok = await c.post('/setup', { code: code!.toLowerCase(), email: 'Root@Example.com', name: 'Root' })
+  const ok = await c.post('/setup', { code: code!.toLowerCase(), email: 'Root@Example.com', name: 'Root', password: PW })
   expect(ok.status).toBe(200)
   expect((await ok.json() as any).user).toMatchObject({ email: 'root@example.com', name: 'Root', role: 'admin' })
   expect(await (await c.get('/me')).json()).toMatchObject({ user: { email: 'root@example.com', role: 'admin' } })
-  const again = await client(deps).post('/setup', { code: code!, email: 'x@example.com', name: 'X' })
+  const again = await client(deps).post('/setup', { code: code!, email: 'x@example.com', name: 'X', password: PW })
   expect(again.status).toBe(409)
   expect((await again.json() as any).error.code).toBe('setup_done')
   expect(await ensureSetupCode(deps)).toBeNull()
@@ -244,21 +246,21 @@ test('setup: a new code replaces the old one, and an expired code fails', async 
   const { deps, advance } = await makeDeps()
   const first = await ensureSetupCode(deps)
   const second = await ensureSetupCode(deps)
-  expect((await client(deps).post('/setup', { code: first!, email: 'a@example.com', name: 'A' })).status).toBe(403)
+  expect((await client(deps).post('/setup', { code: first!, email: 'a@example.com', name: 'A', password: PW })).status).toBe(403)
   advance(24 * 60 * 60 * 1000 + 1)
-  expect((await client(deps).post('/setup', { code: second!, email: 'a@example.com', name: 'A' })).status).toBe(403)
+  expect((await client(deps).post('/setup', { code: second!, email: 'a@example.com', name: 'A', password: PW })).status).toBe(403)
   expect(await deps.db.selectFrom('login_codes').select('code_hash').where('purpose', '=', 'setup').execute()).toHaveLength(1)
 })
 
 test('the setup code is dead after 10 wrong tries', async () => {
   const { deps } = await makeDeps()
   const code = await ensureSetupCode(deps)
-  for (let i = 0; i < 10; i++) expect((await client(deps).post('/setup', { code: 'AAAA-AAAA', email: 'a@example.com', name: 'A' })).status).toBe(403)
-  expect((await client(deps).post('/setup', { code: code!, email: 'a@example.com', name: 'A' })).status).toBe(403)
+  for (let i = 0; i < 10; i++) expect((await client(deps).post('/setup', { code: 'AAAA-AAAA', email: 'a@example.com', name: 'A', password: PW })).status).toBe(403)
+  expect((await client(deps).post('/setup', { code: code!, email: 'a@example.com', name: 'A', password: PW })).status).toBe(403)
   expect(await deps.db.selectFrom('users').selectAll().execute()).toEqual([])
   // A restart makes a new code and clears the count.
   const fresh = await ensureSetupCode(deps)
-  expect((await client(deps).post('/setup', { code: fresh!, email: 'a@example.com', name: 'A' })).status).toBe(200)
+  expect((await client(deps).post('/setup', { code: fresh!, email: 'a@example.com', name: 'A', password: PW })).status).toBe(200)
 })
 
 test('wrong codes for an unknown email add no rows', async () => {
@@ -314,7 +316,7 @@ test('an entry that starts often leaves a live setup code alone', async () => {
   const first = await ensureSetupCodeIfNoneLive(deps)
   expect(first).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
   expect(await ensureSetupCodeIfNoneLive(deps)).toBeNull()
-  expect((await client(deps).post('/setup', { code: first!, email: 'a@example.com', name: 'A' })).status).toBe(200)
+  expect((await client(deps).post('/setup', { code: first!, email: 'a@example.com', name: 'A', password: PW })).status).toBe(200)
   // After setup there is nothing to make. With a dead code and no user, a new one is made.
   const other = await makeDeps()
   const code = await ensureSetupCodeIfNoneLive(other.deps)

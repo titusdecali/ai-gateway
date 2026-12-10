@@ -87,7 +87,8 @@ export async function sessionUser(db: Db, c: Context, now: number): Promise<User
   const session = await db.selectFrom('sessions').select(['user_id', 'expires_at']).where('id_hash', '=', await hashToken(value)).executeTakeFirst()
   if (!session || session.expires_at <= now) return null
   const user = await db.selectFrom('users').selectAll().where('id', '=', session.user_id).executeTakeFirst()
-  return user && user.disabled_at === null ? user : null
+  // The password hash never travels with the signed-in user.
+  return user && user.disabled_at === null ? { ...user, password_hash: null } : null
 }
 
 /** Route guard. Puts the user in `c.var.user`. No session is 401. A role that is too low is 403. */

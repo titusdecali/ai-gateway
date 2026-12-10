@@ -6,7 +6,9 @@ import { AdminInputError } from '../catalog/admin'
 import { describeError, errorBody, fail, GatewayError } from '../errors'
 import type { Deps } from '../pipeline'
 import { csrfGuard, endSession, normalizeEmail, publicUser, readBody, requireRole, sessionUser, startSession, type AdminEnv } from './session'
-import { createOidcState, enabledUserIdByEmail, needsSetup, sendSigninCode, useOidcState, useSetupCode, useSigninCode } from './signin'
+import { openClaimWindow } from '../instance'
+import { hashPassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from './password'
+import { createOidcState, enabledUserIdByEmail, needsSetup, sendSigninCode, useOidcState, usePassword, useSetupCode, useSigninCode } from './signin'
 
 // Admin request bodies are small forms. 1 MB is far more than any of them needs.
 const MAX_ADMIN_BODY_BYTES = 1024 * 1024
@@ -14,9 +16,12 @@ const MAX_ADMIN_BODY_BYTES = 1024 * 1024
 const email = z.string().min(3).max(200).regex(/^[^@\s,;<>"()]+@[^@\s,;<>"()]+\.[^@\s,;<>"()]+$/, 'not an email address')
 const noControlChars = /^[^\x00-\x1f\x7f]*$/
 const personName = z.string().min(1).max(100).regex(noControlChars, 'must not hold control characters')
+const newPassword = z.string().min(MIN_PASSWORD_LENGTH, `must be at least ${MIN_PASSWORD_LENGTH} characters`).max(MAX_PASSWORD_LENGTH)
 
 // Ties a single sign-on to the browser that started it.
 const OIDC_COOKIE = 'gw_oidc'
+
+const countUsers = async (deps: Pick<Deps, 'db'>) => Number((await deps.db.selectFrom('users').select((eb) => eb.fn.countAll().as('n')).executeTakeFirst())?.n ?? 0)
 
 /** Other route files register through this, so each one gets the guards above them. */
 export type AdminApp = Hono<AdminEnv>
@@ -44,24 +49,45 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
   // What the dashboard needs before anyone is signed in.
   app.get('/state', async (c) => {
     const user = await sessionUser(deps.db, c, deps.now())
+    const setup = await needsSetup(deps.db)
     return c.json({
-      needsSetup: await needsSetup(deps.db),
+      needsSetup: setup,
+      // In the first hour after the first start, the person who deployed claims the gateway with no code.
+      setupNeedsCode: setup && !(await openClaimWindow(deps.db, deps.now())),
       signedIn: user !== null,
       ...(user ? { user: publicUser(user) } : {}),
-      signIn: { email: true, emailDelivery: deps.email !== null && deps.emailFrom !== null, oidc: deps.oidc ? Object.keys(deps.oidc) : [] },
+      signIn: { email: true, password: true, emailDelivery: deps.email !== null && deps.emailFrom !== null, oidc: deps.oidc ? Object.keys(deps.oidc) : [] },
     })
   })
 
   app.post('/setup', async (c) => {
-    const body = await readBody(c, z.strictObject({ code: z.string().min(1).max(40), email, name: personName }))
+    const body = await readBody(c, z.strictObject({ code: z.string().max(40).optional(), email, name: personName, password: newPassword }))
     if (!(await needsSetup(deps.db))) throw fail('setup_done', 'Setup is already done.', 'Sign in at /admin.')
-    if (!(await useSetupCode(deps, body.code))) {
-      throw fail('forbidden', 'The setup code is not right, or it has expired.', 'Read the newest "Setup code" line in the server log. Restart the server for a fresh code.')
+    const code = body.code?.trim() ?? ''
+    if (code === '' ? !(await openClaimWindow(deps.db, deps.now())) : !(await useSetupCode(deps, code))) {
+      throw fail('forbidden', code === '' ? 'This gateway was started more than an hour ago, so it needs the setup code.' : 'The setup code is not right, or it has expired.',
+        'Read the newest "Setup code" line in the server log. Restart the server for a fresh code.')
     }
     const id = crypto.randomUUID()
-    await deps.db.insertInto('users').values({ id, email: normalizeEmail(body.email), name: body.name, role: 'admin', created_at: deps.now(), disabled_at: null }).execute()
+    const created = await deps.db.insertInto('users')
+      .values({ id, email: normalizeEmail(body.email), name: body.name, role: 'admin', created_at: deps.now(), disabled_at: null, password_hash: await hashPassword(body.password) })
+      // Two people claiming in the same moment: only the first insert makes a user while the table is empty.
+      .onConflict((oc) => oc.column('email').doNothing()).executeTakeFirst()
+    if (Number(created.numInsertedOrUpdatedRows ?? 0) === 0 || (await countUsers(deps)) > 1) {
+      await deps.db.deleteFrom('users').where('id', '=', id).execute()
+      if (await needsSetup(deps.db)) throw fail('conflict', 'Someone else tried to set up this gateway at the same moment.', 'Try again.')
+      throw fail('setup_done', 'Setup is already done.', 'Sign in at /admin.')
+    }
     await startSession(deps, c, id)
     return c.json({ ok: true, user: { id, email: normalizeEmail(body.email), name: body.name, role: 'admin' } })
+  })
+
+  app.post('/signin/password', async (c) => {
+    const body = await readBody(c, z.strictObject({ email, password: z.string().min(1).max(MAX_PASSWORD_LENGTH) }))
+    const userId = await usePassword(deps, body.email, body.password)
+    if (!userId) throw fail('forbidden', 'The email or password is not right.', 'Try again. After 5 wrong tries, wait 10 minutes.')
+    await startSession(deps, c, userId)
+    return c.json({ ok: true })
   })
 
   app.post('/signin/email', async (c) => {

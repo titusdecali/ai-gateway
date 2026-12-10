@@ -38,6 +38,7 @@ export default {
   // Setup page
   'Set up this gateway': '게이트웨이 초기 설정',
   'Five steps, from the setup code to a first call.': '설정 코드부터 첫 호출까지 다섯 단계입니다.',
+  'Five steps, from your account to a first call.': '계정 만들기부터 첫 호출까지 다섯 단계입니다.',
   'The gateway is set up. Calls with your token are logged and counted.': '게이트웨이 설정이 끝났습니다. 토큰으로 보낸 호출은 로그에 기록되고 집계됩니다.',
   '{done} of 5 steps done. Next: {next}.': '5단계 중 {done}단계를 마쳤습니다. 다음: {next}.',
   'The setup state could not be read.': '설정 상태를 읽지 못했습니다.',
@@ -76,6 +77,16 @@ export default {
   'Your email': '이메일',
   'Claim and sign in': '등록하고 로그인',
   'You become the first admin.': '첫 관리자가 됩니다.',
+  'You become the owner and first admin.': '소유자와 첫 관리자가 됩니다.',
+  'At least 10 characters. Your browser can save it for you.': '최소 10자입니다. 브라우저가 저장해 둘 수 있습니다.',
+  'Suggest a strong password': '강력한 비밀번호 추천',
+  'Copy password': '비밀번호 복사',
+  'Save this password in your password manager now. You sign in with your email and this password.': '지금 비밀번호 관리자에 이 비밀번호를 저장하세요. 이메일과 이 비밀번호로 로그인합니다.',
+  'Enter a password.': '비밀번호를 입력하세요.',
+  'Use at least 10 characters.': '최소 10자를 사용하세요.',
+  'Who can set this up?': '누가 설정할 수 있나요?',
+  'For one hour after the gateway first starts, the first person here becomes its owner. That is you, if you just deployed it.': '게이트웨이가 처음 시작된 후 1시간 동안 여기서 첫 번째로 들어온 사람이 소유자가 됩니다. 방금 배포하셨다면 그분은 귀하입니다.',
+  'After that hour, the setup code from the server log is needed.': '그후에는 서버 로그의 설정 코드가 필요합니다.',
 
   // Step 2
   'Choose the provider this key is for.': '이 키를 사용할 제공업체를 선택하세요.',
@@ -164,8 +175,12 @@ export default {
   'Sign-in code': '로그인 코드',
   'Use another email': '다른 이메일 사용',
   'Send a new code': '새 코드 보내기',
-
-  // Settings
+  'Enter your password.': '비밀번호를 입력하세요.',
+  'Sign in with your email and password.': '이메일과 비밀번호로 로그인하세요.',
+  'Sign in with an email code instead': '이메일 코드로 로그인',
+  'Sign in with a password instead': '비밀번호로 로그인',
+  'or with your email': '또는 이메일로',
+  'Password': '비밀번호',
   'The settings did not load.': '설정을 불러오지 못했습니다.',
   'Try again.': '다시 시도하세요.',
   'None': '없음',

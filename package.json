@@ -12,12 +12,5 @@
     "dev:dashboard": "pnpm --filter @ai-gateway/dashboard dev",
     "deploy": "wrangler deploy"
   },
-  "devDependencies": { "wrangler": "^4" },
-  "cloudflare": {
-    "bindings": {
-      "GW_MASTER_KEY": {
-        "description": "Protects the provider keys you add. Make one with `openssl rand -base64 32` and save it in a password manager. Without it, stored keys cannot be read again."
-      }
-    }
-  }
+  "devDependencies": { "wrangler": "^4" }
 }

@@ -10,17 +10,19 @@ import { refreshState, session } from '../session'
 import { providerName } from '../setup-state'
 
 // Sign-in. The screen's question: "How do I get in?"
-// Email, then a one-time code. A button for each sign-in provider the gateway has set up.
+// Password is the default method. A person can switch to email code or OIDC instead.
 // The code lives in this component only, and is cleared once it is used.
 
 const route = useRoute()
 const router = useRouter()
 
-const stage = ref<'email' | 'code'>('email')
+const stage = ref<'password' | 'email' | 'code'>('password')
 const email = ref('')
+const password = ref('')
 const code = ref('')
 const busy = ref(false)
 const emailError = ref<ApiError | null>(null)
+const passwordError = ref<ApiError | null>(null)
 const codeError = ref<ApiError | null>(null)
 const loadError = ref<ApiError | null>(null)
 const resent = ref(false)
@@ -83,6 +85,30 @@ async function onResend() {
   if (!emailError.value) resent.value = true
 }
 
+async function onSignInWithPassword() {
+  passwordError.value = null
+  if (!email.value.trim()) {
+    passwordError.value = new ApiError(0, 'missing', t('Enter your email address.'), '')
+    return
+  }
+  if (!password.value) {
+    passwordError.value = new ApiError(0, 'missing', t('Enter your password.'), '')
+    return
+  }
+  busy.value = true
+  try {
+    await api('/signin/password', { body: { email: email.value.trim(), password: password.value }, handle401: true })
+    password.value = ''
+    await refreshState()
+    const next = typeof route.query.next === 'string' && route.query.next.startsWith('/') ? route.query.next : '/'
+    await router.replace(next)
+  } catch (e) {
+    if (e instanceof ApiError) passwordError.value = e
+  } finally {
+    busy.value = false
+  }
+}
+
 async function onSignIn() {
   codeError.value = null
   if (!code.value.trim()) {
@@ -103,6 +129,17 @@ async function onSignIn() {
   }
 }
 
+function onUseCode() {
+  stage.value = 'email'
+  password.value = ''
+  passwordError.value = null
+}
+
+function onUsePassword() {
+  stage.value = 'password'
+  emailError.value = null
+}
+
 function onOtherEmail() {
   stage.value = 'email'
   code.value = ''
@@ -121,7 +158,8 @@ onMounted(() => { if (!session.state) void load() })
   <GwShell plain>
     <section class="signin">
       <h1>{{ t('Sign in') }}</h1>
-      <p class="sub">{{ stage === 'email' ? deliveryLine : t('Enter the one-time code to finish signing in.') }}</p>
+      <p v-if="stage === 'password'" class="sub" aria-live="polite">{{ t('Sign in with your email and password.') }}</p>
+      <p v-else class="sub" aria-live="polite">{{ stage === 'email' ? deliveryLine : t('Enter the one-time code to finish signing in.') }}</p>
 
       <div v-if="loadError" class="notice" role="alert">
         <p>{{ loadError.message }} {{ loadError.fix }}</p>
@@ -130,12 +168,31 @@ onMounted(() => { if (!session.state) void load() })
 
       <p v-if="providerError" class="notice" role="alert">{{ providerError }}</p>
 
-      <div v-if="oidc.length > 0 && stage === 'email'" class="providers">
+      <div v-if="oidc.length > 0 && stage !== 'code'" class="providers">
         <a v-for="name in oidc" :key="name" class="btn outline" :href="oidcHref(name)">{{ t('Continue with {provider}', { provider: providerName(name) }) }}</a>
-        <p class="or">{{ t('or with an email code') }}</p>
+        <p class="or">{{ t('or with your email') }}</p>
       </div>
 
-      <form v-if="stage === 'email'" class="form" novalidate @submit.prevent="onSendCode">
+      <form v-if="stage === 'password'" class="form" novalidate @submit.prevent="onSignInWithPassword">
+        <GwField v-slot="{ id, describedBy, invalid }" :label="t('Email')" :error="emailError">
+          <input
+            :id="id" v-model="email" class="input" type="email" name="username" autocomplete="username" inputmode="email"
+            required :aria-describedby="describedBy" :aria-invalid="invalid"
+          >
+        </GwField>
+        <GwField v-slot="{ id, describedBy, invalid }" :label="t('Password')" :error="passwordError">
+          <input
+            :id="id" v-model="password" class="input" type="password" name="current-password" autocomplete="current-password"
+            required :aria-describedby="describedBy" :aria-invalid="invalid"
+          >
+        </GwField>
+        <GwButton variant="primary" type="submit" :busy="busy">{{ t('Sign in') }}</GwButton>
+        <div class="links">
+          <button type="button" class="btn ghost" @click="onUseCode">{{ t('Sign in with an email code instead') }}</button>
+        </div>
+      </form>
+
+      <form v-else-if="stage === 'email'" class="form" novalidate @submit.prevent="onSendCode">
         <GwField v-slot="{ id, describedBy, invalid }" :label="t('Email')" :error="emailError">
           <input
             :id="id" v-model="email" class="input" type="email" name="email" autocomplete="email" inputmode="email"
@@ -143,6 +200,9 @@ onMounted(() => { if (!session.state) void load() })
           >
         </GwField>
         <GwButton variant="primary" type="submit" :busy="busy">{{ t('Send code') }}</GwButton>
+        <div class="links">
+          <button type="button" class="btn ghost" @click="onUsePassword">{{ t('Sign in with a password instead') }}</button>
+        </div>
       </form>
 
       <form v-else class="form" novalidate @submit.prevent="onSignIn">

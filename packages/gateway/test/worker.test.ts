@@ -43,7 +43,7 @@ function makeCtx() {
 async function seedD1(env: WorkerEnv) {
   await migrateD1(env.DB)
   const { deps } = await makeDeps()
-  return seed({ ...deps, db: openD1(env.DB), masterKey: await envMasterKey(env.GW_MASTER_KEY) })
+  return seed({ ...deps, db: openD1(env.DB), masterKey: await envMasterKey(env.GW_MASTER_KEY!) })
 }
 
 const call = (w: ReturnType<typeof createWorker>, env: WorkerEnv, ctx: ReturnType<typeof makeCtx>['ctx'], path: string, init?: RequestInit) =>
@@ -136,14 +136,14 @@ test('scheduled runs the jobs', async () => {
   expect(runs.every((r) => r.last_run > 0)).toBe(true)
 })
 
-test('scheduled with a missing master key logs the problem by name and throws nothing', async () => {
+test('scheduled with no master key setting makes the key and runs the jobs', async () => {
   const errors: string[] = []
   vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => { errors.push(a.map(String).join(' ')) })
   const { env } = makeEnv({ GW_MASTER_KEY: '' })
   const { ctx, settle } = makeCtx()
   await createWorker({ fetch: okFetch }).scheduled({ cron: '* * * * *', scheduledTime: Date.now() }, env, ctx)
   await settle()
-  expect(errors.join('\n')).toContain('background jobs failed: Error')
+  expect(errors.join('\n')).not.toContain('background jobs failed')
 })
 
 test('a bad setting gives a 500 that says where to look, and the log has the exact message', async () => {
@@ -158,13 +158,36 @@ test('a bad setting gives a 500 that says where to look, and the log has the exa
   expect(errors.join('\n')).toContain('PUBLIC_URL must be')
 })
 
-test('a missing master key is reported by name, and the key value is never printed', async () => {
-  const errors: string[] = []
-  vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => { errors.push(a.map(String).join(' ')) })
-  const { env } = makeEnv({ GW_MASTER_KEY: '' })
-  const res = await call(createWorker({ fetch: okFetch }), env, makeCtx().ctx, '/healthz')
-  expect(res.status).toBe(500)
-  expect(errors.join('\n')).toContain('GW_MASTER_KEY')
+test('with no master key setting, the gateway makes one key, keeps it in D1, and every copy uses it', async () => {
+  const { env, d1 } = makeEnv({ GW_MASTER_KEY: undefined })
+  const logs: string[] = []
+  vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')) })
+  // Two copies of the Worker start at the same moment.
+  const [a, b] = await Promise.all([call(createWorker({ fetch: okFetch }), env, makeCtx().ctx, '/healthz'), call(createWorker({ fetch: okFetch }), env, makeCtx().ctx, '/healthz')])
+  expect([a.status, b.status]).toEqual([200, 200])
+  const rows = await openD1(d1).selectFrom('instance').selectAll().execute()
+  expect(rows).toHaveLength(1)
+  expect(rows[0]!.master_key).toMatch(/^[A-Za-z0-9+/]{43}=$/)
+  // The key is never printed.
+  expect(logs.join('\n')).not.toContain(rows[0]!.master_key!)
+})
+
+test('a GW_MASTER_KEY setting is used, and no key is stored in D1', async () => {
+  const { env, d1 } = makeEnv()
+  expect((await call(createWorker({ fetch: okFetch }), env, makeCtx().ctx, '/healthz')).status).toBe(200)
+  const rows = await openD1(d1).selectFrom('instance').selectAll().execute()
+  expect(rows).toHaveLength(1)
+  expect(rows[0]!.master_key).toBeNull()
+})
+
+test('a browser at the bare address goes to the dashboard; a program gets JSON', async () => {
+  const { env } = makeEnv()
+  const w = createWorker({ fetch: okFetch })
+  const page = await w.fetch(new Request('https://gw.example.com/', { headers: { accept: 'text/html,application/xhtml+xml' } }), env, makeCtx().ctx)
+  expect(page.status).toBe(302)
+  expect(page.headers.get('location')).toBe('/admin')
+  const api = await w.fetch(new Request('https://gw.example.com/', { headers: { accept: 'application/json' } }), env, makeCtx().ctx)
+  expect(api.status).toBe(404)
 })
 
 test('SMTP_URL is ignored with a warning, because Workers cannot open SMTP connections', async () => {

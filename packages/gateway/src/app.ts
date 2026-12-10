@@ -94,6 +94,9 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
   app.get('/v1/models', (c) => listModels(deps, c.req.header('authorization')))
   app.get('/v1/tiers', (c) => listTiers(deps, c.req.header('authorization'), c.req.query('namespace')))
 
+  // A person who opens the bare address (Cloudflare's "Visit" button does) lands on the dashboard. Programs still get JSON.
+  app.get('/', (c, next) => ((c.req.header('accept') ?? '').includes('text/html') ? c.redirect('/admin', 302) : next()))
+
   // The admin API has its own guards and its own error handling.
   app.route('/admin/api', createAdminApp(deps, [...(options.adminRoutes ?? []), ...defaultAdminRoutes(deps)]))
   mountDashboard(app, options.dashboard)

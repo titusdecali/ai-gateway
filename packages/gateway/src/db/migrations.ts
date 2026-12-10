@@ -132,4 +132,14 @@ export const MIGRATIONS: { id: string; statements: string[] }[] = [
       `CREATE INDEX cli_logins_user_code ON cli_logins (user_code)`,
     ],
   },
+  {
+    id: '0007_easy_setup',
+    statements: [
+      // One row (id 1). created_at is the first start, which opens the window to claim the gateway without a code.
+      // master_key is set only on Workers started without GW_MASTER_KEY: the gateway made its own key.
+      `CREATE TABLE instance (id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, master_key TEXT)`,
+      // A PBKDF2 hash. Null for people who sign in with an email code or a sign-in provider only.
+      `ALTER TABLE users ADD COLUMN password_hash TEXT`,
+    ],
+  },
 ]

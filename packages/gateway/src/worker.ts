@@ -11,6 +11,7 @@ import { openD1, type D1Like } from './db/d1'
 import { migrateD1 } from './db/migrate-d1'
 import type { Db } from './db/types'
 import { pickHttpSender } from './email/index'
+import { ensureInstance } from './instance'
 import { runJobs, type JobDeps } from './jobs'
 import type { Deps } from './pipeline'
 import { PROVIDERS } from './providers'
@@ -23,7 +24,8 @@ export interface WorkerEnv {
   DB: D1Like
   /** The built dashboard, from the `assets` setting in wrangler.jsonc. */
   ASSETS: { fetch(request: Request): Promise<Response> }
-  GW_MASTER_KEY: string
+  /** Optional on Workers. Without it, the gateway makes its own key on the first start and keeps it in D1. */
+  GW_MASTER_KEY?: string
   [setting: string]: unknown
 }
 
@@ -57,6 +59,8 @@ export function createWorker(options: WorkerOptions = {}) {
   // What a copy of the Worker keeps between requests. Only finished values, never a pending promise:
   // a request must not wait on work that another request started.
   let migrated = false
+  let instanceReady = false
+  let ownKey: string | null = null
   let master: { spec: string; key: MasterKey } | null = null
   let warnedSmtp = false
 
@@ -64,6 +68,21 @@ export function createWorker(options: WorkerOptions = {}) {
     // Settings are the string values. The DB and ASSETS bindings are objects.
     const strings: Record<string, string | undefined> = {}
     for (const [k, v] of Object.entries(env)) if (typeof v === 'string') strings[k] = v
+
+    if (!migrated) {
+      const applied = await migrateD1(env.DB)
+      if (applied > 0) console.log(`Applied ${applied} database migration(s).`)
+      migrated = true
+    }
+    const db = openD1(env.DB)
+    // A one-click deploy asks for nothing, so the gateway makes its own master key on the first start.
+    // It lives in D1 next to the data. Setting GW_MASTER_KEY (or a KMS key) keeps it apart; see docs/hosts/cloudflare.md.
+    if (!instanceReady) {
+      ownKey = (await ensureInstance(db, now(), { makeMasterKey: !strings.GW_MASTER_KEY })).masterKey
+      instanceReady = true
+    }
+    if (!strings.GW_MASTER_KEY && ownKey) strings.GW_MASTER_KEY = ownKey
+
     // readConfig also wants DATABASE_URL, which a Worker does not have. The D1 binding stands in for it.
     const config = readConfig({ ...strings, DATABASE_URL: 'sqlite:d1' })
     if (!config.ok) throw new Error(config.message)
@@ -77,12 +96,6 @@ export function createWorker(options: WorkerOptions = {}) {
     }
     const email = pickHttpSender({ resendApiKey: config.email.resendApiKey, postmarkServerToken: config.email.postmarkServerToken, ses: config.email.ses }, doFetch)
 
-    if (!migrated) {
-      const applied = await migrateD1(env.DB)
-      if (applied > 0) console.log(`Applied ${applied} database migration(s).`)
-      migrated = true
-    }
-    const db = openD1(env.DB)
     const deps: Deps = {
       db, masterKey: master.key, fetch: doFetch, now, providers: PROVIDERS, email, publicUrl: config.publicUrl, emailFrom: config.emailFrom,
       oidc: config.publicUrl ? buildOidcClients(config.oidc, config.publicUrl) : {},
