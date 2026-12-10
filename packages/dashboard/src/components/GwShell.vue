@@ -193,7 +193,12 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
   .topbar { width: calc(100% - 32px); }
   .topbar .host { display: none; }
   /* The name stays so the person can see who is signed in. It is cut short if needed. */
-  .who .person { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The product name never shrinks. The person's name takes what is left and is cut short. */
+  .topbar .brand { flex: none; }
+  .topbar { gap: 12px; }
+  .who { flex: 1 1 auto; justify-content: flex-end; gap: 4px; }
+  .who .person { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .who .btn { flex: none; }
   .column { width: calc(100% - 32px); padding-top: 16px; }
 }
 </style>

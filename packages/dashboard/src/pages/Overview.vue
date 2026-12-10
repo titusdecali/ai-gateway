@@ -593,4 +593,7 @@ td { vertical-align: top; padding-top: 8px; padding-bottom: 8px; }
 @media (max-width: 480px) {
   .headline { flex-direction: column; align-items: stretch; gap: 16px; }
 }
+@media (max-width: 640px) {
+  .chart-tools { flex-wrap: wrap; row-gap: 8px; }
+}
 </style>

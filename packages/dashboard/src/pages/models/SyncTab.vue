@@ -46,12 +46,12 @@ const columns = computed<GwColumn<Row>[]>(() => [
   { key: 'added', label: t('Added'), numeric: true, format: (r) => (r.added === null ? DASH : count(r.added)) },
   { key: 'updated', label: t('Updated'), numeric: true, format: (r) => (r.updated === null ? DASH : count(r.updated)) },
   { key: 'retired', label: t('Retired'), numeric: true, format: (r) => (r.retired === null ? DASH : count(r.retired)) },
-  { key: 'auto', label: t('Allow new models'), width: '190px' },
+  { key: 'auto', label: t('Allow new models'), width: '190px', phone: 'main' },
 ])
 
 const emptyText = computed(() => (sync.data.value?.lastSync
-  ? t('The last run found no provider key to sync. Add a provider key under Access, then press Sync now.')
-  : t('No provider has run yet. Add a provider key under Access, then press Sync now.')))
+  ? t('The last update found no provider key. Add a provider key under Access, then press Update now.')
+  : t('The model list has not been updated yet. Add a provider key under Access, then press Update now.')))
 const lastTime = computed(() => sync.data.value?.lastSync?.time ?? null)
 const feedOn = computed(() => (sync.data.value?.scoreFeed ?? 'off') !== 'off')
 
@@ -118,17 +118,17 @@ function syncFailureText(error: string | null): string {
 </script>
 
 <template>
-  <section :aria-label="t('Sync')">
+  <section :aria-label="t('Updates')">
     <div class="sync-head">
       <div>
         <h2 class="block-title">{{ t('Model list update') }}</h2>
         <p class="muted" role="status" aria-live="polite">
           <template v-if="sync.loading.value && !sync.data.value">{{ t('Loading the last run.') }}</template>
           <template v-else-if="lastTime !== null">{{ t('Last run {time}. It runs every 6 hours by itself.', { time: shortTime(lastTime) }) }}</template>
-          <template v-else>{{ t('It has not run yet. It runs every 6 hours by itself, or press Sync now.') }}</template>
+          <template v-else>{{ t('It has not run yet. It runs every 6 hours by itself, or press Update now.') }}</template>
         </p>
       </div>
-      <GwButton v-if="isAdmin" variant="primary" :busy="running" @click="onSyncNow">{{ t('Sync now') }}</GwButton>
+      <GwButton v-if="isAdmin" variant="primary" :busy="running" @click="onSyncNow">{{ t('Update now') }}</GwButton>
     </div>
 
     <p v-if="runError" class="form-error" role="alert">{{ runError.message }} <span class="fix">{{ runError.fix }}</span></p>
@@ -162,7 +162,7 @@ function syncFailureText(error: string | null): string {
     <div class="pair-grid">
       <div class="panel">
         <h2 class="block-title">{{ t('New models') }}</h2>
-        <p class="muted block-text">{{ t("A model the sync finds starts as not allowed, and no call uses it. Turn a provider's switch on to allow its new models as they appear. A model with no known price always waits.") }}</p>
+        <p class="muted block-text">{{ t("A new model in the list starts as not allowed, and no call uses it. Turn a provider's switch on to allow its new models as they appear. A model with no known price always waits.") }}</p>
       </div>
       <div class="panel feed">
         <h2 class="block-title">{{ t('Quality scores') }}</h2>

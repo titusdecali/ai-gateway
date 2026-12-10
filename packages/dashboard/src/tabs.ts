@@ -17,7 +17,7 @@ const ACCESS_TABS: TabDef[] = [
 const MODELS_TABS: TabDef[] = [
   { id: 'tiers', label: 'Model choice', roles: STAFF },
   { id: 'catalog', label: 'Model list', roles: STAFF },
-  { id: 'sync', label: 'Sync', roles: STAFF },
+  { id: 'sync', label: 'Updates', roles: STAFF },
 ]
 
 export const accessTabsFor = (role: Role): TabDef[] => ACCESS_TABS.filter((t) => t.roles.includes(role))

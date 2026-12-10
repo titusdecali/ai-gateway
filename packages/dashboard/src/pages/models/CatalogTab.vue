@@ -43,7 +43,7 @@ const columns = computed<GwColumn<CatalogRow>[]>(() => [
   { key: 'status', label: t('Status'), phone: 'main' },
   { key: 'inputPrice', label: t('Input, per 1M tokens'), numeric: true, format: (r) => money(r.inputPrice) },
   { key: 'outputPrice', label: t('Output, per 1M tokens'), numeric: true, format: (r) => money(r.outputPrice) },
-  { key: 'contextWindow', label: t('Context'), numeric: true, format: (r) => (r.contextWindow === null ? DASH : count(r.contextWindow)) },
+  { key: 'contextWindow', label: t('Context'), hint: 'How much text, in tokens, a model can read at once.', numeric: true, format: (r) => (r.contextWindow === null ? DASH : count(r.contextWindow)) },
   { key: 'quality', label: t('Quality'), numeric: true, format: (r) => `${r.quality}${mark(r.qualitySource)}` },
   { key: 'speed', label: t('Speed'), numeric: true, format: (r) => `${r.speed}${mark(r.speedSource)}` },
   { key: 'act', label: '', width: '96px' },
