@@ -1,0 +1,2 @@
+# Required. 32 random bytes in base64. Make one with: openssl rand -base64 32
+GW_MASTER_KEY=

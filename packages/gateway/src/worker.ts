@@ -1,4 +1,4 @@
-// The Cloudflare Workers entry. Wrangler bundles this file (deploy/wrangler.jsonc).
+// The Cloudflare Workers entry. Wrangler bundles this file (wrangler.jsonc at repo root).
 // It must import nothing that only runs on Node: no better-sqlite3, postgres, nodemailer, or `node:` module.
 // So it does not import ./boot (node:fs, SMTP), ./db/open (native and Postgres drivers), or ./server.
 

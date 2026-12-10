@@ -10,6 +10,12 @@ AI Gateway is a self-hosted HTTP service that sits between your apps and your AI
 
 It runs on Docker, a plain VM, Railway, Vercel, Cloudflare Workers, and the big clouds. See [the host guides](docs/hosts/docker.md).
 
+## Deploy to Cloudflare
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/titusdecali/ai-gateway)
+
+Deploys the gateway, dashboard and a D1 database to your Cloudflare account. See [docs/hosts/cloudflare.md](docs/hosts/cloudflare.md).
+
 ## Quick start (about 15 minutes, with Docker)
 
 You need Docker with the Compose plugin and one provider key (for example from OpenRouter).

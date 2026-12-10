@@ -1,5 +1,11 @@
 # Run the gateway on Cloudflare Workers with D1
 
+## One click
+
+Click the **Deploy to Cloudflare** button in the README. Paste a master key made with `openssl rand -base64 32` when asked, then open the Worker's URL and follow the setup wizard. The setup code is printed in the Worker's log (Workers > your Worker > Logs).
+
+---
+
 Use this when you want no server to look after. The gateway runs as a Cloudflare Worker. Its data lives in a D1 database (Cloudflare's SQLite). The dashboard is served from the Worker's static files. A cron trigger runs the background jobs.
 
 Read "Limits" before you choose this. If you are unsure, [docker.md](docker.md) is the simplest path.
@@ -18,9 +24,9 @@ Read "Limits" before you choose this. If you are unsure, [docker.md](docker.md) 
 
 You do not need to install Wrangler. The commands below run it with `npx`.
 
-## Steps
+## Steps by hand
 
-All commands run in the `deploy` folder, where `wrangler.jsonc` is.
+All commands run from the repository root, where `wrangler.jsonc` is.
 
 1. Build the dashboard once. Run this from the repository root.
 
@@ -33,7 +39,6 @@ All commands run in the `deploy` folder, where `wrangler.jsonc` is.
 2. Sign in to Cloudflare. This opens a browser.
 
    ```
-   cd deploy
    npx wrangler@4 login
    ```
 
@@ -43,7 +48,7 @@ All commands run in the `deploy` folder, where `wrangler.jsonc` is.
    npx wrangler@4 d1 create ai-gateway
    ```
 
-   Expected: the command prints a block that has a `database_id` line. Copy the value, and put it in `deploy/wrangler.jsonc` in place of `PASTE-THE-ID-FROM-wrangler-d1-create`.
+   Expected: the command prints a block that has a `database_id` line. Copy the value, and put it in `wrangler.jsonc` in place of `00000000-0000-0000-0000-000000000000`.
 
    You do not make tables. The Worker creates them on its first request.
 
@@ -58,7 +63,7 @@ All commands run in the `deploy` folder, where `wrangler.jsonc` is.
 
    Instead of a key held in the Worker, you can use a key held by AWS KMS or Google Cloud KMS. Set `GW_MASTER_KEY` to `aws-kms:<key ARN>` or `gcp-kms:<key resource name>`. You then also set the credentials as secrets: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, or `GCP_SERVICE_ACCOUNT_JSON`.
 
-5. Set the public address. This is the address people will type. If you do not know it yet, deploy once with the step 7 command, read the `workers.dev` address it prints, then come back. In `deploy/wrangler.jsonc`, remove the `//` in front of `"PUBLIC_URL"` and put your address there. Sign-in links and alert emails use it.
+5. Set the public address. This is the address people will type. If you do not know it yet, deploy once with the step 7 command, read the `workers.dev` address it prints, then come back. In `wrangler.jsonc`, remove the `//` in front of `"PUBLIC_URL"` and put your address there. Sign-in links and alert emails use it.
 
 6. Optional: set up email. See "Email" below.
 
@@ -123,7 +128,6 @@ Check the schedule. In the Cloudflare dashboard, open the Worker and look at its
 Wrangler can run the Worker and a local copy of D1 with no account:
 
 ```
-cd deploy
 npx wrangler@4 dev --local --var GW_MASTER_KEY:$(openssl rand -base64 32) --var PUBLIC_URL:http://localhost:8787
 ```
 
