@@ -1,67 +1,94 @@
 # AI Gateway
 
-AI Gateway is a self-hosted HTTP service that sits between your apps and your AI providers. Your apps send it calls with a gateway token. The gateway picks a model, calls the provider with the real key, logs every call, and emails you when spend passes a limit. The provider keys stay inside the gateway, encrypted.
+AI Gateway sits between your apps and your AI providers, such as OpenRouter, OpenAI and Anthropic. Your apps call the gateway instead of the provider. The gateway picks a model, keeps your provider keys locked away, counts what every call costs, and emails you when spending passes a limit you set.
+
+You install it once, in your own Cloudflare account or on any server. It takes about five minutes, and you do not need to write code.
+
+![The Overview page: spend over time, by app and by model](docs/screenshots/page-overview.jpg)
 
 ## Who it is for
 
-- A **tech lead or consultant** who installs it for a business and sets the budgets, alerts, and rules.
-- **Engineers** and **agents** that call it. They hold a gateway token, never a provider key.
-- **Finance or management** who read the dashboard and get the alert emails.
+- **The owner or consultant** who sets it up for a business, and sets spending limits and alerts.
+- **Developers and automated apps** that call it. Each one gets its own access key and never sees the provider key.
+- **Finance or managers** who read the dashboard and get the alert emails.
 
-It runs on Docker, a plain VM, Railway, Vercel, Cloudflare Workers, and the big clouds. See [the host guides](docs/hosts/docker.md).
+## Set it up in five minutes (Cloudflare)
 
-## Deploy to Cloudflare
+You need a free Cloudflare account and a key from your AI provider. If you do not have a provider yet, [OpenRouter](https://openrouter.ai/settings/keys) gives one key for most AI models.
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/titusdecali/ai-gateway)
+1. Click this button, then click **Deploy** on Cloudflare's page. Nothing needs to be typed there.
 
-Deploys the gateway, dashboard and a D1 database to your Cloudflare account. Nothing to type: click Deploy, then Visit, then create your owner account. See [docs/hosts/cloudflare.md](docs/hosts/cloudflare.md).
+   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/titusdecali/ai-gateway)
 
-## Quick start (about 15 minutes, with Docker)
+2. When Cloudflare says your Worker is live, click **Visit**. The setup page opens. Do the next steps within an hour. After that, setup asks for a code from the Worker's log, so a stranger cannot take over your gateway.
 
-You need Docker with the Compose plugin and one provider key (for example from OpenRouter).
+3. **Create your account.** Type your name and email. Press **Suggest a strong password** and let your browser save it.
 
-1. Make your env file and two secrets.
+   ![Step 1: create your account](docs/screenshots/setup-1-claim.jpg)
 
-   ```
-   cd deploy
-   cp .env.example .env
-   openssl rand -base64 32   # paste into GW_MASTER_KEY in deploy/.env
-   openssl rand -hex 24      # paste into POSTGRES_PASSWORD in deploy/.env
-   ```
+4. **Add your AI provider key.** Pick your provider, open the **Get a key** link, create a key there, and paste it. The gateway stores it encrypted and never shows it again.
 
-   Keep `GW_MASTER_KEY` somewhere safe. Without it, stored provider keys cannot be read.
+   ![Step 2: add your AI provider key](docs/screenshots/setup-2-key-filled.jpg)
 
-2. Start it. The first build takes a few minutes.
+5. **Choose the models your team can use.** **Allow all models** is the simple choice. **Choose models** lets you turn models on one by one.
 
-   ```
-   docker compose up -d --build
-   ```
+   ![Step 3: choose the models](docs/screenshots/setup-3-models.jpg)
 
-   Expected: `postgres` and `gateway` show as healthy in `docker compose ps`, and `curl http://localhost:8787/healthz` prints `{"ok":true}`.
+6. **Connect your first app.** Give it a name, such as "Website chat". You get an access key for it. Copy the key and give it to whoever builds the app. Press **Send a test message** to check that everything works.
 
-3. Read the one-time setup code from the log.
+   ![Step 4: connect your first app](docs/screenshots/setup-5-done.jpg)
 
-   ```
-   docker compose logs gateway | grep "Setup code"
-   ```
+7. Press **Go to your dashboard**. Every call your apps make now shows up there with its cost.
 
-   Expected: `Setup code: ABCD-EFGH (open http://localhost:8787/admin to finish setup)`.
+The screenshots come from a test gateway, so they show a test provider instead of OpenRouter.
 
-4. Open http://localhost:8787/admin. The setup wizard has five steps: type the setup code, your email, and your name; add your first provider key; approve models from the catalog; register your first namespace (for example `billing.invoice-summary`); then make a call. The last step shows a working snippet in curl, TypeScript, and Python, with a gateway token in it. Type the provider key into the wizard yourself. Do not put it in a file.
+### Prefer Docker or your own server?
 
-5. Run the `curl` snippet from the wizard. It looks like this:
+```
+cd deploy
+cp .env.example .env
+openssl rand -base64 32   # paste into GW_MASTER_KEY in deploy/.env, and keep a copy somewhere safe
+openssl rand -hex 24      # paste into POSTGRES_PASSWORD in deploy/.env
+docker compose up -d --build
+```
 
-   ```
-   curl http://localhost:8787/v1/run \
-     -H "Authorization: Bearer gw_..." -H "Content-Type: application/json" \
-     -d '{"envelope_version":"1","namespace":"billing.invoice-summary","tier":"cheapest","request_id":"'"$(uuidgen)"'","input":{"messages":[{"role":"user","content":"Say hi"}]}}'
-   ```
+Then open http://localhost:8787 within an hour and follow the same four steps. The full guide is [docs/hosts/docker.md](docs/hosts/docker.md). Guides for [a plain VM](docs/hosts/vm.md), [Railway](docs/hosts/railway.md), [Vercel](docs/hosts/vercel.md), [AWS](docs/hosts/aws.md), [Google Cloud](docs/hosts/gcp.md), [Azure](docs/hosts/azure.md) and [Fly.io](docs/hosts/fly.md) follow the same pattern.
 
-   Expected: a JSON answer with the model's text, `model`, and `usage.cost_usd`. Then open **Logs** in the dashboard. You see one row, with the namespace, who called, the model, and the cost.
+Want a coding agent to do the setup? Paste [SETUP_PROMPT.md](SETUP_PROMPT.md) into it. It stops and hands you every secret.
 
-If a step does not give the expected result, the page for that part says what to do. Start with [docs/hosts/docker.md](docs/hosts/docker.md).
+## What you can do in the dashboard
 
-Want an agent to do the setup? Paste [SETUP_PROMPT.md](SETUP_PROMPT.md) into your coding agent. It stops and hands you every secret.
+**See every call.** The Logs page lists each call: which app made it, the model that answered, how much text it used, and what it cost. Open a call to see the details, including any backup model the gateway switched to.
+
+![The Logs page with one call opened](docs/screenshots/page-logs-detail.jpg)
+
+**Give each app its own access key, with a spending limit.** The Access page shows every key and warns you about keys that can spend without a limit.
+
+![Access keys and their spending limits](docs/screenshots/page-access-tokens.jpg)
+
+**Pick how apps choose models.** Each app asks for a model choice, such as Cheapest or Fast and smart. The gateway picks the best allowed model that fits, and switches to a backup if one fails.
+
+![Model choices](docs/screenshots/page-models-tiers.jpg)
+
+**Get an email before spending gets out of hand.** Alerts email you when spending passes an amount you set. A spending limit also blocks calls until the next day or month. Emails need an email service such as Resend or Postmark; see [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
+
+![Alerts and spending limits](docs/screenshots/page-alerts.jpg)
+
+The dashboard works on phones and in Korean and English.
+
+<img src="docs/screenshots/setup-5-done-phone.jpg" alt="Setup on a phone" width="260">
+
+## For developers
+
+Your app sends calls to the gateway's address with its access key. Any OpenAI-compatible client works: point its base URL at the gateway and add two headers for the app and the model choice. The setup page shows example code in curl, TypeScript and Python, and [docs/envelope.md](docs/envelope.md) has the full request format.
+
+```
+curl https://your-gateway.workers.dev/v1/run \
+  -H "Authorization: Bearer gw_..." -H "Content-Type: application/json" \
+  -d '{"envelope_version":"1","namespace":"website-chat","tier":"cheapest","request_id":"'"$(uuidgen)"'","input":{"messages":[{"role":"user","content":"Say hi"}]}}'
+```
+
+In the API, an app is called a namespace, an access key is a gateway token, and a model choice is a tier.
 
 ## How it fits together
 
@@ -94,10 +121,10 @@ A call comes in with a token, a namespace, and a tier. The gateway checks the to
 
 ## The honest limit
 
-Read this before you hand out tokens.
+Read this before you hand out access keys.
 
-- **A gateway token has spending power.** An engineer who holds one can spend money through the gateway, up to the token's namespaces, tiers, and caps. They cannot read or leak the provider key. Because the token can spend, **caps and alerts are the real guard.** Set a daily and a monthly cap on every token that can reach a paid model, add cap rules for the whole business, and set a limit at each provider too. Caps count recorded spend only, so they can undercount. See [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
-- **A tool that cannot use a custom base URL cannot use the gateway.** The gateway only works where the caller can point at its address and send a token. Do not solve this by handing out the raw provider key. That removes the vault, the log, and the caps. Use a tool that accepts a base URL, or put a small proxy in front of that tool.
+- **An access key can spend money.** Whoever holds one can spend through the gateway, up to the apps, model choices and spending limits on that key. They cannot read or leak the provider key. Because the key can spend, **spending limits and alerts are the real guard.** Set a daily and a monthly limit on every key that can reach a paid model, add limits for the whole business, and set a limit at each provider too. Limits count recorded spend only, so they can undercount. See [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
+- **A tool that cannot use a custom base URL cannot use the gateway.** The gateway only works where the caller can point at its address and send an access key. Do not solve this by handing out the raw provider key. That removes the vault, the log, and the caps. Use a tool that accepts a base URL, or put a small proxy in front of that tool.
 - **The gateway does not read prompts or answers into its log.** It also cannot see what a caller does with an answer. Rules check the request only, and they have gaps. See [docs/rules.md](docs/rules.md) and [docs/security.md](docs/security.md).
 
 ## What has been tested for real
@@ -105,18 +132,20 @@ Read this before you hand out tokens.
 | Part | Status |
 |---|---|
 | The gateway test suite (SQLite and Postgres 16), and the dashboard, CLI, TypeScript helper, and Python helper unit tests | Run, passing |
-| `docker compose up` (gateway, Postgres, Mailpit), the setup wizard in a headless browser from setup code to a logged test call | Run on a build machine, with a local fake provider |
-| This quick start, step by step | Steps 1 to 3 as written on a real `docker compose` project. The wizard's work (setup code, provider key, catalog sync, model approval, namespace, token, one call, the log row) through the admin API. A stop and start that kept the data. A local stand-in server took the place of a real provider, and the browser wizard itself was not run. |
+| Every dashboard screen, desktop and phone, through the whole setup | Run in a browser with `scripts/screens.mjs` and reviewed screen by screen |
+| `docker compose up` (gateway, Postgres, Mailpit) | Run on a build machine, with a local test provider |
+| The Docker setup, step by step | The earlier five-step setup was run on a real `docker compose` project in November. The new four-step setup was run on a local server and on Cloudflare, not yet in Docker. |
 | An alert email through SMTP to Mailpit | Run |
 | The Vercel bundle under Node against a local Postgres | Run. The Vercel build, rewrite rule, and cron call were not tried on Vercel. |
-| The Worker under `wrangler dev --local` with a local D1 | Run. A real Cloudflare deploy was not run. |
-| Any real AI provider (OpenRouter, OpenAI, Anthropic, Google, ZenMux) | **Not run.** Adapters were built from the providers' documentation and recorded answer shapes. |
+| Cloudflare Workers with D1 | A real deploy with no secret set, the setup in the browser, the database setup, and the scheduled jobs: run. The Deploy to Cloudflare button's own GitHub step failed with an error on Cloudflare's side, so the button is not proven end to end yet. |
+| OpenRouter | Run on free models: the model list, a plain and a streamed call, token counts and the log rows (`scripts/real-run.mjs`). A paid model's cost is not checked yet. |
+| OpenAI, Anthropic, Google, ZenMux | **Not run.** Adapters were built from the providers' documentation and recorded answer shapes. |
 | Sign-in with Google, Microsoft, or Okta | **Not run** |
 | Email through Resend, Postmark, or Amazon SES | **Not run** |
 | AWS KMS and Google Cloud KMS master keys | **Not run** |
-| A deploy to Cloudflare, Vercel, Railway, AWS, Google Cloud, Azure, or Fly | **Not run** |
+| A deploy to Vercel, Railway, AWS, Google Cloud, Azure, or Fly | **Not run** |
 | `ccusage` on a real machine (`gw usage import`) | **Not run.** The importer accepts the three JSON shapes in ccusage's docs. |
-| A judge model call (chat or Jev adapter) | **Not run** |
+| An AI check model call (chat or Jev adapter) | **Not run** |
 
 [docs/first-real-run.md](docs/first-real-run.md) is the owner's checklist for the rows marked not run. Do these checks with real keys before you rely on the gateway in production.
 

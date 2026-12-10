@@ -1,12 +1,12 @@
 # Signing in to the dashboard and the admin API
 
-People sign in to the dashboard at `/admin`. There are three ways: a one-time setup code (the first admin only), an email code, and single sign-on with Google, Microsoft, or Okta. A person can sign in only if an admin has added them first.
+People sign in to the dashboard at `/admin`. There are three ways: email and password, an email code, and single sign-on with Google, Microsoft, or Okta. The first admin is made on the setup page: in the first hour after the gateway first starts with no code, after that with a one-time setup code. A person can sign in only if an admin has added them first.
 
 A sign-in gives a session that lasts 12 hours. The session is not extended. A browser holds it in the cookie `gw_session` (HttpOnly, SameSite Lax, and Secure when `PUBLIC_URL` starts with `https://`). The gateway stores only a hash of the session value. Turning a user off, or changing their role, ends their sessions at once.
 
 ## The first admin
 
-When the database has no user, the gateway prints a setup code at start:
+For the first hour after the first start, the setup page needs no code. When the database has no user, the gateway also prints a setup code at start, for use after that hour:
 
 ```
 Setup code: ABCD-EFGH (open https://gateway.example.com/admin to finish setup)

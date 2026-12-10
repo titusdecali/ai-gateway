@@ -118,7 +118,8 @@ function syncFailureText(error: string | null): string {
 
 /** The phone row's second line: what the last run changed. The switch beside it says on or off. */
 function syncSub(r: Row): string[] {
-  if (r.added === null) return []
+  // A failed or skipped run changed nothing, and the Last run column already says why.
+  if (r.added === null || r.ok !== true) return []
   return [t('{added} added, {updated} updated, {retired} retired', { added: count(r.added), updated: count(r.updated ?? 0), retired: count(r.retired ?? 0) })]
 }
 </script>

@@ -59,13 +59,15 @@ curl http://localhost:8787/healthz
 
 Expected: `{"ok":true}`. If you get `{"ok":false}` with status 503, the gateway cannot reach Postgres. Run `docker compose logs postgres gateway`.
 
-Read the one-time setup code from the log:
+Open http://localhost:8787 within an hour of the first start. The setup page asks for your name, email and a password, then your provider key, the models to allow, and your first app.
+
+After that hour, setup asks for a one-time code from the log, so a stranger cannot take over the gateway:
 
 ```
 docker compose logs gateway | grep "Setup code"
 ```
 
-Expected: a line like `Setup code: ABCD-EFGH (open http://localhost:8787/admin to finish setup)`. Open that address, type the code, and make the first admin.
+Expected: a line like `Setup code: ABCD-EFGH (open http://localhost:8787/admin to finish setup)`. Type the code on the setup page.
 
 Stop and start again. Your data stays in the `pgdata` volume:
 

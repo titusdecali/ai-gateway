@@ -52,12 +52,10 @@ If you lose the master key, stored provider keys cannot be read. Add them again 
 
 ## First-time setup
 
-1. Start the gateway. With no user in the database, it prints a one-time setup code in the log: `Setup code: ABCD-EFGH (open https://gateway.example.com/admin to finish setup)`.
-2. Open `/admin`, type the code, and make the first admin (email and name). The code works once.
-3. Add a provider key (Keys page). The key is encrypted and never shown again. Only its last 4 characters show.
-4. Run a catalog sync (Models page, "Sync now"). It lists each provider's models and prices. See [tiers-and-catalog.md](tiers-and-catalog.md).
-5. Register a namespace (Namespaces page).
-6. Make a token (Tokens page) and make the first call. See [envelope.md](envelope.md).
+1. Start the gateway and open its address within an hour. The setup page asks for a name, email and password, and that person becomes the first admin. After that hour it also asks for the one-time setup code the gateway prints in the log: `Setup code: ABCD-EFGH (open https://gateway.example.com/admin to finish setup)`.
+2. Add the provider key. It is stored encrypted and never shown again. Only its last 4 characters show.
+3. Choose the models: allow all of them, or choose one by one. The gateway gets each provider's model list and prices first. See [tiers-and-catalog.md](tiers-and-catalog.md).
+4. Connect the first app. This makes a namespace and a gateway token for it, and sends one test call. See [envelope.md](envelope.md).
 
 The same steps through the admin API, signed in with a session from [cli.md](cli.md) or a browser cookie:
 
