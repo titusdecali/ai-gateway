@@ -26,6 +26,7 @@ describe('findCardNumber', () => {
     ['all zeros', '0000000000000000'],
     ['no digits', 'hello world'],
     ['empty', ''],
+    ['1 million digits is fast and not a card', '1'.repeat(1_000_000)],
   ])('%s is not found', (_name, text) => {
     expect(findCardNumber(text)).toBe(false)
   })

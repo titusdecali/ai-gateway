@@ -80,14 +80,23 @@ export async function login(argv: string[], env: Env): Promise<void> {
 
 export const LOGOUT_HELP = `Usage: gw logout
 
-Deletes the saved session on this machine. The session stays valid on the
-gateway until it ends by itself.
+Deletes the saved session on this machine and signs out on the gateway.
 `
 
 export async function logout(_argv: string[], env: Env): Promise<void> {
   parseArgs({ args: _argv, options: {} })
+  const cfg = loadConfig(env.configDir)
+  if (cfg?.session) {
+    try {
+      await call(env, cfg.url, '/admin/api/signout', { method: 'POST', body: {}, bearer: cfg.session })
+      env.stderr('Signed out on this machine and on the gateway.\n')
+    } catch {
+      env.stderr('Signed out on this machine. The gateway could not be reached, so the session stays valid there until it ends.\n')
+    }
+  } else {
+    env.stderr('Signed out on this machine.\n')
+  }
   deleteConfig(env.configDir)
-  env.stderr('Signed out on this machine.\n')
 }
 
 export const WHOAMI_HELP = `Usage: gw whoami

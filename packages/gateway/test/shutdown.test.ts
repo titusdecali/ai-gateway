@@ -62,6 +62,22 @@ test('shutdown gives up after the time limit, still closes the database, and exi
   expect(exit).toHaveBeenCalledExactlyOnceWith(0)
 })
 
+test('timeout warning includes the number of open work items', async () => {
+  quiet()
+  const { server } = await slowServer()
+  const work = new DeferredWork()
+  work.add(new Promise<void>(() => {}))
+  work.add(new Promise<void>(() => {}))
+  work.add(new Promise<void>(() => {}))
+  await tick()
+  const exit = vi.fn()
+  const closeDb = vi.fn(async () => {})
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  await createShutdown({ server, work, closeDb, exit, timeoutMs: 200 })()
+  expect(warn).toHaveBeenCalledOnce()
+  expect(warn.mock.calls[0]![0]).toContain('3 pieces of work')
+})
+
 test('a second signal while shutting down does nothing more', async () => {
   quiet()
   const { server } = await slowServer()

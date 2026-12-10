@@ -36,7 +36,7 @@ export function findCardNumber(text: string): boolean {
   }
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i)
-    if (isDigit(c)) { digits.push(c - 48); continue }
+    if (isDigit(c)) { if (digits.length <= CARD_MAX_DIGITS) digits.push(c - 48); continue }
     // One separator between two digits keeps the number going. Anything else ends it.
     if (digits.length > 0 && isSeparator(c) && i + 1 < text.length && isDigit(text.charCodeAt(i + 1))) continue
     if (digits.length > 0 && flush()) return true

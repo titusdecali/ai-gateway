@@ -65,3 +65,21 @@ test('a table with no rows is fine', async () => {
   const k = await envMasterKey(newMasterKeyBase64())
   expect(await rotateMasterKey(db, k, k)).toEqual({ rewrapped: 0, upgraded: 0, alreadyDone: 0 })
 })
+
+test('includes the old key unwrap error message when both keys fail', async () => {
+  const stranger = await envMasterKey(newMasterKeyBase64())
+  const newKey = await envMasterKey(newMasterKeyBase64())
+  const db = await makeTestDb()
+  const enc = await encryptSecret(stranger, 'sk-0001', { id: 'k-ok', provider: 'openai' })
+  await db.insertInto('provider_keys').values({ id: 'k-ok', provider: 'openai', label: 'ok', ...enc, status: 'active', drain_until: null, created_at: 1 }).execute()
+
+  const oldKey = {
+    unwrap: async () => { throw Error('KMS timeout') },
+    wrap: async () => '',
+    forget: undefined,
+  } as unknown as MasterKey
+
+  const err = await rotateMasterKey(db, oldKey, newKey).then(() => null, (e: unknown) => e as Error)
+  expect(err).not.toBeNull()
+  expect(err?.message).toContain('KMS timeout')
+})

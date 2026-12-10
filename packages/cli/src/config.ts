@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export interface Config {
@@ -36,10 +37,10 @@ export function saveConfig(dir: string, cfg: Config): void {
   mkdirSync(dir, { recursive: true, mode: DIR_MODE })
   // mkdir is limited by the umask, and the folder may already exist, so set the mode again.
   chmodSync(dir, DIR_MODE)
-  const file = join(dir, FILE)
-  writeFileSync(file, JSON.stringify(cfg), { mode: FILE_MODE })
-  // writeFile keeps the mode of a file that already exists.
-  chmodSync(file, FILE_MODE)
+  // A new file gets FILE_MODE at once, and rename replaces a symlink instead of following it.
+  const tmp = join(dir, `${FILE}.${randomBytes(4).toString('hex')}.tmp`)
+  writeFileSync(tmp, JSON.stringify(cfg), { mode: FILE_MODE, flag: 'wx' })
+  renameSync(tmp, join(dir, FILE))
 }
 
 export function deleteConfig(dir: string): void {

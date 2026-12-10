@@ -58,7 +58,7 @@ export function createShutdown(o: ShutdownOptions): () => Promise<void> {
     clearTimeout(timer)
     clearInterval(sweep)
     if (outcome === 'timeout') {
-      console.warn(`Some work was still open after ${timeoutMs / 1000} s. It is cut off.`)
+      console.warn(`${o.work.size} pieces of work were still open after ${timeoutMs / 1000} s. They are cut off; their log rows may be missing.`)
       o.server.closeAllConnections?.()
     }
     try { await o.closeDb() } catch { console.error('The database did not close cleanly.') }

@@ -23,11 +23,12 @@ export async function rotateMasterKey(db: Db, oldKey: MasterKey, newKey: MasterK
 
   for (const row of rows) {
     const context = { id: row.id, provider: row.provider }
-    const unreadable = () => new Error(`The provider key "${row.label}" (${row.id}) cannot be read with the old or the new master key.`)
+    // The old key's error holds no secret, and it tells a KMS outage apart from a wrong key.
+    const unreadable = (cause: unknown) => new Error(`The provider key "${row.label}" (${row.id}) cannot be read with the old or the new master key. The old key's error was: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
     if (!isV2(row.ciphertext)) {
       // Old format. Read it, then write it again in version 2.
       let plaintext: string
-      try { plaintext = await decryptSecret(oldKey, row) } catch { throw unreadable() }
+      try { plaintext = await decryptSecret(oldKey, row) } catch (e) { throw unreadable(e) }
       const enc = await encryptSecret(newKey, plaintext, context)
       if ((await decryptSecret(newKey, { ...enc, ...context })) !== plaintext) throw new Error(`The new master key did not read back the provider key "${row.label}" (${row.id}).`)
       updates.push({ row, ciphertext: enc.ciphertext, wrapped_key: enc.wrapped_key })
@@ -37,9 +38,9 @@ export async function rotateMasterKey(db: Db, oldKey: MasterKey, newKey: MasterK
     let dataKey: Uint8Array
     try {
       dataKey = await oldKey.unwrap(row.wrapped_key, context)
-    } catch {
+    } catch (e) {
       // The old key cannot read it. If the new one can, this row was done by an earlier run.
-      try { await decryptSecret(newKey, row); report.alreadyDone++; continue } catch { throw unreadable() }
+      try { await decryptSecret(newKey, row); report.alreadyDone++; continue } catch { throw unreadable(e) }
     }
     const wrapped = await newKey.wrap(dataKey, context)
     const back = await newKey.unwrap(wrapped, context)

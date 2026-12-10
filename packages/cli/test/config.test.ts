@@ -1,4 +1,4 @@
-import { mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { configDirFor, loadConfig, saveConfig } from '../src/config.ts'
@@ -20,6 +20,15 @@ describe('config', () => {
     writeFileSync(join(env.configDir, 'session.json'), '{}', { mode: 0o644 })
     saveConfig(env.configDir, { url: 'u', session: 's', expiresAt: 1, user: null })
     expect(statSync(join(env.configDir, 'session.json')).mode & 0o777).toBe(0o600)
+  })
+
+  it('replaces session.json atomically via temp file, no .tmp left behind', () => {
+    const { env } = makeEnv()
+    mkdirSync(env.configDir, { recursive: true })
+    writeFileSync(join(env.configDir, 'session.json'), '{}', { mode: 0o644 })
+    saveConfig(env.configDir, { url: 'u', session: 's', expiresAt: 1, user: null })
+    if (process.platform !== 'win32') expect(statSync(join(env.configDir, 'session.json')).mode & 0o777).toBe(0o600)
+    expect(readdirSync(env.configDir).filter((f) => f.endsWith('.tmp'))).toHaveLength(0)
   })
 
   it('returns null when there is no file or it is not valid', () => {

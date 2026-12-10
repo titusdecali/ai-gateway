@@ -103,6 +103,24 @@ describe('gw logout and whoami', () => {
     expect(await run(['logout'], t.env)).toBe(0)
   })
 
+  it('logout calls POST /admin/api/signout with the session header and deletes the file', async () => {
+    const t = makeEnv({ 'POST /admin/api/signout': json({}) })
+    signIn(t.env)
+    expect(await run(['logout'], t.env)).toBe(0)
+    expect(t.calls.some((c) => c.path === '/admin/api/signout')).toBe(true)
+    expect(t.calls.find((c) => c.path === '/admin/api/signout')!.headers.get('authorization')).toBe('Bearer gws_SESSIONSECRET')
+    expect(t.err()).toContain('Signed out on this machine and on the gateway.')
+    expect(() => readFileSync(join(t.env.configDir, 'session.json'))).toThrow()
+  })
+
+  it('logout still deletes the file when fetch throws', async () => {
+    const t = makeEnv({})
+    signIn(t.env)
+    expect(await run(['logout'], t.env)).toBe(0)
+    expect(t.err()).toContain('Signed out on this machine. The gateway could not be reached')
+    expect(() => readFileSync(join(t.env.configDir, 'session.json'))).toThrow()
+  })
+
   it('whoami prints the user and never the session', async () => {
     const t = makeEnv({ 'GET /admin/api/me': json({ user: { email: 'a@example.com', role: 'engineer' }, grant: { allowedNamespaces: ['billing.*'], allowedTiers: null, maxTtlHours: 8 } }) })
     signIn(t.env)
