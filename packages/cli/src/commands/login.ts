@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util'
 import { deleteConfig, loadConfig, saveConfig } from '../config.ts'
 import type { Env } from '../env.ts'
-import { admin, call, CliError, requireSession, UsageError } from '../http.ts'
+import { admin, call, CliError, NetworkError, requireSession, UsageError } from '../http.ts'
 
 export const LOGIN_HELP = `Usage: gw login --url <gateway url> [--no-browser] [--insecure-http]
 
@@ -66,7 +66,17 @@ export async function login(argv: string[], env: Env): Promise<void> {
 
   const deadline = env.now() + GIVE_UP_AFTER_MS
   for (;;) {
-    const r = await call(env, base, '/admin/api/cli/login/poll', { method: 'POST', body: { deviceCode } })
+    let r
+    try {
+      r = await call(env, base, '/admin/api/cli/login/poll', { method: 'POST', body: { deviceCode } })
+    } catch (e) {
+      if (e instanceof NetworkError) {
+        env.stderr('Lost the connection to the gateway. Still waiting...\n')
+        await env.sleep(interval)
+        continue
+      }
+      throw e
+    }
     if (r.state === 'ok') {
       saveConfig(env.configDir, { url: base, session: r.session, expiresAt: r.expiresAt, user: r.user ?? null })
       env.stderr(`Signed in${r.user?.email ? ` as ${r.user.email}` : ''}.\n`)

@@ -9,6 +9,9 @@ export class CliError extends Error {
   }
 }
 
+/** The gateway could not be reached at all: no answer, so trying again may work. */
+export class NetworkError extends CliError {}
+
 /** A wrong command line. Exit code 2. */
 export class UsageError extends CliError {
   constructor(message: string, fix = '') { super(message, fix, 2) }
@@ -56,7 +59,7 @@ export async function call(env: Env, base: string, path: string, o: CallOptions 
     res = await env.fetch(base + path, { method: o.method ?? 'GET', headers, ...(o.body === undefined ? {} : { body: JSON.stringify(o.body) }) })
   } catch (e) {
     // The error text of a failed request can hold the address only. It never holds a header value.
-    throw new CliError(`Could not reach ${base}.`, e instanceof Error && e.message ? `The network said: ${e.message}` : 'Check the address and your network.')
+    throw new NetworkError(`Could not reach ${base}.`, e instanceof Error && e.message ? `The network said: ${e.message}` : 'Check the address and your network.')
   }
   if (!res.ok) throw await errorFrom(res)
   try { return await res.json() } catch { throw new CliError('The gateway answer was not JSON.', 'Check the gateway address.') }

@@ -60,7 +60,7 @@ export interface OpenAIOptions {
 
 /** Any error the gateway answers with, or that arrives inside a stream. */
 export class GatewayError extends Error {
-  constructor(readonly code: string, message: string, readonly fix: string, readonly status: number) {
+  constructor(readonly code: string, message: string, readonly fix: string, readonly status: number, readonly requestId?: string) {
     super(message)
     this.name = 'GatewayError'
   }
@@ -92,7 +92,7 @@ export class GatewayStream implements AsyncIterable<string> {
   private used = false
 
   /** `open` runs on the first read, so the request starts only when the caller reads. */
-  constructor(private readonly open: () => Promise<Response>) {}
+  constructor(private readonly open: () => Promise<Response>, private readonly requestId?: string) {}
 
   async *[Symbol.asyncIterator](): AsyncGenerator<string, void, undefined> {
     if (this.used) throw new Error('This stream was already read.')
@@ -136,6 +136,7 @@ export class GatewayStream implements AsyncIterable<string> {
         typeof err.message === 'string' ? err.message : 'The provider failed during the stream.',
         'Send a new request_id to try again. A provider may have charged for this attempt.',
         502,
+        this.requestId,
       )
     }
     const u = event.usage
@@ -190,17 +191,23 @@ export function createGateway(options: GatewayOptions) {
   return {
     /** POST /v1/run. */
     async run(r: RunInput): Promise<RunResult> {
-      const b = (await (await send('/v1/run', { method: 'POST', body: envelope(r, false) })).json()) as any
-      return {
-        text: b.output.text,
-        finishReason: b.output.finish_reason ?? null,
-        model: b.model,
-        provider: b.provider,
-        requestId: b.request_id,
-        usage: {
-          inputTokens: b.usage.input_tokens, outputTokens: b.usage.output_tokens, cachedTokens: b.usage.cached_tokens,
-          costUsd: b.usage.cost_usd ?? null, costSource: b.usage.cost_source,
-        },
+      const reqId = r.requestId ?? crypto.randomUUID()
+      try {
+        const b = (await (await send('/v1/run', { method: 'POST', body: envelope({ ...r, requestId: reqId }, false) })).json()) as any
+        return {
+          text: b.output.text,
+          finishReason: b.output.finish_reason ?? null,
+          model: b.model,
+          provider: b.provider,
+          requestId: b.request_id,
+          usage: {
+            inputTokens: b.usage.input_tokens, outputTokens: b.usage.output_tokens, cachedTokens: b.usage.cached_tokens,
+            costUsd: b.usage.cost_usd ?? null, costSource: b.usage.cost_source,
+          },
+        }
+      } catch (e) {
+        if (e instanceof GatewayError) throw new GatewayError(e.code, e.message, e.fix, e.status, reqId)
+        throw e
       }
     },
 
@@ -209,7 +216,11 @@ export function createGateway(options: GatewayOptions) {
      * A refusal before the stream starts throws from the first read.
      */
     stream(r: RunInput): GatewayStream {
-      return new GatewayStream(() => send('/v1/run', { method: 'POST', body: envelope(r, true) }))
+      const reqId = r.requestId ?? crypto.randomUUID()
+      return new GatewayStream(
+        () => send('/v1/run', { method: 'POST', body: envelope({ ...r, requestId: reqId }, true) }),
+        reqId,
+      )
     },
 
     /** Settings for `new OpenAI(...)`. Each call gets a new `X-GW-Request-Id`, and the package's own retries of it keep that id. */

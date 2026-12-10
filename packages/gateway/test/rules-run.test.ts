@@ -251,6 +251,13 @@ test('judge timeout with onFailure flag: the call passes and the failure is reco
   expect((await judgeLogs(deps))[0]).toMatchObject({ status: 'failed', cost_usd: 0 })
 })
 
+test('a timed-out judge call marks the attempt with mayHaveBilled', async () => {
+  const { deps, token } = await withJudged(['A'], () => ({ 'judge/small': ['timeout'] }))
+  await run(deps, token, envelope())
+  const j = await judgeLogs(deps)
+  expect(JSON.parse(j[0]!.attempts!)[0]).toMatchObject({ status: 0, error: 'timeout', mayHaveBilled: true })
+})
+
 test('judge failure with onFailure block: the call is blocked with the could-not-run text', async () => {
   const { deps, token, calls } = await withJudged(['A'], () => ({ 'judge/small': ['garbage'] }), { onFailure: 'block' })
   const res = await run(deps, token, envelope())
@@ -277,6 +284,20 @@ test('a judge model that is no longer active is a judge failure (flag by default
   await deps.db.updateTable('catalog_models').set({ status: 'pending' }).where('id', '=', JUDGE).execute()
   expect((await run(deps, token, envelope())).status).toBe(200)
   expect(JSON.parse((await mainLog(deps)).rule_hits!)[0]).toMatchObject({ action: 'flag', note: 'judge_failed: unavailable' })
+})
+
+test('an anthropic judge model is never called and the outcome follows onFailure (flag by default)', async () => {
+  const ctx = await setup()
+  await createRule(ctx.deps.db, judged('A', 'Rule text for A.'), 1)
+  await judgeOn(ctx.deps)
+  // Set the judge model provider to anthropic so judgeFor returns null.
+  await ctx.deps.db.updateTable('catalog_models').set({ provider: 'anthropic' }).where('id', '=', JUDGE).execute()
+  const f = fakeFetch({})
+  ctx.deps.fetch = f.fetchFn
+  expect((await run(ctx.deps, ctx.token, envelope())).status).toBe(200)
+  // No call to the anthropic judge model.
+  expect(f.calls.filter((c) => c.model === 'judge/small')).toHaveLength(0)
+  expect(JSON.parse((await mainLog(ctx.deps)).rule_hits!)).toEqual([{ rule_id: 'judge', kind: 'judge', action: 'flag', note: 'judge_failed: unavailable' }])
 })
 
 test('a fixed rule that blocks stops the check before the judge is asked', async () => {

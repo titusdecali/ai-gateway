@@ -58,3 +58,15 @@ test.each<[string, RuleRow]>([
 ])('bad stored data does not match and does not throw: %s', (_name, r) => {
   expect(checkFixed(r, input({ text: 'a ( invoice' }))).toBe(false)
 })
+
+test('same deny_pattern rule run twice on different texts gives the right answer both times', () => {
+  const r = rule('deny_pattern', { pattern: 'invoice', flags: '' })
+  expect(checkFixed(r, input({ text: 'Summarize this invoice.' }))).toBe(true)
+  expect(checkFixed(r, input({ text: 'No issues here.' }))).toBe(false)
+})
+
+test('pattern with the g flag matches on the second call too', () => {
+  const r = rule('deny_pattern', { pattern: 'invoice', flags: 'g' })
+  expect(checkFixed(r, input({ text: 'invoice invoice invoice' }))).toBe(true)
+  expect(checkFixed(r, input({ text: 'No issues here.' }))).toBe(false)
+})

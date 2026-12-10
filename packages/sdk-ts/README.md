@@ -25,7 +25,7 @@ try {
   })
   console.log(answer.text, answer.model, answer.usage.costUsd)
 } catch (e) {
-  if (e instanceof GatewayError) console.error(e.code, e.message, e.fix, e.status)
+  if (e instanceof GatewayError) console.error(e.code, e.message, e.fix, e.status, e.requestId)
   else throw e
 }
 ```

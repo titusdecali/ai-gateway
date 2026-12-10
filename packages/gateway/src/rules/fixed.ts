@@ -17,6 +17,11 @@ export interface RuleInput {
   model: string
 }
 
+// Cache compiled deny patterns so we do not rebuild them on every call.
+// Map preserves insertion order; when full we delete the oldest entry.
+const denyPatternCache = new Map<string, RegExp>()
+const MAX_DENY_CACHE = 500
+
 const stringList = (v: unknown): string[] | null => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? v as string[] : null)
 const limitOf = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 
@@ -48,7 +53,17 @@ export function checkFixed(rule: RuleRow, input: RuleInput): boolean {
       }
       case 'deny_pattern': {
         if (typeof s.pattern !== 'string' || typeof s.flags !== 'string') return false
-        const re = new RegExp(s.pattern, s.flags)
+        const key = `${s.pattern}\u0000${s.flags}`
+        let re = denyPatternCache.get(key)
+        if (!re) {
+          if (denyPatternCache.size >= MAX_DENY_CACHE) {
+            const oldest = denyPatternCache.keys().next().value!
+            denyPatternCache.delete(oldest)
+          }
+          denyPatternCache.set(key, new RegExp(s.pattern, s.flags))
+          re = denyPatternCache.get(key)!
+        }
+        re.lastIndex = 0
         if (input.text.length <= PATTERN_SCAN_CHARS) return re.test(input.text)
         // A longer prompt is checked at its start and at its end, so padding at either end hides nothing.
         // Text in the middle of a prompt over twice the scan size is not checked.

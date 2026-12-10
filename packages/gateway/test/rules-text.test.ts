@@ -38,7 +38,9 @@ test('lastMessagesThatFit drops the oldest messages first and keeps system and l
 test('lastMessagesThatFit never drops the last message or a system message, even when they are too long', () => {
   const all = [m('system', 100), m('user', 5), m('user', 500)]
   const { messages, truncated } = lastMessagesThatFit(all, 50)
-  expect(messages).toEqual([all[0], all[2]])
+  expect(messages).toHaveLength(2)
+  expect((messages[0]!.content as string)).toBe(all[0]!.content) // system kept whole
+  expect((messages[1]!.content as string)).toBe('') // last message truncated to empty (no budget left)
   expect(truncated).toBe(true)
 })
 
@@ -46,4 +48,46 @@ test('lastMessagesThatFit stops at the first message that does not fit, so no ga
   const all = [m('user', 5), m('assistant', 100), m('user', 5), m('user', 5)]
   // The 100-character message does not fit, so the older 5-character message is dropped too.
   expect(lastMessagesThatFit(all, 20).messages).toEqual([all[2], all[3]])
+})
+
+test('lastMessagesThatFit truncates a very long last message to maxChars, ending with original tail', () => {
+  const head = 'H'.repeat(9900)
+  const tail = 'T'.repeat(100)
+  const text = head + tail // 10,000 chars total
+  const input = [{ role: 'user' as string, content: text }]
+  const origLast = input[0]!.content
+  const result = lastMessagesThatFit(input, 1000)
+  expect((result.messages[0]!.content as string).length).toBe(1000)
+  expect((result.messages[0]!.content as string)).toBe('H'.repeat(900) + 'T'.repeat(100))
+  expect(result.truncated).toBe(true)
+  expect(input[0]!.content).toBe(origLast) // input not mutated
+})
+
+test('lastMessagesThatFit keeps system whole and cuts last message so total fits', () => {
+  const sysText = 's'.repeat(600)
+  const userText = 'u'.repeat(1000)
+  const input = [
+    { role: 'system' as string, content: sysText },
+    { role: 'user' as string, content: userText },
+  ]
+  const result = lastMessagesThatFit(input, 1000)
+  expect((result.messages[0]!.content as string)).toBe(sysText) // system kept whole
+  const lastContent = result.messages[1]!.content as string
+  expect(lastContent.length).toBe(400)
+  expect(sysText.length + lastContent.length).toBe(1000)
+  expect(result.truncated).toBe(true)
+})
+
+test('lastMessagesThatFit does not mutate the input when truncating', () => {
+  const sysText = 's'.repeat(600)
+  const longText = 'l'.repeat(5000)
+  const input = [
+    { role: 'system' as string, content: sysText },
+    { role: 'user' as string, content: longText },
+  ] as any[]
+  const origSysContent = (input[0].content as string).slice()
+  const origUserContent = (input[1].content as string).slice()
+  lastMessagesThatFit(input, 1000)
+  expect((input[0].content as string)).toBe(origSysContent) // system not mutated
+  expect((input[1].content as string)).toBe(origUserContent) // last not mutated by shortening
 })

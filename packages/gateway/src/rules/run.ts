@@ -73,6 +73,8 @@ async function judgeFor(deps: Deps, settings: JudgeSettings, modelId: string | n
   const key = keys.get(model.provider)
   const adapter = Object.hasOwn(deps.providers, model.provider) ? deps.providers[model.provider] : undefined
   if (!key || !adapter) return null
+  // Anthropic provider uses a non-OpenAI chat format that the chat judge does not speak.
+  if (model.provider === 'anthropic' && settings.adapter !== 'jev') return null
   let apiKey: string
   try { apiKey = await decryptSecret(deps.masterKey, key) } catch { return null }
   const judge = settings.adapter === 'jev' && model.provider === 'openrouter'
@@ -90,7 +92,7 @@ async function logJudgeCall(deps: Deps, input: CheckInput, used: { model: Catalo
     status: error === null ? 'ok' : 'failed', error_code: error === null ? null : 'provider_error',
     metadata: { for_log: input.forLogId, rules: ruleIds },
   })
-  log.attempts.push(error === null ? { model: used.model.id, provider: used.model.provider, status: 200 } : { model: used.model.id, provider: used.model.provider, status: 0, error })
+  log.attempts.push(error === null ? { model: used.model.id, provider: used.model.provider, status: 200 } : { model: used.model.id, provider: used.model.provider, status: 0, error, mayHaveBilled: true })
   if (usage) {
     const { costUsd, costSource } = costOf(usage, used.model)
     Object.assign(log, { input_tokens: usage.inputTokens, output_tokens: usage.outputTokens, cached_tokens: usage.cachedTokens, cost_usd: costUsd, cost_source: costSource })

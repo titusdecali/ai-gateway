@@ -13,6 +13,9 @@ type Handler = (seen: Seen) => Response
 export const json = (body: unknown, status = 200): Handler => () =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
+/** Throws on every call — for simulating a network failure. */
+export const fail = (): never => { throw new Error('fetch failed') }
+
 /**
  * routes: "METHOD /path" (the query string is part of the path). A list answers one entry per call; the last one repeats.
  */

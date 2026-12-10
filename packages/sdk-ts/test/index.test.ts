@@ -109,6 +109,14 @@ describe('run', () => {
     expect(err).toMatchObject({ code: 'http_error', status: 502 })
     expect((err as GatewayError).message).not.toContain('<html>')
   })
+
+  it('carries the request_id on a 409 error', async () => {
+    const body = { error: { code: 'budget_exceeded', message: 'Cap reached.', fix: 'Ask an admin.' } }
+    const gw = createGateway({ baseUrl: 'https://gw', token: 'gw_abc', fetch: fake(json(body, 409)).fetch })
+    const err = await gw.run({ namespace: 'a', tier: 'fast-cheap', messages: [{ role: 'user', content: 'Hi' }], requestId: 'my-req-123' }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(GatewayError)
+    expect((err as GatewayError).requestId).toBe('my-req-123')
+  })
 })
 
 describe('stream', () => {

@@ -27,9 +27,26 @@ export function estimateTokens(text: string): number {
 
 const isSystem = (m: Message) => m.role === 'system' || m.role === 'developer'
 
+/** The newest `budget` chars of `content`. Text parts are cut from the first one, so the end stays. Nothing is mutated. */
+function shortenContent(content: unknown, budget: number): unknown {
+  if (typeof content === 'string') return content.slice(Math.max(0, content.length - Math.max(0, budget)))
+  if (!Array.isArray(content)) return content
+  const result = [...content]
+  let left = Math.max(0, budget)
+  for (let i = result.length - 1; i >= 0; i--) {
+    const part = result[i] as { type?: unknown; text?: unknown }
+    if (part?.type !== 'text' || typeof part.text !== 'string') continue
+    const keep = Math.min(part.text.length, left)
+    result[i] = { ...part, text: part.text.slice(part.text.length - keep) }
+    left -= keep
+  }
+  return result
+}
+
 /**
  * Keeps the messages that fit in `maxChars` of text. System messages and the last message are
  * always kept. The oldest other messages are dropped first. Order is kept.
+ * When those alone are over `maxChars`, the last message is cut from its start. The input is not changed.
  */
 export function lastMessagesThatFit<M extends Message>(messages: M[], maxChars: number): { messages: M[]; truncated: boolean } {
   const size = (m: M) => textOf(m.content).length
@@ -45,5 +62,12 @@ export function lastMessagesThatFit<M extends Message>(messages: M[], maxChars: 
     used += s
   }
   const kept = messages.filter((_, i) => keep[i])
+  // System messages and the last message can still be over the limit. Then the last message keeps its newest text.
+  if (used > maxChars && lastIndex >= 0) {
+    const last = messages[lastIndex]!
+    const budget = Math.max(0, maxChars - (used - size(last)))
+    kept[kept.length - 1] = { ...last, content: shortenContent(last.content, budget) } as M
+    return { messages: kept, truncated: true }
+  }
   return { messages: kept, truncated: kept.length < messages.length }
 }

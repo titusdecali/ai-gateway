@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { run } from '../src/main.ts'
-import { json, makeEnv, NOW, signIn } from './helpers.ts'
+import { fail, json, makeEnv, NOW, signIn } from './helpers.ts'
 
 const start = json({ deviceCode: 'dev_SECRETCODE', userCode: 'ABCD2345', verifyUrl: 'https://gw.test/admin/cli', intervalSeconds: 2, expiresInSeconds: 600 })
 const pending = json({ state: 'pending' })
@@ -86,6 +86,14 @@ describe('gw login', () => {
     signIn(t.env, { url: 'https://saved.test' })
     expect(await run(['login'], t.env)).toBe(0)
     expect(t.calls[0]!.origin).toBe('https://saved.test')
+  })
+
+  it('retries the poll on a network error and succeeds on retry', async () => {
+    const t = makeEnv({ 'POST /admin/api/cli/login': start, 'POST /admin/api/cli/login/poll': [fail, approved] })
+    expect(await run(['login', '--url', 'https://gw.test'], t.env)).toBe(0)
+    expect(t.err()).toContain('Lost the connection to the gateway')
+    const polls = t.calls.filter((c) => c.path.endsWith('/poll'))
+    expect(polls).toHaveLength(2)
   })
 })
 
