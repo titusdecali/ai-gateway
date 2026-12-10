@@ -67,7 +67,7 @@ export type TierSettingRequest =
 export function tierSettingRequest(f: { namespace: string; tier: string; pinned: string | null; fallbacks: string[] }): TierSettingRequest {
   // The pin is not repeated in the fallbacks, and no model is listed twice.
   const fallbackModels = [...new Set(f.fallbacks)].filter((id) => id !== f.pinned)
-  if (fallbackModels.length > MAX_FALLBACKS) return { ok: false, error: t('A tier has at most {n} fallback models.', { n: MAX_FALLBACKS }) }
+  if (fallbackModels.length > MAX_FALLBACKS) return { ok: false, error: t('A model choice has at most {n} backup models.', { n: MAX_FALLBACKS }) }
   return { ok: true, body: { namespace: f.namespace, tier: f.tier, pinnedModel: f.pinned, fallbackModels } }
 }
 
@@ -97,4 +97,19 @@ export const TIER_NOTE: Record<string, string> = {
   'fast-cheap': 'Fast, and the cheapest of those',
   'fast-smart': 'Fast, and the best of those',
   smartest: 'Highest quality first',
+}
+
+/** The name a person sees for a tier id. Shown wherever a tier id would otherwise appear as a raw
+ * code: the Tiers table, the new-token form, grants, filters, and log details. */
+export const TIER_NAMES: Record<string, string> = {
+  free: 'Free',
+  cheapest: 'Cheapest',
+  'fast-cheap': 'Fast and cheap',
+  'fast-smart': 'Fast and smart',
+  smartest: 'Smartest',
+}
+
+/** The tier id's display name, translated. An id the gateway does not know shows as it is. */
+export function tierName(tier: string): string {
+  return t(TIER_NAMES[tier] ?? tier)
 }

@@ -66,7 +66,7 @@ describe('highlights', () => {
       previous: { from: 0, to: 0, totals: totals({ spend: 10, calls: 200, errors: 2 }), series: [] },
     }), 30 * DAY)
     expect(h).toHaveLength(4)
-    expect(h).toContainEqual({ tone: 'warn', figure: '1', label: 'Call rejected', detail: 'By a cap or a rule.' })
+    expect(h).toContainEqual({ tone: 'warn', figure: '1', label: 'Call rejected', detail: 'By a spending limit or a rule.' })
     expect(h).toContainEqual({ tone: 'info', figure: '75%', label: 'Of spend on one model', detail: 'anthropic/claude-sonnet-4-5' })
   })
 })

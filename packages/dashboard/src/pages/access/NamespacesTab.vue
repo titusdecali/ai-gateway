@@ -162,7 +162,7 @@ function onRetry() { void list.reload() }
 
         <section class="block danger-block" aria-labelledby="n-delete">
           <h3 id="n-delete">{{ t('Delete') }}</h3>
-          <p>{{ t('An app that a tier setting, a rule, or an alert rule still names cannot be deleted. The gateway lists what to change first.') }}</p>
+          <p>{{ t('An app that a model choice setting, a rule, or an alert rule still names cannot be deleted. The gateway lists what to change first.') }}</p>
           <div v-if="!askDelete" class="form-actions"><GwButton variant="danger" @click="onAskDelete">{{ t('Delete this app') }}</GwButton></div>
           <div v-else class="form-actions">
             <GwButton variant="danger" :busy="deleteBusy" @click="onDelete">{{ t('Yes, delete {name}', { name: open.name }) }}</GwButton>

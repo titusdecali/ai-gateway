@@ -7,7 +7,7 @@ import GwPanel from '../../components/GwPanel.vue'
 import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
 import { perMillion } from '../../format'
 import { t } from '../../i18n'
-import { MAX_FALLBACKS, tierSettingRequest, type CatalogRow } from '../../models-logic'
+import { MAX_FALLBACKS, tierName, tierSettingRequest, type CatalogRow } from '../../models-logic'
 import type { TierRow } from './TiersTab.vue'
 
 // One tier: what it answers with now, and for an admin the pin and the fallbacks.
@@ -58,13 +58,13 @@ async function onSubmit() {
   error.value = null
   try {
     await api('/tiers/setting', { method: 'PUT', body: r.body })
-    const tier = props.tier.tier
+    const tier = tierName(props.tier.tier)
     const list = r.body.fallbackModels.join(', ')
     saved.value = r.body.pinnedModel
       ? (r.body.fallbackModels.length
         ? t('Saved. {tier} now tries {model} first, then {list}.', { tier, model: r.body.pinnedModel, list })
         : t('Saved. {tier} now tries {model} first.', { tier, model: r.body.pinnedModel }))
-      : r.body.fallbackModels.length ? t('Saved. {tier} falls back to {list}.', { tier, list }) : t('Saved. {tier} is automatic again.', { tier })
+      : r.body.fallbackModels.length ? t('Saved. {tier} backs up to {list}.', { tier, list }) : t('Saved. {tier} is automatic again.', { tier })
     emit('saved')
   } catch (e) {
     if (e instanceof ApiError) error.value = e
@@ -85,8 +85,8 @@ function onClose() { emit('close') }
 
 <template>
   <GwPanel
-    :open="tier !== null" :title="tier ? t('Tier {tier}', { tier: tier.tier }) : ''"
-    :description="t('For {namespace}. {n} fallbacks at most.', { namespace: nsLabel, n: MAX_FALLBACKS })" @close="onClose"
+    :open="tier !== null" :title="tier ? t('Model choice {tier}', { tier: tierName(tier.tier) }) : ''"
+    :description="t('For {namespace}. {n} backups at most.', { namespace: nsLabel, n: MAX_FALLBACKS })" @close="onClose"
   >
     <template v-if="tier">
       <dl class="facts">
@@ -95,13 +95,13 @@ function onClose() { emit('close') }
       </dl>
 
       <form v-if="isAdmin" class="panel-form" novalidate @submit.prevent="onSubmit">
-        <GwField v-slot="{ id }" :label="t('Pinned model')" :hint="t('The tier always tries this model first.')">
+        <GwField v-slot="{ id }" :label="t('Pinned model')" :hint="t('The model choice always tries this model first.')">
           <GwSelect :id="id" v-model="pinned" :options="pinChoices" />
         </GwField>
-        <GwField v-slot="{ id }" :label="t('First fallback')" :hint="t('Tried when the first choice fails.')">
+        <GwField v-slot="{ id }" :label="t('First backup')" :hint="t('Tried when the first choice fails.')">
           <GwSelect :id="id" v-model="fallback1" :options="choices" />
         </GwField>
-        <GwField v-slot="{ id }" :label="t('Second fallback')">
+        <GwField v-slot="{ id }" :label="t('Second backup')">
           <GwSelect :id="id" v-model="fallback2" :options="choices" />
         </GwField>
         <p v-if="error" class="form-error" role="alert">
@@ -114,7 +114,7 @@ function onClose() { emit('close') }
           <GwButton v-if="tier.setting" variant="ghost" :disabled="busy" @click="onClear">{{ t('Back to automatic') }}</GwButton>
         </div>
       </form>
-      <p v-else class="muted">{{ t('Only an admin can pin a model or change the fallbacks.') }}</p>
+      <p v-else class="muted">{{ t('Only an admin can pin a model or change the backups.') }}</p>
     </template>
   </GwPanel>
 </template>

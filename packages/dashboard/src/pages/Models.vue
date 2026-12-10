@@ -6,7 +6,7 @@ import GwButton from '../components/GwButton.vue'
 import GwShell from '../components/GwShell.vue'
 import { count } from '../format'
 import { t } from '../i18n'
-import { pendingCount, type CatalogRow } from '../models-logic'
+import { pendingCount, tierName, type CatalogRow } from '../models-logic'
 import { session } from '../session'
 import { modelsTabsFor, pickTab } from '../tabs'
 import { useLoad } from '../use-load'
@@ -39,18 +39,18 @@ function onEmpty(tiers: string[]) { emptyTiers.value = tiers }
 
 const finding = computed(() => {
   if (models.loading.value && !models.data.value) return ''
-  if (models.error.value) return t('The catalog did not load.')
-  if (list.value.length === 0) return t('The catalog is empty. Add a provider key under Access, then sync.')
+  if (models.error.value) return t('The model list did not load.')
+  if (list.value.length === 0) return t('The model list is empty. Add a provider key under Access, then sync.')
   if (pending.value > 0) {
     return pending.value === 1
       ? t('{n} model waits for approval. No call uses a model until it is approved.', { n: count(pending.value) })
       : t('{n} models wait for approval. No call uses a model until it is approved.', { n: count(pending.value) })
   }
   if (emptyTiers.value.length > 0) {
-    const names = emptyTiers.value.join(t(' and '))
+    const names = emptyTiers.value.map(tierName).join(t(' and '))
     return emptyTiers.value.length === 1
-      ? t('The {names} tier has no model to call, so a call to it fails.', { names })
-      : t('The {names} tiers have no model to call, so a call to them fails.', { names })
+      ? t('The {names} model choice has no model to call, so a call to it fails.', { names })
+      : t('The {names} model choices have no model to call, so a call to them fails.', { names })
   }
   return active.value === 1
     ? t('{n} model approved. Every call goes to one of them.', { n: count(active.value) })

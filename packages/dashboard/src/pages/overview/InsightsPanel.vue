@@ -126,7 +126,7 @@ function onClose() {
       <div v-if="!report" class="start">
         <p>{{ t('Write a report on these numbers: what changed against the previous range, where the money goes, and what to check next.') }}</p>
         <GwButton variant="primary" :busy="busy === 'report'" :disabled="!state" @click="onGenerate">{{ t('Generate report') }}</GwButton>
-        <p class="muted small">{{ t('Uses {model}. About one cent a report on a mid-priced model. Logged under gateway.insights.', { model: state?.model ?? t('the fast-smart tier') }) }}</p>
+        <p class="muted small">{{ t('Uses {model}. About one cent a report on a mid-priced model. Logged under gateway.insights.', { model: state?.model ?? t('the Fast and smart model choice') }) }}</p>
       </div>
 
       <article v-else class="report" :aria-label="t('Report')">

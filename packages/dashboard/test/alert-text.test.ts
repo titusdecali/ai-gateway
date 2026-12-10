@@ -8,27 +8,27 @@ const base: SentenceInput = {
 
 describe('alertSentence', () => {
   it('writes the example from the plan', () => {
-    expect(alertSentence(base)).toBe('Email finance@example.com when any actor passes $50 in a day.')
+    expect(alertSentence(base)).toBe('Email finance@example.com when any caller passes $50 in a day.')
   })
 
   it('says that a cap blocks calls when it is reached', () => {
     expect(alertSentence({ ...base, kind: 'cap', scopeType: 'namespace', scopeValue: 'billing', window: 'month', threshold: 200 }))
-      .toBe('Block calls when namespace billing reaches $200 in a month, and email finance@example.com.')
+      .toBe('Block calls when app billing reaches $200 in a month, and email finance@example.com.')
   })
 
   it.each([
     ['all', null, 'the gateway'],
-    ['namespace', '*', 'any namespace'],
-    ['namespace', 'support.chat', 'namespace support.chat'],
-    ['actor', '*', 'any actor'],
-    ['actor', 'invoice-bot', 'actor invoice-bot'],
+    ['namespace', '*', 'any app'],
+    ['namespace', 'support.chat', 'app support.chat'],
+    ['actor', '*', 'any caller'],
+    ['actor', 'invoice-bot', 'caller invoice-bot'],
     ['owner', '*', 'any owner'],
     ['owner', 'u_42', 'owner u_42'],
     ['provider', '*', 'any provider'],
     ['provider', 'openrouter', 'provider openrouter'],
     ['model', '*', 'any model'],
     ['model', 'openai/gpt-5-mini', 'model openai/gpt-5-mini'],
-    ['actor', '', 'an actor not named yet'],
+    ['actor', '', 'a caller not named yet'],
     ['model', null, 'a model not named yet'],
   ] as const)('scope %s %s reads "%s"', (scopeType, scopeValue, subject) => {
     expect(alertSentence({ ...base, scopeType, scopeValue })).toBe(`Email finance@example.com when ${subject} passes $50 in a day.`)
@@ -43,7 +43,7 @@ describe('alertSentence', () => {
     ['spend', null, 'an amount'],
     ['calls', null, 'a number of calls'],
   ] as const)('metric %s %s reads "%s"', (metric, threshold, amount) => {
-    expect(alertSentence({ ...base, metric, threshold })).toBe(`Email finance@example.com when any actor passes ${amount} in a day.`)
+    expect(alertSentence({ ...base, metric, threshold })).toBe(`Email finance@example.com when any caller passes ${amount} in a day.`)
   })
 
   it.each([
@@ -51,17 +51,17 @@ describe('alertSentence', () => {
     ['day', 'in a day'],
     ['month', 'in a month'],
   ] as const)('window %s reads "%s"', (window, text) => {
-    expect(alertSentence({ ...base, window })).toBe(`Email finance@example.com when any actor passes $50 ${text}.`)
+    expect(alertSentence({ ...base, window })).toBe(`Email finance@example.com when any caller passes $50 ${text}.`)
   })
 
   it('names every recipient, then the owner', () => {
     expect(alertSentence({ ...base, recipients: ['a@x.io', 'b@x.io'], notifyOwner: true }))
-      .toBe("Email a@x.io, b@x.io and the agent's owner when any actor passes $50 in a day.")
+      .toBe("Email a@x.io, b@x.io and the agent's owner when any caller passes $50 in a day.")
     expect(alertSentence({ ...base, scopeType: 'owner', recipients: [], notifyOwner: true }))
       .toBe('Email the owner when any owner passes $50 in a day.')
     expect(alertSentence({ ...base, recipients: ['a@x.io', 'b@x.io', 'c@x.io', 'd@x.io'] }))
-      .toBe('Email a@x.io, b@x.io and 2 others when any actor passes $50 in a day.')
-    expect(alertSentence({ ...base, recipients: [] })).toBe('Email no one yet when any actor passes $50 in a day.')
+      .toBe('Email a@x.io, b@x.io and 2 others when any caller passes $50 in a day.')
+    expect(alertSentence({ ...base, recipients: [] })).toBe('Email no one yet when any caller passes $50 in a day.')
   })
 })
 

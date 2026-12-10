@@ -7,7 +7,7 @@ import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
 import { DASH } from '../../format'
 import { t } from '../../i18n'
-import { idParts, TIER_NOTE, type CatalogRow, type Thresholds } from '../../models-logic'
+import { idParts, TIER_NOTE, tierName, type CatalogRow, type Thresholds } from '../../models-logic'
 import { useLoad } from '../../use-load'
 import ThresholdsPanel from './ThresholdsPanel.vue'
 import TierPanel from './TierPanel.vue'
@@ -42,10 +42,10 @@ const namespaceOptions = computed<GwOption[]>(() => [
 const rows = computed(() => answer.data.value?.tiers ?? [])
 
 const columns = computed<GwColumn<TierRow>[]>(() => [
-  { key: 'tier', label: t('Tier'), phone: 'main', width: '22%' },
+  { key: 'tier', label: t('Model choice'), phone: 'main', width: '22%' },
   { key: 'plan', label: t('Answers with'), phone: 'main' },
-  { key: 'fallbacks', label: t('Then falls back to'), format: (r) => thenText(r) },
-  { key: 'setting', label: t('Set by'), format: (r) => (r.setting?.pinnedModel ? t('Pinned') : r.setting?.fallbackModels.length ? t('Custom fallbacks') : t('Automatic')) },
+  { key: 'fallbacks', label: t('Then backs up to'), format: (r) => thenText(r) },
+  { key: 'setting', label: t('Set by'), format: (r) => (r.setting?.pinnedModel ? t('Pinned') : r.setting?.fallbackModels.length ? t('Custom backups') : t('Automatic')) },
   { key: 'act', label: '', width: '72px' },
 ])
 
@@ -59,7 +59,7 @@ function thenText(r: TierRow): string {
 // The phone's second line. Each part is kept whole, so a long model name wraps to the next line and never widens the table.
 function phoneSub(r: TierRow): string[] {
   const rest = r.plan.slice(1, 3).map((m) => m.id)
-  return rest.length === 0 ? [t('No fallback')] : [t('Then {model}', { model: rest[0] ?? '' }), ...rest.slice(1)]
+  return rest.length === 0 ? [t('No backup')] : [t('Then {model}', { model: rest[0] ?? '' }), ...rest.slice(1)]
 }
 
 const editing = ref<TierRow | null>(null)
@@ -77,33 +77,33 @@ const noModel = computed(() => rows.value.filter((r) => r.plan.length === 0).len
 </script>
 
 <template>
-  <section :aria-label="t('Tiers')">
+  <section :aria-label="t('Model choice')">
     <div class="tools">
       <div v-if="isAdmin" class="tool-field">
         <label id="tiers-ns">{{ t('Showing') }}</label>
         <GwSelect v-model="namespace" :options="namespaceOptions" aria-labelledby="tiers-ns" />
       </div>
-      <p v-else class="muted tool-note">{{ t('The default for all apps. Only an admin can change a tier.') }}</p>
+      <p v-else class="muted tool-note">{{ t('The default for all apps. Only an admin can change a model choice.') }}</p>
     </div>
 
-    <p class="muted intro">{{ t('A tier is a quality and cost level. Your apps ask for a tier, and the gateway picks the best approved model that fits it.') }}</p>
+    <p class="muted intro">{{ t('A model choice is a quality and cost level. Your apps ask for a model choice, and the gateway picks the best approved model that fits it.') }}</p>
 
     <p v-if="noModel > 0 && !answer.loading.value" class="notice" role="status">
       {{ noModel === 1
-        ? t('{n} tier has no model to call. A call to it fails until a model is approved or a key is added.', { n: noModel })
-        : t('{n} tiers have no model to call. A call to them fails until a model is approved or a key is added.', { n: noModel }) }}
+        ? t('{n} model choice has no model to call. A call to it fails until a model is approved or a key is added.', { n: noModel })
+        : t('{n} model choices have no model to call. A call to them fails until a model is approved or a key is added.', { n: noModel }) }}
       <RouterLink v-if="isAdmin && models.length === 0" class="notice-link" :to="{ path: '/access', query: { tab: 'keys' } }">{{ t('Add a provider key') }}</RouterLink>
       <RouterLink v-else-if="isAdmin" class="notice-link" :to="{ path: '/models', query: { tab: 'catalog', status: 'pending' } }">{{ t('Review pending models') }}</RouterLink>
     </p>
 
     <GwTable
       :columns="columns" :rows="rows" row-key="tier" :loading="answer.loading.value" :error="answer.error.value"
-      :caption="t('Tiers and the model each one answers with')" selectable :empty-text="t('No tiers to show.')" :loading-rows="5"
+      :caption="t('Model choices and the model each one answers with')" selectable :empty-text="t('No model choices to show.')" :loading-rows="5"
       :phone-sub="phoneSub"
       @select="onSelect" @retry="onRetry"
     >
       <template #cell-tier="{ row }">
-        <span class="tier-name">{{ row.tier }}</span>
+        <span class="tier-name">{{ tierName(row.tier) }}</span>
         <span class="tier-note">{{ t(TIER_NOTE[row.tier] ?? '') }}</span>
       </template>
       <template #cell-plan="{ row }">
@@ -119,7 +119,7 @@ const noModel = computed(() => rows.value.filter((r) => r.plan.length === 0).len
       <template #cell-setting="{ row }">
         <!-- Only a change an admin made is marked. Automatic is the normal state, so it stays quiet. -->
         <span v-if="row.setting?.pinnedModel" class="pill pos">{{ t('Pinned') }}</span>
-        <span v-else-if="row.setting?.fallbackModels.length" class="pill">{{ t('Custom fallbacks') }}</span>
+        <span v-else-if="row.setting?.fallbackModels.length" class="pill">{{ t('Custom backups') }}</span>
         <span v-else class="muted">{{ t('Automatic') }}</span>
       </template>
       <template #cell-act="{ row }">
@@ -129,9 +129,9 @@ const noModel = computed(() => rows.value.filter((r) => r.plan.length === 0).len
 
     <div class="panel thresholds">
       <div class="thresholds-text">
-        <h2 class="block-title">{{ t('How the speed tiers choose') }}</h2>
+        <h2 class="block-title">{{ t('How the speed-based model choices decide') }}</h2>
         <p v-if="answer.data.value" class="num">
-          {{ t('Fast and cheap uses models with speed {speed} or more (0 to 100, see the Catalog tab), and takes the cheapest of them.', { speed: answer.data.value.thresholds.fastCheapMinSpeed }) }}
+          {{ t('Fast and cheap uses models with speed {speed} or more (0 to 100, see the Model list tab), and takes the cheapest of them.', { speed: answer.data.value.thresholds.fastCheapMinSpeed }) }}
           {{ t('Fast and smart needs speed {speed} and quality {quality}, and takes the best of them.', { speed: answer.data.value.thresholds.fastSmartMinSpeed, quality: answer.data.value.thresholds.fastSmartMinQuality }) }}
         </p>
         <p v-else class="muted"><span class="skeleton line" aria-hidden="true" /></p>

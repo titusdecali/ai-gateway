@@ -34,7 +34,7 @@ async function onSubmit() {
   apiError.value = null
   try {
     await api('/tiers/thresholds', { method: 'PUT', body: r.body })
-    saved.value = t('Saved. fast-cheap needs speed {cheapSpeed}. fast-smart needs speed {smartSpeed} and quality {smartQuality}.', { cheapSpeed: r.body.fastCheapMinSpeed, smartSpeed: r.body.fastSmartMinSpeed, smartQuality: r.body.fastSmartMinQuality })
+    saved.value = t('Saved. Fast and cheap needs speed {cheapSpeed}. Fast and smart needs speed {smartSpeed} and quality {smartQuality}.', { cheapSpeed: r.body.fastCheapMinSpeed, smartSpeed: r.body.fastSmartMinSpeed, smartQuality: r.body.fastSmartMinQuality })
     emit('saved')
   } catch (e) {
     if (e instanceof ApiError) apiError.value = e
@@ -48,15 +48,15 @@ function onClose() { emit('close') }
 </script>
 
 <template>
-  <GwPanel :open="open" :title="t('Tier thresholds')" :description="t('Scores run from 0 to 100. A model must reach the number to be used in the tier.')" @close="onClose">
+  <GwPanel :open="open" :title="t('Model choice thresholds')" :description="t('Scores run from 0 to 100. A model must reach the number to be used in the model choice.')" @close="onClose">
     <form class="panel-form" novalidate @submit.prevent="onSubmit">
-      <GwField v-slot="{ id, describedBy }" :label="t('fast-cheap: lowest speed')" :hint="t('Models slower than this are left out of fast-cheap.')" :error="errors.fastCheapMinSpeed">
+      <GwField v-slot="{ id, describedBy }" :label="t('Fast and cheap: lowest speed')" :hint="t('Models slower than this are left out of Fast and cheap.')" :error="errors.fastCheapMinSpeed">
         <input :id="id" v-model="form.fastCheapMinSpeed" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
       </GwField>
-      <GwField v-slot="{ id, describedBy }" :label="t('fast-smart: lowest speed')" :hint="t('Models slower than this are left out of fast-smart.')" :error="errors.fastSmartMinSpeed">
+      <GwField v-slot="{ id, describedBy }" :label="t('Fast and smart: lowest speed')" :hint="t('Models slower than this are left out of Fast and smart.')" :error="errors.fastSmartMinSpeed">
         <input :id="id" v-model="form.fastSmartMinSpeed" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
       </GwField>
-      <GwField v-slot="{ id, describedBy }" :label="t('fast-smart: lowest quality')" :hint="t('Models of lower quality are left out of fast-smart.')" :error="errors.fastSmartMinQuality">
+      <GwField v-slot="{ id, describedBy }" :label="t('Fast and smart: lowest quality')" :hint="t('Models of lower quality are left out of Fast and smart.')" :error="errors.fastSmartMinQuality">
         <input :id="id" v-model="form.fastSmartMinQuality" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
       </GwField>
       <p v-if="apiError" class="form-error" role="alert">{{ apiError.message }} <span class="fix">{{ apiError.fix }}</span></p>

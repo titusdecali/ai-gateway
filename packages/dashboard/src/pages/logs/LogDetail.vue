@@ -7,6 +7,7 @@ import GwCopy from '../../components/GwCopy.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import { count, DASH, duration, money } from '../../format'
 import { t } from '../../i18n'
+import { tierName } from '../../models-logic'
 import { actorName, loadRuleNames, type Person, RULE_KIND_TEXT, shownError, type LogDetail } from '../../reports'
 import { callSummary, longTime } from './log-text'
 
@@ -64,7 +65,8 @@ const hits = computed(() => (row.value?.rule_hits ?? []).map((h) => ({
   key: `${h.rule_id}-${h.kind}`,
   name: ruleNames.value.get(h.rule_id) ?? (RULE_KIND_TEXT[h.kind] ? t(RULE_KIND_TEXT[h.kind]!) : h.kind),
   action: h.action === 'block' ? t('blocked') : t('flagged'),
-  judge: h.p_yes === undefined ? null : t('judge {score}', { score: h.p_yes.toFixed(2) }),
+  // The AI check's answer as a chance out of 100, which reads better than 0.83.
+  judge: h.p_yes === undefined ? null : t('AI check: {score}% likely', { score: Math.round(h.p_yes * 100) }),
   blockedThis: row.value?.rule_id === h.rule_id && h.action === 'block',
 })))
 
@@ -78,7 +80,7 @@ const fields = computed<[string, string][]>(() => {
     : '0'
   return [
     [t('App'), r.namespace ?? DASH],
-    [t('Tier'), r.tier ?? DASH],
+    [t('Model choice'), r.tier ? tierName(r.tier) : DASH],
     [t('Purpose'), r.purpose ?? DASH],
     [t('Who called'), who.value.actor],
     [t('Owner'), who.value.owner],
@@ -86,7 +88,7 @@ const fields = computed<[string, string][]>(() => {
     [t('Provider key'), r.provider_key_label ?? DASH],
     [t('Tokens'), tokens],
     [t('Cost'), r.cost_source
-      ? t(r.cost_source === 'computed' ? '{cost} (computed from the catalog price)' : '{cost} (reported by the provider)', { cost: money(r.cost_usd) })
+      ? t(r.cost_source === 'computed' ? '{cost} (computed from the model list price)' : '{cost} (reported by the provider)', { cost: money(r.cost_usd) })
       : money(r.cost_usd)],
     [t('Response time'), duration(r.latency_ms)],
     [t('Attempts'), String(r.attempt_count)],
@@ -131,7 +133,7 @@ const metadata = computed(() => {
       </section>
 
       <section v-if="hits.length" aria-labelledby="hits-title">
-        <h3 id="hits-title">{{ t('Rule hits') }}</h3>
+        <h3 id="hits-title">{{ t('Rules that matched') }}</h3>
         <ul class="hits">
           <li v-for="h in hits" :key="h.key">
             <span class="name">{{ h.name }}</span>

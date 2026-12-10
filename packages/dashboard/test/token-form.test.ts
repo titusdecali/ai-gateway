@@ -43,7 +43,7 @@ describe('buildTokenRequest', () => {
     const limited: TokenContext = { ...engineer, grantTiers: ['cheapest', 'free'] }
     const r = buildTokenRequest(form({ expiry: 'default' }), limited)
     expect(r.ok).toBe(false)
-    if (!r.ok) expect(r.errors.tiers).toMatch(/tier/)
+    if (!r.ok) expect(r.errors.tiers).toMatch(/model choice/)
     const good = ok(buildTokenRequest(form({ expiry: 'default', tiers: ['cheapest'] }), limited))
     expect(good.body.allowedTiers).toEqual(['cheapest'])
   })

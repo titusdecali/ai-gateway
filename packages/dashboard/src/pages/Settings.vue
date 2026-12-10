@@ -259,7 +259,7 @@ function onRetry() {
           <form class="panel form" novalidate @submit.prevent="onSaveRetention">
             <GwField
               :label="t('Keep call logs for')"
-              :hint="t('From {min} to {max} days. A month cap and the unusual-usage check need {min} days of calls.', { min: data?.minRetentionDays ?? 32, max: count(MAX_RETENTION_DAYS) })"
+              :hint="t('From {min} to {max} days. A month\'s spending limit and the unusual-usage check need {min} days of calls.', { min: data?.minRetentionDays ?? 32, max: count(MAX_RETENTION_DAYS) })"
               :error="saveError"
             >
               <template #default="{ id, describedBy, invalid }">

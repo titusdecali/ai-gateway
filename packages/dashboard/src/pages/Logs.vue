@@ -166,7 +166,7 @@ const columns = computed<GwColumn<LogListRow>[]>(() => [
   { key: 'actor_id', label: 'Who called', format: (r) => actorText(r), hint: "A person or an app's access key." },
   { key: 'model', label: 'Model', format: (r) => r.model ?? DASH },
   { key: 'status', label: 'Status', phone: 'main', format: (r) => statusMark(r).text },
-  { key: 'tokens', label: 'Tokens in / out', numeric: true, format: tokensText, hint: 'Tokens: units of text a model reads and writes. Not the tokens on the Access page.' },
+  { key: 'tokens', label: 'Tokens in / out', numeric: true, format: tokensText, hint: 'Tokens: units of text a model reads and writes. Not the access keys on the Access page.' },
   { key: 'cost_usd', label: 'Cost', numeric: true, format: (r) => money(r.cost_usd) },
   { key: 'latency_ms', label: 'Response time', numeric: true, format: (r) => duration(r.latency_ms) },
 ])

@@ -106,14 +106,14 @@ function onSaved() { emit('changed') }
 function onClearFilters() { emit('filter', { status: '', provider: '', q: '' }) }
 const hasFilter = computed(() => !!(props.status || props.provider || props.q))
 const emptyText = computed(() => (props.models.length === 0
-  ? t('The catalog is empty. Add a provider key under Access, then sync on the Sync tab.')
+  ? t('The model list is empty. Add a provider key under Access, then sync on the Sync tab.')
   : props.status === 'pending' ? t('No model waits for approval.') : t('No model matches these filters.')))
 const panelOpen = computed(() => open.value !== null)
 const current = computed(() => (open.value ? props.models.find((m) => m.id === open.value!.id) ?? open.value : null))
 </script>
 
 <template>
-  <section :aria-label="t('Catalog')">
+  <section :aria-label="t('Model list')">
     <div class="tools">
       <div class="tool-field">
         <label id="cat-status">{{ t('Status') }}</label>
@@ -131,7 +131,7 @@ const current = computed(() => (open.value ? props.models.find((m) => m.id === o
 
     <div class="count-row">
       <p class="muted" role="status" aria-live="polite">
-        <template v-if="loading">{{ t('Loading the catalog.') }}</template>
+        <template v-if="loading">{{ t('Loading the model list.') }}</template>
         <template v-else-if="hasFilter">{{ t('{models} in this view of {total}.', { models: plural(shown.length, 'model'), total: models.length }) }}</template>
         <template v-else>{{ plural(shown.length, 'model') }}.</template>
       </p>
@@ -146,7 +146,7 @@ const current = computed(() => (open.value ? props.models.find((m) => m.id === o
     <p v-if="actionError" class="form-error" role="alert">{{ actionError.message }} <span class="fix">{{ actionError.fix }}</span></p>
 
     <GwTable
-      :columns="columns" :rows="shown" :loading="loading" :error="error" :caption="t('Models in the catalog')" selectable
+      :columns="columns" :rows="shown" :loading="loading" :error="error" :caption="t('Models in the model list')" selectable
       :empty-text="emptyText" :loading-rows="8"
       :phone-sub="(r: CatalogRow) => [r.provider, t('{price} in, per 1M tokens', { price: money(r.inputPrice) }), t('{price} out, per 1M tokens', { price: money(r.outputPrice) }), t('Quality {quality}', { quality: r.quality })]"
       @select="onSelect" @retry="onRetry"

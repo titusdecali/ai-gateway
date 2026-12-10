@@ -121,7 +121,7 @@ function syncFailureText(error: string | null): string {
   <section :aria-label="t('Sync')">
     <div class="sync-head">
       <div>
-        <h2 class="block-title">{{ t('Catalog sync') }}</h2>
+        <h2 class="block-title">{{ t('Model list update') }}</h2>
         <p class="muted" role="status" aria-live="polite">
           <template v-if="sync.loading.value && !sync.data.value">{{ t('Loading the last run.') }}</template>
           <template v-else-if="lastTime !== null">{{ t('Last run {time}. It runs every 6 hours by itself.', { time: shortTime(lastTime) }) }}</template>
@@ -136,7 +136,7 @@ function syncFailureText(error: string | null): string {
 
     <GwTable
       :columns="columns" :rows="rows" row-key="provider" :loading="sync.loading.value && !sync.data.value" :error="sync.error.value"
-      :caption="t('Catalog sync result for each provider')" :empty-text="emptyText"
+      :caption="t('Model list update result for each provider')" :empty-text="emptyText"
       :loading-rows="3" :phone-sub="(r: Row) => [r.auto ? t('Approves new models') : t('New models wait for you')]" @retry="onRetry"
     >
       <template #cell-provider="{ row }"><span>{{ providerName(row.provider) }}</span></template>

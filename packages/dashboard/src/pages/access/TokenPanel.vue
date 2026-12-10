@@ -8,12 +8,12 @@ import GwField from '../../components/GwField.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
 import { buildTokenRequest, expiryOptions, namespaceListText, tokenExample, parseList, type TokenContext, type TokenForm } from '../../token-form'
-import { TIER_NOTE } from '../../models-logic'
+import { TIER_NOTE, tierName } from '../../models-logic'
 
-// The "New token" form, and what follows it.
-// 1. The form. An admin picks a person or an agent (with an owner). An engineer makes their own token
+// The "New access key" form, and what follows it.
+// 1. The form. An admin picks a person or an agent (with an owner). An engineer makes their own key
 //    and sees the limits of their grant.
-// 2. The answer. The new token shows once, with a copy button and a curl line that runs as pasted.
+// 2. The answer. The new key shows once, with a copy button and a curl line that runs as pasted.
 //    It lives in this component's state only. Closing the panel erases it: no storage, no URL.
 const props = defineProps<{
   open: boolean
@@ -111,18 +111,18 @@ function onClose() {
 
 <template>
   <GwPanel
-    :open="open" :title="created ? t('Your new token') : t('New token')" :description="created ? '' : isAdmin ? t('A token is what a caller holds to use the gateway.') : t('A token for you, inside your grant.')" @close="onClose"
+    :open="open" :title="created ? t('Your new access key') : t('New access key')" :description="created ? '' : isAdmin ? t('An access key is what a caller holds to use the gateway.') : t('An access key for you, inside your grant.')" @close="onClose"
   >
     <div v-if="created" class="reveal">
-      <p class="notice" role="status">{{ t('Copy it now. The gateway keeps no copy it can show again. When you close this panel, the token is gone from the page.') }}</p>
+      <p class="notice" role="status">{{ t('Copy it now. The gateway keeps no copy it can show again. When you close this panel, the access key is gone from the page.') }}</p>
       <div class="secret-box">
-        <span class="muted">{{ t('Token') }}</span>
+        <span class="muted">{{ t('Access key') }}</span>
         <span class="mono" data-testid="new-token">{{ created.token }}</span>
-        <div><GwCopy :text="created.token" :label="t('Copy token')" /></div>
+        <div><GwCopy :text="created.token" :label="t('Copy access key')" /></div>
       </div>
       <div>
         <p class="muted example-label">{{ t('Try it. This call runs as pasted.') }}</p>
-        <pre class="code-block" tabindex="0" :aria-label="t('A curl call that uses the new token')">{{ created.example }}</pre>
+        <pre class="code-block" tabindex="0" :aria-label="t('A curl call that uses the new access key')">{{ created.example }}</pre>
         <div class="form-actions"><GwCopy :text="created.example" :label="t('Copy curl')" /></div>
       </div>
       <div class="form-actions"><GwButton variant="primary" @click="onClose">{{ t('Done') }}</GwButton></div>
@@ -130,11 +130,11 @@ function onClose() {
 
     <form v-else id="token-form" class="panel-form" novalidate @submit.prevent="onSubmit">
       <p v-if="!isAdmin && grant" class="grant-sum">
-        {{ t('Your grant: apps {namespaces}; {tiers}; tokens last up to {hours} hours.', { namespaces: namespaceListText(grant.allowedNamespaces), tiers: grant.allowedTiers ? t('tiers {tiers}', { tiers: grant.allowedTiers.join(', ') }) : t('all tiers'), hours: grant.maxTtlHours }) }}
+        {{ t('Your grant: apps {namespaces}; {tiers}; access keys last up to {hours} hours.', { namespaces: namespaceListText(grant.allowedNamespaces), tiers: grant.allowedTiers ? t('model choices {tiers}', { tiers: grant.allowedTiers.map(tierName).join(', ') }) : t('all model choices'), hours: grant.maxTtlHours }) }}
       </p>
 
       <template v-if="isAdmin">
-        <div class="segmented" role="group" :aria-label="t('Who the token is for')">
+        <div class="segmented" role="group" :aria-label="t('Who the access key is for')">
           <button type="button" :aria-pressed="form.actorType === 'human'" @click="onActor('human')">{{ t('A person') }}</button>
           <button type="button" :aria-pressed="form.actorType === 'agent'" @click="onActor('agent')">{{ t('An agent') }}</button>
         </div>
@@ -151,7 +151,7 @@ function onClose() {
         </template>
       </template>
 
-      <GwField v-slot="{ id, describedBy }" :label="t('Label')" :hint="t('Tells this token from the others, such as laptop or nightly job.')" :error="errors.label">
+      <GwField v-slot="{ id, describedBy }" :label="t('Label')" :hint="t('Tells this access key from the others, such as laptop or nightly job.')" :error="errors.label">
         <input :id="id" v-model="form.label" class="input" autocomplete="off" maxlength="200" :aria-describedby="describedBy">
       </GwField>
 
@@ -163,19 +163,19 @@ function onClose() {
       </GwField>
 
       <fieldset class="fieldset">
-        <legend>{{ t('Tiers') }}</legend>
+        <legend>{{ t('Model choices') }}</legend>
         <div class="check-grid">
-          <label v-for="t in tierChoices" :key="t">
-            <input type="checkbox" :checked="form.tiers.includes(t)" @change="onTier(t, $event)">
-            <span>{{ t }}<span v-if="tierNote(t)" class="tier-hint"> · {{ tierNote(t) }}</span></span>
+          <label v-for="tier in tierChoices" :key="tier">
+            <input type="checkbox" :checked="form.tiers.includes(tier)" @change="onTier(tier, $event)">
+            <span>{{ tierName(tier) }}<span v-if="tierNote(tier)" class="tier-hint"> · {{ tierNote(tier) }}</span></span>
           </label>
         </div>
         <p v-if="errors.tiers" class="form-error" role="alert">{{ errors.tiers }}</p>
         <p v-else-if="apiField === 'tiers' && apiError" class="form-error" role="alert">{{ apiError.message }} <span class="fix">{{ apiError.fix }}</span></p>
-        <p v-else class="muted hint-line">{{ ctx.grantTiers ? t('Choose from the tiers your grant allows.') : t('None chosen means every tier.') }}</p>
+        <p v-else class="muted hint-line">{{ ctx.grantTiers ? t('Choose from the model choices your grant allows.') : t('None chosen means every model choice.') }}</p>
       </fieldset>
 
-      <GwField v-slot="{ id, describedBy }" :label="t('Models (optional)')" :hint="t('Only let this token use certain models. Leave it empty to allow any model its tier allows.')" >
+      <GwField v-slot="{ id, describedBy }" :label="t('Models (optional)')" :hint="t('Only let this access key use certain models. Leave it empty to allow any model its model choice allows.')" >
         <input :id="id" v-model="form.models" class="input" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" placeholder="openai/gpt-4.1-mini">
       </GwField>
 
@@ -195,7 +195,7 @@ function onClose() {
       <p v-if="apiError && !apiField" class="form-error" role="alert">{{ apiError.message }} <span class="fix">{{ apiError.fix }}</span></p>
     </form>
     <template v-if="!created" #footer>
-      <GwButton variant="primary" type="submit" form="token-form" :busy="busy">{{ t('Make token') }}</GwButton>
+      <GwButton variant="primary" type="submit" form="token-form" :busy="busy">{{ t('Make access key') }}</GwButton>
     </template>
   </GwPanel>
 </template>

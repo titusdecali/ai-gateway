@@ -5,9 +5,10 @@ import { api, ApiError, type GatewayToken } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import { money, shortTime } from '../../format'
+import { tierName } from '../../models-logic'
 import { namespaceListText } from '../../token-form'
 
-// One token: what it may do, and the way to revoke it. The token value is not here: the gateway
+// One access key: what it may do, and the way to revoke it. The key value is not here: the gateway
 // shows it once, when it is made, and keeps only a hash.
 const props = defineProps<{ token: GatewayToken | null; who: string }>()
 const emit = defineEmits<{ close: []; revoked: [] }>()
@@ -48,8 +49,8 @@ function onClose() { emit('close') }
       <dl class="facts">
         <div><dt>{{ t('Kind') }}</dt><dd>{{ token.actor_type === 'human' ? t('A person') : t('An agent') }}</dd></div>
         <div><dt>{{ t('Apps') }}</dt><dd>{{ namespaceListText(token.allowed_namespaces) }}</dd></div>
-        <div><dt>{{ t('Tiers') }}</dt><dd>{{ token.allowed_tiers ? token.allowed_tiers.join(', ') : t('All tiers') }}</dd></div>
-        <div><dt>{{ t('Models') }}</dt><dd>{{ token.allowed_models ? token.allowed_models.join(', ') : t('Any the tiers use') }}</dd></div>
+        <div><dt>{{ t('Model choices') }}</dt><dd>{{ token.allowed_tiers ? token.allowed_tiers.map(tierName).join(', ') : t('All model choices') }}</dd></div>
+        <div><dt>{{ t('Models') }}</dt><dd>{{ token.allowed_models ? token.allowed_models.join(', ') : t('Any the model choices use') }}</dd></div>
         <div><dt>{{ t('Daily spending limit') }}</dt><dd class="num">{{ token.daily_cap_usd === null ? t('None') : money(token.daily_cap_usd) }}</dd></div>
         <div><dt>{{ t('Monthly spending limit') }}</dt><dd class="num">{{ token.monthly_cap_usd === null ? t('None') : money(token.monthly_cap_usd) }}</dd></div>
         <div><dt>{{ t('Made') }}</dt><dd class="num">{{ shortTime(token.created_at) }}</dd></div>
@@ -59,8 +60,8 @@ function onClose() { emit('close') }
 
       <section v-if="token.revoked_at === null" class="danger-block" aria-labelledby="revoke-h">
         <h3 id="revoke-h" class="block-title">{{ t('Revoke') }}</h3>
-        <p>{{ t('Revoking stops every call that uses this token. It cannot be undone. Make a new token to restore access.') }}</p>
-        <div v-if="!confirming" class="form-actions"><GwButton variant="danger" @click="onAsk">{{ t('Revoke this token') }}</GwButton></div>
+        <p>{{ t('Revoking stops every call that uses this access key. It cannot be undone. Make a new access key to restore access.') }}</p>
+        <div v-if="!confirming" class="form-actions"><GwButton variant="danger" @click="onAsk">{{ t('Revoke this access key') }}</GwButton></div>
         <div v-else class="form-actions">
           <GwButton variant="danger" :busy="busy" @click="onRevoke">{{ t('Yes, revoke "{label}"', { label: token.label }) }}</GwButton>
           <GwButton variant="ghost" :disabled="busy" @click="onCancel">{{ t('Keep it') }}</GwButton>

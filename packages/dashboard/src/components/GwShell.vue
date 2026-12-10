@@ -191,7 +191,9 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
 }
 @media (max-width: 640px) {
   .topbar { width: calc(100% - 32px); }
-  .topbar .host, .who .person { display: none; }
+  .topbar .host { display: none; }
+  /* The name stays so the person can see who is signed in. It is cut short if needed. */
+  .who .person { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .column { width: calc(100% - 32px); padding-top: 16px; }
 }
 </style>

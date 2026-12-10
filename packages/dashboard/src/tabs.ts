@@ -7,7 +7,7 @@ const ADMIN: Role[] = ['admin']
 const STAFF: Role[] = ['admin', 'engineer']
 
 const ACCESS_TABS: TabDef[] = [
-  { id: 'tokens', label: 'Tokens', roles: STAFF },
+  { id: 'tokens', label: 'Access keys', roles: STAFF },
   { id: 'keys', label: 'Provider keys', roles: ADMIN },
   { id: 'namespaces', label: 'Apps', roles: ADMIN },
   { id: 'people', label: 'People', roles: ADMIN },
@@ -15,8 +15,8 @@ const ACCESS_TABS: TabDef[] = [
 
 // An engineer reads all three tabs. Only an admin changes anything on them.
 const MODELS_TABS: TabDef[] = [
-  { id: 'tiers', label: 'Tiers', roles: STAFF },
-  { id: 'catalog', label: 'Catalog', roles: STAFF },
+  { id: 'tiers', label: 'Model choice', roles: STAFF },
+  { id: 'catalog', label: 'Model list', roles: STAFF },
   { id: 'sync', label: 'Sync', roles: STAFF },
 ]
 

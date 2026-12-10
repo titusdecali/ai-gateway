@@ -11,4 +11,6 @@
 .result .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--text); transform: translateY(-1px); }
 @media (max-width: 640px) {
   .step-form .pair { grid-template-columns: minmax(0, 1fr); }
+  /* Every button in a step is a comfortable tap on a phone, not only the main one. */
+  .step-form .btn { min-height: 44px; }
 }

@@ -343,11 +343,11 @@ const now = Date.now()
               <span v-if="totals" class="note">{{ t('{n} failed', { n: count(failedCount) }) }}</span>
             </div>
             <div class="fig">
-              <span class="label">{{ t('Fallback rate') }}</span>
+              <span class="label">{{ t('Backup rate') }}</span>
               <span v-if="totals" class="value num">{{ pct(fallbackRate) }}</span><span v-else class="skeleton value-bar" />
               <span v-if="changes" class="change small" :class="changes.fallbacks.tone"><span aria-hidden="true">{{ ARROW[changes.fallbacks.dir] }}</span> {{ changeText(changes.fallbacks) }}</span>
-              <span v-if="totals" class="note">{{ t('{n} fell back', { n: count(totals.fallbacks) }) }}</span>
-              <span v-if="totals" class="note">{{ t('A fallback is a call that moved to a backup model after the first one failed.') }}</span>
+              <span v-if="totals" class="note">{{ t('{n} switched to a backup', { n: count(totals.fallbacks) }) }}</span>
+              <span v-if="totals" class="note">{{ t('A backup is a call that moved to a backup model after the first one failed.') }}</span>
             </div>
           </div>
         </section>
@@ -404,15 +404,15 @@ const now = Date.now()
         </section>
 
         <section class="panel providers">
-          <header><h2>{{ t('Errors and fallbacks by provider') }}</h2></header>
+          <header><h2>{{ t('Errors and backups by provider') }}</h2></header>
           <div v-if="loading && !data" class="rows">
             <div v-for="i in 2" :key="i" class="row"><span class="skeleton name-bar" /></div>
           </div>
           <p v-else-if="!data || data.providers.length === 0" class="empty">{{ t('No provider was called in this range.') }}</p>
           <table v-else>
-            <caption class="visually-hidden">{{ t('Errors and fallbacks by provider') }}</caption>
+            <caption class="visually-hidden">{{ t('Errors and backups by provider') }}</caption>
             <thead>
-              <tr><th scope="col">{{ t('Provider') }}</th><th scope="col" class="n">{{ t('Calls') }}</th><th scope="col" class="n">{{ t('Failed attempts') }}</th><th scope="col" class="n">{{ t('Fallbacks') }}</th></tr>
+              <tr><th scope="col">{{ t('Provider') }}</th><th scope="col" class="n">{{ t('Calls') }}</th><th scope="col" class="n">{{ t('Failed attempts') }}</th><th scope="col" class="n">{{ t('Backups') }}</th></tr>
             </thead>
             <tbody>
               <tr v-for="p in data.providers" :key="p.provider">
@@ -467,7 +467,7 @@ const now = Date.now()
           <table v-else>
             <caption class="visually-hidden">{{ t('Local agent use by person, tool and model, as reported by each machine') }}</caption>
             <thead>
-              <tr><th scope="col">{{ t('Person') }}</th><th scope="col" class="wide">{{ t('Tool') }}</th><th scope="col" class="wide">{{ t('Model') }}</th><th scope="col" class="n wide" :title="t('Tokens: units of text a model reads and writes. Not the tokens on the Access page.')">{{ t('Tokens in / out') }}</th><th scope="col" class="n">{{ t('Reported cost') }}</th></tr>
+              <tr><th scope="col">{{ t('Person') }}</th><th scope="col" class="wide">{{ t('Tool') }}</th><th scope="col" class="wide">{{ t('Model') }}</th><th scope="col" class="n wide" :title="t('Tokens: units of text a model reads and writes. Not the access keys on the Access page.')">{{ t('Tokens in / out') }}</th><th scope="col" class="n">{{ t('Reported cost') }}</th></tr>
             </thead>
             <tbody>
               <tr v-for="l in localLines" :key="l.key">
@@ -485,8 +485,8 @@ const now = Date.now()
             <span class="label">{{ localAll ? t('Reported in this range') : t('Top {n} lines', { n: LOCAL_USAGE_LINES }) }}</span>
             <span class="value num">{{ money(localTotal) }}</span>
           </p>
-          <p>{{ t('Reported by each machine. Not measured by the gateway. Not counted in spend, caps, or alerts.') }}</p>
-          <p>{{ t('Tokens: units of text a model reads and writes. Not the tokens on the Access page.') }}</p>
+          <p>{{ t('Reported by each machine. Not measured by the gateway. Not counted in spend, spending limits, or alerts.') }}</p>
+          <p>{{ t('Tokens: units of text a model reads and writes. Not the access keys on the Access page.') }}</p>
           <p class="muted">{{ localHelp[0] }}<code>gw usage import</code>{{ localHelp[1] }}</p>
         </aside>
       </div>

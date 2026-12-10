@@ -2,6 +2,7 @@
 // panel reuses that wording), but a string this round changed gets its Korean here instead, so this
 // file never collides with setup.ts, which another editor may be changing at the same time.
 export default {
+  'From {min} to {max} days. A month\'s spending limit and the unusual-usage check need {min} days of calls.': '{min}일에서 {max}일까지 설정할 수 있습니다. 월 지출 한도와 비정상 사용 점검에는 {min}일치 호출이 필요합니다.',
   'The From address above is not set, so alerts are recorded without email and sign-in codes are printed in the server log.': '위의 발신 주소가 설정되지 않아 알림은 이메일 없이 기록되고 로그인 코드는 서버 로그에 출력됩니다.',
   'No sender is set up. Ask whoever set up your hosting to add an email sender, such as Resend or Postmark, to the gateway, so alert emails can go out.': '발신 서비스가 설정되지 않았습니다. 알림 이메일이 나갈 수 있도록 호스팅을 설정한 담당자에게 Resend, Postmark 같은 이메일 발신 서비스를 게이트웨이에 추가해 달라고 요청하세요.',
   'Without a Public URL set above, alert emails carry no link to the dashboard and single sign-on is off.': '위의 공개 URL이 설정되지 않으면 알림 이메일에 대시보드 링크가 들어가지 않고 싱글 사인온이 꺼집니다.',

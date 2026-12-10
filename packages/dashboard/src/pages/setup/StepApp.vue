@@ -2,7 +2,7 @@
 import { t } from '../../i18n'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, ApiError, runCall, type Namespace, type NewGatewayToken, type RunAnswer, type User } from '../../api'
+import { api, ApiError, runCall, type GatewayToken, type Namespace, type NewGatewayToken, type RunAnswer, type User } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwCopy from '../../components/GwCopy.vue'
 import GwField from '../../components/GwField.vue'
@@ -13,7 +13,7 @@ import { snippets, type SnippetLang } from './snippets'
 // (a namespace) and a key the app uses to call (a gateway token). Then one button sends a test
 // message, so the owner sees it work. The code for a developer is folded away.
 // The key value lives in this component only; it is gone when the page is left.
-const props = defineProps<{ namespaces: Namespace[]; user: User; done: boolean }>()
+const props = defineProps<{ namespaces: Namespace[]; tokens: GatewayToken[]; user: User; done: boolean }>()
 const emit = defineEmits<{ done: [] }>()
 const router = useRouter()
 
@@ -29,6 +29,8 @@ const token = ref<NewGatewayToken | null>(null)
 // A visit that resumes setup continues the app made earlier instead of making a second one.
 const resumed = props.namespaces[0]?.name ?? null
 const namespace = ref<string | null>(resumed)
+// The name the owner typed lives on the first key made for the app. Without one, the short name is shown.
+const resumedName = resumed ? props.tokens.find((k) => k.allowed_namespaces.includes(resumed))?.label ?? resumed : null
 const calling = ref(false)
 const callError = ref<ApiError | null>(null)
 const answer = ref<RunAnswer | null>(null)
@@ -63,7 +65,7 @@ function requestId(): string {
 
 async function onCreate() {
   createError.value = null
-  const name = resumed ?? appName.value.trim()
+  const name = resumedName ?? appName.value.trim()
   if (!name) {
     createError.value = new ApiError(0, 'missing', t('Give the app a name.'), '')
     return
@@ -131,7 +133,7 @@ onBeforeUnmount(() => { token.value = null })
 <template>
   <div class="step-form wide app-step">
     <template v-if="!token">
-      <p v-if="resumed" class="lead">{{ t('You started the app {app} earlier. Its access key was shown only once, so this makes a new one.', { app: resumed }) }}</p>
+      <p v-if="resumed" class="lead">{{ t('You started the app {app} earlier. Its access key was shown only once, so this makes a new one.', { app: resumedName ?? '' }) }}</p>
       <p v-else class="lead">{{ t('An app is anything that will use AI through this gateway, such as a chat on your website or a script. Each app gets its own access key, so you can see what each one costs.') }}</p>
       <form class="step-form" novalidate @submit.prevent="onCreate">
         <GwField v-if="!resumed" v-slot="{ id, describedBy, invalid }" :label="t('App name')" :hint="t('You can add more apps later.')" :error="createError">

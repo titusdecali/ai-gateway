@@ -245,6 +245,7 @@ h1 { font-size: var(--fs-title); line-height: 32px; font-weight: 600; letter-spa
 .code { font-family: var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
 .links { display: flex; justify-content: space-between; gap: 8px; margin: -4px -14px 0; }
 @media (max-width: 640px) {
+  .links .btn { min-height: 44px; white-space: normal; text-align: left; }
   .signin { margin-top: 32px; }
 }
 </style>

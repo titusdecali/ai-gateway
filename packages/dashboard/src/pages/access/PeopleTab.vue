@@ -9,6 +9,7 @@ import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
 import { plural, shortTime } from '../../format'
 import { buildGrantRequest, personTint } from '../../grant-form'
+import { tierName } from '../../models-logic'
 import { namespaceListText } from '../../token-form'
 import { toast } from '../../toast'
 import { useLoad } from '../../use-load'
@@ -24,7 +25,7 @@ const activeCount = computed(() => rows.value.filter((p) => !p.disabled).length)
 
 const ROLE_OPTIONS = computed<GwOption[]>(() => [
   { value: 'admin', label: t('Admin'), hint: t('Changes everything') },
-  { value: 'engineer', label: t('Engineer'), hint: t('Makes their own tokens') },
+  { value: 'engineer', label: t('Engineer'), hint: t('Makes their own access keys') },
   { value: 'viewer', label: t('Viewer'), hint: t('Reads the dashboard') },
 ])
 const ROLE_LABEL: Record<string, string> = { admin: 'Admin', engineer: 'Engineer', viewer: 'Viewer' }
@@ -161,7 +162,7 @@ async function onSaveGrant() {
   try {
     await api(`/users/${encodeURIComponent(open.value.id)}/grant`, { method: 'PUT', body: r.body })
     hasGrant.value = true
-    grantMsg.value = t('Saved. {name}\'s own tokens may use {namespaces}, {tiers}, for up to {hours} hours.', { name: open.value.name, namespaces: namespaceListText(r.body.allowedNamespaces), tiers: r.body.allowedTiers ? r.body.allowedTiers.join(', ') : t('every tier'), hours: r.body.maxTtlHours })
+    grantMsg.value = t('Saved. {name}\'s own access keys may use {namespaces}, {tiers}, for up to {hours} hours.', { name: open.value.name, namespaces: namespaceListText(r.body.allowedNamespaces), tiers: r.body.allowedTiers ? r.body.allowedTiers.map(tierName).join(', ') : t('every model choice'), hours: r.body.maxTtlHours })
   } catch (e) {
     if (e instanceof ApiError) grantError.value = e
     else throw e
@@ -199,7 +200,7 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
       <h2 class="block-title">{{ t('What each role can do') }}</h2>
       <dl class="roles">
         <dt>{{ t('Admin') }}</dt><dd>{{ t('Changes everything: keys, models, people, rules.') }}</dd>
-        <dt>{{ t('Engineer') }}</dt><dd>{{ t('Makes their own tokens, inside the grant you set. Reads Models.') }}</dd>
+        <dt>{{ t('Engineer') }}</dt><dd>{{ t('Makes their own access keys, inside the grant you set. Reads Models.') }}</dd>
         <dt>{{ t('Viewer') }}</dt><dd>{{ t('Reads the Overview and the Logs. Changes nothing.') }}</dd>
       </dl>
     </aside>
@@ -213,7 +214,7 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
         <GwField v-slot="{ id, describedBy }" :label="t('Name')" :error="inviteErrors.name">
           <input :id="id" v-model="invite.name" class="input" autocomplete="off" maxlength="100" :aria-describedby="describedBy">
         </GwField>
-        <GwField v-slot="{ id }" :label="t('Role')" :hint="t('An engineer also needs a token grant, which you set after adding them.')">
+        <GwField v-slot="{ id }" :label="t('Role')" :hint="t('An engineer also needs an access key grant, which you set after adding them.')">
           <GwSelect :id="id" :model-value="invite.role" :options="ROLE_OPTIONS" @update:model-value="onInviteRole" />
         </GwField>
         <p v-if="inviteError" class="form-error" role="alert">{{ inviteError.message }} <span class="fix">{{ inviteError.fix }}</span></p>
@@ -226,7 +227,7 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
         <section class="block" aria-labelledby="p-role">
           <h3 id="p-role">{{ t('Role') }}</h3>
           <form class="panel-form" novalidate @submit.prevent="onSaveRole">
-            <GwField v-slot="{ id }" :label="t('Role')" :hint="t('Admins change everything. Engineers make their own tokens. Viewers read.')">
+            <GwField v-slot="{ id }" :label="t('Role')" :hint="t('Admins change everything. Engineers make their own access keys. Viewers read.')">
               <GwSelect :id="id" :model-value="role" :options="ROLE_OPTIONS" @update:model-value="onRole" />
             </GwField>
             <div class="form-actions">
@@ -242,22 +243,22 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
         </section>
 
         <section class="block" aria-labelledby="p-grant">
-          <h3 id="p-grant">{{ t('Token grant') }}</h3>
-          <p class="muted">{{ t('What this person\'s own tokens may reach. Without a grant, an engineer cannot make a token. Saving replaces the old grant.') }}</p>
+          <h3 id="p-grant">{{ t('Access key grant') }}</h3>
+          <p class="muted">{{ t('What this person\'s own access keys may reach. Without a grant, an engineer cannot make an access key. Saving replaces the old grant.') }}</p>
           <form class="panel-form" novalidate @submit.prevent="onSaveGrant">
             <p v-if="grantLoading" class="muted" role="status">{{ t('Loading the grant.') }}</p>
-            <p v-else-if="!hasGrant" class="notice" role="status">{{ t('No grant yet. Set one so this person can make tokens.') }}</p>
+            <p v-else-if="!hasGrant" class="notice" role="status">{{ t('No grant yet. Set one so this person can make access keys.') }}</p>
             <GwField v-slot="{ id, describedBy }" :label="t('Apps')" :hint="t('Separate with commas. * allows every app.')" :error="grantErrors.namespaces">
               <input :id="id" v-model="grant.namespaces" class="input" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" placeholder="billing.*, support.chat">
             </GwField>
             <fieldset class="fieldset">
-              <legend>{{ t('Tiers') }}</legend>
+              <legend>{{ t('Model choices') }}</legend>
               <div class="check-grid">
-                <label v-for="t in TIERS" :key="t"><input type="checkbox" :checked="grant.tiers.includes(t)" @change="onTier(t, $event)">{{ t }}</label>
+                <label v-for="tier in TIERS" :key="tier"><input type="checkbox" :checked="grant.tiers.includes(tier)" @change="onTier(tier, $event)">{{ tierName(tier) }}</label>
               </div>
-              <p class="muted hint-line">{{ t('None chosen means every tier.') }}</p>
+              <p class="muted hint-line">{{ t('None chosen means every model choice.') }}</p>
             </fieldset>
-            <GwField v-slot="{ id, describedBy }" :label="t('Longest token life, in hours')" :hint="t('168 is 7 days.')" :error="grantErrors.maxHours">
+            <GwField v-slot="{ id, describedBy }" :label="t('Longest access key life, in hours')" :hint="t('168 is 7 days.')" :error="grantErrors.maxHours">
               <input :id="id" v-model="grant.maxHours" class="input num-input" inputmode="numeric" autocomplete="off" :aria-describedby="describedBy">
             </GwField>
             <p v-if="grantError" class="form-error" role="alert">{{ grantError.message }} <span class="fix">{{ grantError.fix }}</span></p>

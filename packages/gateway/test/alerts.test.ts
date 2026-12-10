@@ -146,8 +146,8 @@ test('50 actors over a * rule in one run: 10 single emails, one summary of the o
   expect(summary).toHaveLength(1)
   expect(summary[0]!.subject).toBe('[AI Gateway] Daily spend: 40 more passed the limit')
   expect(summary[0]!.to).toEqual(['boss@example.com'])
-  expect(summary[0]!.text).toContain('actor bot-49: $12.00')
-  expect(summary[0]!.text).not.toContain('actor bot-00')
+  expect(summary[0]!.text).toContain('caller bot-49: $12.00')
+  expect(summary[0]!.text).not.toContain('caller bot-00')
   const ev = await events(deps)
   expect(ev).toHaveLength(50)
   expect(ev.every((e) => e.emailed === 1)).toBe(true)
@@ -201,8 +201,8 @@ test('a cap rule breach email says new calls are blocked', async () => {
   await createAlertRule(deps.db, rule({ kind: 'cap' }), T0)
   await spend(deps, 15)
   await evaluateRules(deps, FROM)
-  expect(mail.sent[0]!.text).toContain('New calls in this scope are blocked until the window resets or an admin raises the cap.')
-  expect(mail.sent[0]!.html).toContain('New calls in this scope are blocked until the window resets or an admin raises the cap.')
+  expect(mail.sent[0]!.text).toContain('New calls in this scope are blocked until the window resets or an admin raises the spending limit.')
+  expect(mail.sent[0]!.html).toContain('New calls in this scope are blocked until the window resets or an admin raises the spending limit.')
 })
 
 test('an alert rule breach email has no blocked sentence', async () => {
@@ -505,7 +505,7 @@ test('namespace * lists tops for the exact name only', async () => {
   await spend(deps, 12, { namespace: 'billing', actor_id: 'bot-a' })
   await spend(deps, 20, { namespace: 'billing.invoices', actor_id: 'bot-b' })
   await evaluateRules(deps, FROM)
-  const m = mail.sent.find((x) => x.subject.includes('namespace billing passed'))!
+  const m = mail.sent.find((x) => x.subject.includes('app billing passed'))!
   expect(m.text).toContain('- billing: $12.00')
   expect(m.text).not.toContain('billing.invoices')
   expect(m.text).toContain('bot-a')

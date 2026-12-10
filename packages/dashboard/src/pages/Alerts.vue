@@ -118,13 +118,13 @@ onMounted(() => {
 const ruleById = computed(() => new Map(rules.value.map((r) => [r.id, r])))
 const onCount = computed(() => rules.value.filter((r) => r.enabled))
 const finding = computed(() => {
-  if (rulesLoading.value) return t('Alert rules, caps, and the emails they sent.')
+  if (rulesLoading.value) return t('Alert rules, spending limits, and the emails they sent.')
   if (rulesError.value) return t('The alert rules did not load.')
   const alerts = onCount.value.filter((r) => r.kind === 'alert').length
   const caps = onCount.value.length - alerts
   const on = rules.value.length === 0
     ? t('No alert rules yet')
-    : t('{alerts} and {caps} on', { alerts: plural(alerts, 'alert rule'), caps: plural(caps, 'cap') })
+    : t('{alerts} and {caps} on', { alerts: plural(alerts, 'alert rule'), caps: plural(caps, 'spending limit') })
   const last = events.value[0]
   if (!last) return t('{on}. Nothing has fired yet.', { on })
   if (!last.emailed) return t('{on}. The last alert, {time}, was not emailed: {reason}.', { on, time: shortTime(last.time), reason: last.emailError ?? t('no reason recorded') })
@@ -148,7 +148,7 @@ function onTabKey(e: KeyboardEvent) {
 // ---- rules table
 const columns = computed<GwColumn<AlertRule>[]>(() => [
   { key: 'name', label: t('Rule'), phone: 'main', width: '52%' },
-  { key: 'kind', label: t('Kind'), format: (r) => (r.kind === 'cap' ? t('Cap') : t('Alert')) },
+  { key: 'kind', label: t('Kind'), format: (r) => (r.kind === 'cap' ? t('Spending limit') : t('Alert')) },
   { key: 'threshold', label: t('Limit'), numeric: true, phone: 'main', format: (r) => limitText(r.metric, r.threshold, r.window) },
   { key: 'enabled', label: t('Status'), format: (r) => (r.enabled ? t('On') : t('Off')) },
 ])
@@ -217,8 +217,8 @@ function onClosePanel() {
 
 const scopeOptions = computed<GwOption[]>(() => [
   { value: 'all', label: t('The whole gateway') },
-  { value: 'namespace', label: t('Namespace') },
-  { value: 'actor', label: t('Actor'), hint: t('a person or an agent') },
+  { value: 'namespace', label: t('App') },
+  { value: 'actor', label: t('Caller'), hint: t("A person or an app's access key.") },
   { value: 'owner', label: t('Owner'), hint: t('the agents a person owns') },
   { value: 'provider', label: t('Provider') },
   { value: 'model', label: t('Model') },
@@ -226,21 +226,21 @@ const scopeOptions = computed<GwOption[]>(() => [
 // Whole English sentences for each scope type, so Korean orders the noun its own way.
 type NamedScope = Exclude<ScopeType, 'all'>
 const WHICH_TEXT: Record<NamedScope, string> = {
-  namespace: 'Which namespace', actor: 'Which actor', owner: 'Which owner', provider: 'Which provider', model: 'Which model',
+  namespace: 'Which app', actor: 'Which caller', owner: 'Which owner', provider: 'Which provider', model: 'Which model',
 }
 const NAME_LABEL_TEXT: Record<NamedScope, string> = {
-  namespace: "The namespace's name", actor: "The actor's name", owner: "The owner's name", provider: "The provider's name", model: "The model's name",
+  namespace: "The app's name", actor: "The caller's name", owner: "The owner's name", provider: "The provider's name", model: "The model's name",
 }
 const NAME_MISSING_TEXT: Record<NamedScope, string> = {
-  namespace: "the namespace's name", actor: "the actor's name", owner: "the owner's name", provider: "the provider's name", model: "the model's name",
+  namespace: "the app's name", actor: "the caller's name", owner: "the owner's name", provider: "the provider's name", model: "the model's name",
 }
 const NAME_PLACEHOLDER_TEXT: Record<NamedScope, string> = {
-  namespace: 'namespace name', actor: 'actor name', owner: 'User id', provider: 'provider name', model: 'model name',
+  namespace: 'app name', actor: 'caller name', owner: 'User id', provider: 'provider name', model: 'model name',
 }
 const CAP_WHY_TEXT: Record<TimeWindow, string> = {
-  hour: 'Calls in this scope are blocked from the moment the cap is reached until the hour ends or an admin raises the cap.',
-  day: 'Calls in this scope are blocked from the moment the cap is reached until the day ends or an admin raises the cap.',
-  month: 'Calls in this scope are blocked from the moment the cap is reached until the month ends or an admin raises the cap.',
+  hour: 'Calls in this scope are blocked from the moment the spending limit is reached until the hour ends or an admin raises the spending limit.',
+  day: 'Calls in this scope are blocked from the moment the spending limit is reached until the day ends or an admin raises the spending limit.',
+  month: 'Calls in this scope are blocked from the moment the spending limit is reached until the month ends or an admin raises the spending limit.',
 }
 const scopeKey = computed<NamedScope | null>(() => (form.scopeType === 'all' ? null : form.scopeType))
 const whichText = computed(() => (scopeKey.value ? t(WHICH_TEXT[scopeKey.value]) : ''))
@@ -337,10 +337,10 @@ function resetUnusualForm() {
 const uMultiplier = computed(() => { const n = Number(uForm.multiplier); return uForm.multiplier.trim() !== '' && Number.isFinite(n) ? n : null })
 const uFloor = computed(() => { const n = Number(uForm.floor.replace(/[$,\s]/g, '')); return uForm.floor.trim() !== '' && Number.isFinite(n) ? n : null })
 const uSentence = computed(() => {
-  if (!uForm.enabled) return t('Off. No unusual-usage emails are sent. Alert rules and caps still run.')
+  if (!uForm.enabled) return t('Off. No unusual-usage emails are sent. Alert rules and spending limits still run.')
   const m = uMultiplier.value
   const f = uFloor.value
-  return t('An hour is unusual when a namespace or an actor spends more than its usual amount for that hour plus {m} times the usual spread, and more than {f}.', {
+  return t('An hour is unusual when an app or a caller spends more than its usual amount for that hour plus {m} times the usual spread, and more than {f}.', {
     m: m ?? '…', f: f === null ? '…' : money(f),
   })
 })
@@ -435,7 +435,7 @@ function onRetryUnusual() { void loadUnusual() }
         <div class="panel table-panel">
           <GwTable
             :columns="columns" :rows="rules" :loading="rulesLoading" :error="rulesError" :loading-rows="4"
-            :caption="t('Alert rules and caps')" :empty-text="t('No alert rules yet. Add one to get an email when spend or calls pass a limit.')"
+            :caption="t('Alert rules and spending limits')" :empty-text="t('No alert rules yet. Add one to get an email when spend or calls pass a limit.')"
             selectable :selected-key="openId" @select="onSelect" @retry="onRetryRules"
           >
             <template #cell-name="{ row }">
@@ -443,7 +443,7 @@ function onRetryUnusual() { void loadUnusual() }
               <span class="sub sentence-sub">{{ alertSentence(row) }}</span>
             </template>
             <template #cell-kind="{ row }">
-              <span class="pill">{{ row.kind === 'cap' ? t('Cap') : t('Alert') }}</span>
+              <span class="pill">{{ row.kind === 'cap' ? t('Spending limit') : t('Alert') }}</span>
             </template>
             <template #cell-threshold="{ row }">
               <span class="nowrap">{{ limitText(row.metric, row.threshold, row.window) }}</span>
@@ -472,7 +472,7 @@ function onRetryUnusual() { void loadUnusual() }
               <p><span class="err-dot" aria-hidden="true" />{{ eventsError.message }}</p>
               <button type="button" class="card-link" @click="onRetryEvents">{{ t('Retry') }}</button>
             </div>
-            <p v-else-if="events.length === 0" class="empty">{{ t('Nothing has fired yet. Alerts, caps and unusual usage show here when they do.') }}</p>
+            <p v-else-if="events.length === 0" class="empty">{{ t('Nothing has fired yet. Alerts, spending limits and unusual usage show here when they do.') }}</p>
             <ul v-else class="rows">
               <li v-for="e in recent" :key="e.id" class="row recent-row">
                 <span class="recent-main">
@@ -490,7 +490,7 @@ function onRetryUnusual() { void loadUnusual() }
             <h2 id="count-title">{{ t('How limits count') }}</h2>
             <ul>
               <li>{{ t('Spend is counted from recorded calls, in calendar windows in UTC. A day starts at 00:00 UTC.') }}</li>
-              <li>{{ t('Calls already running when a cap is reached still finish, so spend can pass a cap by their cost.') }}</li>
+              <li>{{ t('Calls already running when a spending limit is reached still finish, so spend can pass a spending limit by their cost.') }}</li>
               <li>{{ t('A failed attempt that a provider may have billed is not counted.') }}</li>
               <li>{{ t('Each scope gets at most one email an hour.') }}</li>
             </ul>
@@ -540,9 +540,9 @@ function onRetryUnusual() { void loadUnusual() }
           <aside class="explain">
             <h2>{{ t('How it works') }}</h2>
             <ul>
-              <li>{{ t('Each namespace and each actor is compared with its own spend in the same hour on each of the last four weeks.') }}</li>
-              <li>{{ t('The email goes to every admin, and to an agent’s owner when the actor is an agent.') }}</li>
-              <li>{{ t('A new namespace or actor needs two weeks of its own history first, so it gets no unusual-usage alert for about two weeks.') }}</li>
+              <li>{{ t('Each app and each caller is compared with its own spend in the same hour on each of the last four weeks.') }}</li>
+              <li>{{ t('The email goes to every admin, and to an agent’s owner when the caller is an agent.') }}</li>
+              <li>{{ t('A new app or caller needs two weeks of its own history first, so it gets no unusual-usage alert for about two weeks.') }}</li>
               <li>{{ t('When past weeks were flat, any rise above the floor alerts.') }}</li>
             </ul>
           </aside>
@@ -554,7 +554,7 @@ function onRetryUnusual() { void loadUnusual() }
         <div class="panel table-panel">
           <GwTable
             :columns="historyColumns" :rows="events" :loading="eventsLoading" :error="eventsError" :loading-rows="6"
-            :caption="t('Alert history')" :empty-text="t('No alerts have fired yet. Rules, caps, and unusual usage write here when they do.')"
+            :caption="t('Alert history')" :empty-text="t('No alerts have fired yet. Rules, spending limits, and unusual usage write here when they do.')"
             @retry="onRetryEvents"
           >
             <template #cell-ruleId="{ row }">
@@ -599,9 +599,9 @@ function onRetryUnusual() { void loadUnusual() }
             <span id="kind-label" class="label">{{ t('Kind') }}</span>
             <div class="segmented" role="group" aria-labelledby="kind-label">
               <button type="button" :aria-pressed="form.kind === 'alert'" @click="setKind('alert')">{{ t('Alert') }}</button>
-              <button type="button" :aria-pressed="form.kind === 'cap'" @click="setKind('cap')">{{ t('Cap') }}</button>
+              <button type="button" :aria-pressed="form.kind === 'cap'" @click="setKind('cap')">{{ t('Spending limit') }}</button>
             </div>
-            <p class="hint">{{ form.kind === 'cap' ? t('A cap emails and blocks calls.') : t('An alert only emails. Calls go on.') }}</p>
+            <p class="hint">{{ form.kind === 'cap' ? t('A spending limit emails and blocks calls.') : t('An alert only emails. Calls go on.') }}</p>
           </div>
 
           <GwField :label="t('Watch')">

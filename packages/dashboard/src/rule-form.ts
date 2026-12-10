@@ -44,20 +44,20 @@ export const KIND_LABEL: Record<RuleKind, string> = {
   detect_card: 'Detect card numbers',
   detect_api_key: 'Detect API keys',
   require_purpose: 'Require a purpose',
-  judged: 'Judged by a model',
+  judged: 'Checked by AI',
 }
 
 /** One line on what each kind checks, shown under the kind picker. */
 export const KIND_HELP: Record<RuleKind, string> = {
-  allow_models: 'Other models are taken out of the call’s fallback list. With none left, the call is blocked.',
-  deny_models: 'These models are taken out of the call’s fallback list. With none left, the call is blocked.',
+  allow_models: 'Other models are taken out of the call’s backup list. With none left, the call is blocked.',
+  deny_models: 'These models are taken out of the call’s backup list. With none left, the call is blocked.',
   max_input_tokens: 'Token counts are estimates: characters divided by 4.',
   max_output_tokens: 'Checks the output limit the call asks for. A call that sets none gets this limit.',
   deny_pattern: 'A regular expression, checked on the first and last 200,000 characters of the prompt. A slow pattern slows every call in scope.',
   detect_card: 'Finds 13 to 19 digit numbers that pass the card check. A number followed by another number after one space is missed.',
   detect_api_key: 'Matches the shapes of common keys. It can match a string that is not a real key.',
   require_purpose: 'The call must carry a purpose field.',
-  judged: 'A judge model reads the prompt and answers whether it breaks your rule. Each check is a call that costs money.',
+  judged: 'An AI check reads the prompt and answers whether it breaks your rule. Each check is a call that costs money.',
 }
 
 export const PATTERN_FLAGS = [

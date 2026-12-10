@@ -59,17 +59,17 @@ export function amountText(metric: Metric, n: number | null): string {
 
 // Each scope type has three whole phrases, so Korean can put the name and the noun in its own order.
 const ANY_TEXT: Record<Exclude<ScopeType, 'all'>, string> = {
-  namespace: 'any namespace', actor: 'any actor', owner: 'any owner', provider: 'any provider', model: 'any model',
+  namespace: 'any app', actor: 'any caller', owner: 'any owner', provider: 'any provider', model: 'any model',
 }
 const NAMED_TEXT: Record<Exclude<ScopeType, 'all'>, string> = {
-  namespace: 'namespace {name}', actor: 'actor {name}', owner: 'owner {name}', provider: 'provider {name}', model: 'model {name}',
+  namespace: 'app {name}', actor: 'caller {name}', owner: 'owner {name}', provider: 'provider {name}', model: 'model {name}',
 }
 const UNNAMED_TEXT: Record<Exclude<ScopeType, 'all'>, string> = {
-  namespace: 'a namespace not named yet', actor: 'an actor not named yet', owner: 'an owner not named yet',
+  namespace: 'an app not named yet', actor: 'a caller not named yet', owner: 'an owner not named yet',
   provider: 'a provider not named yet', model: 'a model not named yet',
 }
 
-/** Who is measured: "the gateway", "any actor", "namespace billing", "an actor not named yet". */
+/** Who is measured: "the gateway", "any caller", "app billing", "a caller not named yet". */
 export function subjectText(scopeType: ScopeType, scopeValue: string | null): string {
   if (scopeType === 'all') return t('the gateway')
   const v = scopeValue?.trim() ?? ''
@@ -107,8 +107,8 @@ export function recipientsText(input: Pick<SentenceInput, 'recipients' | 'notify
 
 /**
  * The rule as one sentence.
- *   alert: "Email <address> when any actor passes $50 in a day."
- *   cap:   "Block calls when namespace billing reaches $200 in a month, and email <address>."
+ *   alert: "Email <address> when any caller passes $50 in a day."
+ *   cap:   "Block calls when app billing reaches $200 in a month, and email <address>."
  */
 export function alertSentence(r: SentenceInput): string {
   const subject = subjectText(r.scopeType, r.scopeValue)

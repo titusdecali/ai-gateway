@@ -5,6 +5,7 @@ import { TIERS } from '../api'
 import { dateInputMs, dateInputValue, fromQuery, PRESETS, presetLabel, rangeText, STATUSES, toQuery, type Filters, type Preset } from '../filters'
 import { plural } from '../format'
 import { t } from '../i18n'
+import { tierName } from '../models-logic'
 import { actorName, loadFilterValues, loadPeople, type FilterValues, type Person } from '../reports'
 import GwButton from './GwButton.vue'
 import GwField from './GwField.vue'
@@ -126,7 +127,7 @@ const options = computed<Record<Field, GwOption[]>>(() => {
     owner: [{ value: '', label: t('All owners') }, ...withCurrent(v.owners, f.owner).map((a) => ({ value: a, label: name(a) }))],
     provider: [{ value: '', label: t('All providers') }, ...withCurrent(v.providers, f.provider).map((p) => ({ value: p, label: p }))],
     model: [{ value: '', label: t('All models') }, ...withCurrent(v.models, f.model).map((m) => ({ value: m, label: m }))],
-    tier: [{ value: '', label: t('All tiers') }, ...withCurrent([...TIERS], f.tier).map((tier) => ({ value: tier, label: tier }))],
+    tier: [{ value: '', label: t('All model choices') }, ...withCurrent([...TIERS], f.tier).map((tier) => ({ value: tier, label: tierName(tier) }))],
     status: [{ value: '', label: t('Any status') }, ...STATUSES.map((s) => ({ value: s, label: s }))],
   }
 })
@@ -152,7 +153,7 @@ const chips = computed<Chip[]>(() => {
   if (f.model !== undefined) out.push({ key: 'model', label: t('Model {value}', { value: f.model }), inBar: true, clear: { model: undefined } })
   if (f.owner !== undefined) out.push({ key: 'owner', label: t('Owner {value}', { value: name(f.owner) }), inBar: false, clear: { owner: undefined } })
   if (f.provider !== undefined) out.push({ key: 'provider', label: t('Provider {value}', { value: f.provider }), inBar: false, clear: { provider: undefined } })
-  if (f.tier !== undefined) out.push({ key: 'tier', label: t('Tier {value}', { value: f.tier }), inBar: false, clear: { tier: undefined } })
+  if (f.tier !== undefined) out.push({ key: 'tier', label: t('Model choice {value}', { value: tierName(f.tier) }), inBar: false, clear: { tier: undefined } })
   if (f.status !== undefined) out.push({ key: 'status', label: t('Status {value}', { value: f.status }), inBar: false, clear: { status: undefined } })
   return out
 })
@@ -230,7 +231,7 @@ function onClosePanel() {
       <GwField :label="t('Model')" v-slot="{ id }">
         <GwSelect :id="id" :model-value="filters.model ?? ''" :options="options.model" @update:model-value="onModel" />
       </GwField>
-      <GwField :label="t('Tier')" v-slot="{ id }">
+      <GwField :label="t('Model choice')" v-slot="{ id }">
         <GwSelect :id="id" :model-value="filters.tier ?? ''" :options="options.tier" @update:model-value="onTier" />
       </GwField>
       <GwField :label="t('Status')" v-slot="{ id }">

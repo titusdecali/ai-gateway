@@ -130,7 +130,7 @@ onMounted(load)
               <StepClaim v-if="s.id === 'claim'" @done="onClaimDone" />
               <StepKey v-else-if="s.id === 'key'" @done="onKeyDone" />
               <StepModels v-else-if="s.id === 'models'" :keys="input.keys" :models="input.models" @changed="onModelsChanged" />
-              <StepApp v-else-if="s.id === 'app' && state?.user" :namespaces="input.namespaces" :user="state.user" :done="s.status === 'done'" @done="onAppDone" />
+              <StepApp v-else-if="s.id === 'app' && state?.user" :namespaces="input.namespaces" :tokens="input.tokens" :user="state.user" :done="s.status === 'done'" @done="onAppDone" />
             </div>
           </li>
           <template v-if="loading && !progress">

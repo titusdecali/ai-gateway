@@ -10,8 +10,8 @@ const ERROR_TEXT: Record<string, string> = {
   rule_blocked: 'a rule blocked it',
   provider_error: 'every model it tried failed',
   no_model_available: 'no model could take it',
-  model_not_allowed: 'the token may not use that model',
-  token_scope_denied: 'the token may not use that app',
+  model_not_allowed: 'the access key may not use that model',
+  token_scope_denied: 'the access key may not use that app',
   namespace_not_registered: 'the app does not exist',
 }
 
@@ -48,7 +48,7 @@ export function statusMark(r: { status: string; rule_hits: unknown[] | null; att
   if (r.status === 'rejected') return { text: 'rejected', tone: 'warn' }
   if (r.status === 'aborted') return { text: 'aborted', tone: 'neutral' }
   if (r.rule_hits && r.rule_hits.length > 0) return { text: t('flagged'), tone: 'warn' }
-  if (r.attempt_count > 1) return { text: t('fallback'), tone: 'neutral' }
+  if (r.attempt_count > 1) return { text: t('backup'), tone: 'neutral' }
   return { text: 'ok', tone: 'none' }
 }
 

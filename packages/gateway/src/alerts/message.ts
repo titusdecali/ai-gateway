@@ -39,6 +39,19 @@ export function escapeHtml(s: string): string {
 
 export const scopeText = (type: ScopeType, value: string | null) => (type === 'all' || value === null ? 'all usage' : `${type} ${value}`)
 
+/**
+ * scopeText's words, as a person reads them: "app" for a namespace, "caller" for an actor. Other
+ * scope types, and "all usage", read the same. The stored event scope keeps scopeText's own words,
+ * since the dashboard parses it back into a type and a value.
+ */
+const SCOPE_WORD: Record<string, string> = { namespace: 'app', actor: 'caller' }
+function forReading(scope: string): string {
+  const i = scope.indexOf(' ')
+  if (i <= 0) return scope
+  const word = scope.slice(0, i)
+  return `${SCOPE_WORD[word] ?? word} ${scope.slice(i + 1)}`
+}
+
 function link(a: AlertFacts, publicUrl: string | null): string | null {
   if (!publicUrl) return null
   let base = publicUrl
@@ -47,10 +60,10 @@ function link(a: AlertFacts, publicUrl: string | null): string | null {
   return `${base}/admin/logs?from=${a.windowStart}&to=${a.now}${scope}`
 }
 
-const CAP_NOTE = 'New calls in this scope are blocked until the window resets or an admin raises the cap.'
+const CAP_NOTE = 'New calls in this scope are blocked until the window resets or an admin raises the spending limit.'
 
 export function alertEmail(a: AlertFacts, publicUrl: string | null): { subject: string; text: string; html: string } {
-  const scope = scopeText(a.scopeType, a.scopeValue)
+  const scope = forReading(scopeText(a.scopeType, a.scopeValue))
   const subject = a.kind === 'breach'
     ? `[AI Gateway] ${a.ruleName}: ${scope} passed ${amount(a.metric, a.threshold)} per ${a.window}`
     : `[AI Gateway] Cleared: ${a.ruleName} (${scope})`
@@ -62,8 +75,8 @@ export function alertEmail(a: AlertFacts, publicUrl: string | null): { subject: 
   // A calls rule shows no money, so its text has no '$'.
   const row = (r: { key: string; spend: number; calls: number }) => (a.metric === 'spend' ? `${r.key}: ${money(r.spend)}, ${callsText(r.calls)}` : `${r.key}: ${callsText(r.calls)}`)
   const sections = [
-    { title: 'Top namespaces', rows: a.topNamespaces },
-    { title: 'Top actors', rows: a.topActors },
+    { title: 'Top apps', rows: a.topNamespaces },
+    { title: 'Top callers', rows: a.topActors },
   ]
   const url = link(a, publicUrl)
   const since = new Date(a.windowStart).toISOString()
@@ -113,7 +126,7 @@ export function summaryEmail(f: SummaryFacts): { subject: string; text: string; 
   const headline = f.kind === 'breach'
     ? `Rule "${f.ruleName}": ${n} more ${n === 1 ? 'scope' : 'scopes'} passed the limit of ${amount(f.metric, f.threshold)} per ${f.window}. They are listed here instead of one email each.`
     : `Rule "${f.ruleName}": ${n} more ${n === 1 ? 'scope' : 'scopes'} cleared. They are listed here instead of one email each.`
-  const lines = f.items.slice(0, SUMMARY_MAX_LINES).map((i) => `${i.scope}: ${amount(f.metric, i.value)}`)
+  const lines = f.items.slice(0, SUMMARY_MAX_LINES).map((i) => `${forReading(i.scope)}: ${amount(f.metric, i.value)}`)
   const more = n > SUMMARY_MAX_LINES ? `and ${n - SUMMARY_MAX_LINES} more` : null
   const text = [headline, '', ...lines.map((l) => `- ${l}`), ...(more ? [more] : [])].join('\n')
   const html = [
