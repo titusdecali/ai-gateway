@@ -117,7 +117,7 @@ function onClose() {
   <GwPanel :open="open" :title="t('Report')" :description="rangeText" @close="onClose">
     <div v-if="state && !state.enabled" class="off">
       <p>{{ t('Reports are turned off on this gateway.') }}</p>
-      <p class="muted">{{ t('A report is written by a model the gateway calls. It costs a little each time, and it sends this page\'s numbers and names (namespaces, people, agents, models) to that model\'s provider. No prompt or answer text is sent: the gateway does not hold any.') }}</p>
+      <p class="muted">{{ t('A report is written by a model the gateway calls. It costs a little each time, and it sends this page\'s numbers and names (apps, people, agents, models) to that model\'s provider. No prompt or answer text is sent: the gateway does not hold any.') }}</p>
       <RouterLink v-if="isAdmin" class="btn primary" to="/settings">{{ t('Turn on in Settings') }}</RouterLink>
       <p v-else class="muted">{{ t('Ask an admin to turn it on in Settings.') }}</p>
     </div>

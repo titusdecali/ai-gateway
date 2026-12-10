@@ -35,18 +35,26 @@ describe('the attempt trail', () => {
     expect(callSummary({ status: 'ok', model: SONNET, error_code: null, attempts: success })).toBe(`Answered by ${SONNET}.`)
   })
 
-  it('draws a fallback as a failed step with its status, then the answer', () => {
-    expect(trail(fallback).map((s) => [s.result, s.model, s.status])).toEqual([['failed', SONNET, '529'], ['answered', GPT, null]])
+  it('draws a fallback as a failed step with a plain cause, then the answer', () => {
+    expect(trail(fallback).map((s) => [s.result, s.model, s.status])).toEqual([['failed', SONNET, 'no answer from the provider'], ['answered', GPT, null]])
     expect(callSummary({ status: 'ok', model: GPT, error_code: null, attempts: fallback })).toBe(`Answered by ${GPT} after 1 failed attempt.`)
     expect(statusMark({ status: 'ok', rule_hits: null, attempt_count: 2 }).text).toBe('fallback')
   })
 
-  it('draws three failures, with "no answer" for an attempt that got none', () => {
+  it('draws three failures, with a plain cause for the common codes and "no answer" for one that got none', () => {
     const steps = trail(threeFailures)
-    expect(steps.map((s) => [s.result, s.status])).toEqual([['failed', '529'], ['failed', '500'], ['failed', 'no answer']])
+    expect(steps.map((s) => [s.result, s.status])).toEqual([['failed', 'no answer from the provider'], ['failed', 'no answer from the provider'], ['failed', 'no answer']])
     expect(steps[2]!.spoken).toBe(`${MINI} failed, no answer: no answer within 30 s`)
     expect(callSummary({ status: 'failed', model: MINI, error_code: 'provider_error', attempts: threeFailures })).toBe('Failed: all 3 models it tried failed.')
     expect(statusMark({ status: 'failed', rule_hits: null, attempt_count: 3 })).toEqual({ text: 'failed', tone: 'neg' })
+  })
+
+  it('gives the common HTTP codes a plain cause', () => {
+    const codes: [number, string][] = [[429, 'too busy'], [401, 'key rejected'], [403, 'key rejected'], [500, 'no answer from the provider']]
+    for (const [status, text] of codes) {
+      const steps = trail([{ model: SONNET, provider: 'anthropic', status }])
+      expect(steps[0]!.status).toBe(text)
+    }
   })
 
   it('drops the provider part in compact mode and keeps the full name in the spoken text', () => {

@@ -162,13 +162,13 @@ function tokensText(r: LogListRow): string {
 
 const columns = computed<GwColumn<LogListRow>[]>(() => [
   { key: 'time', label: 'Time', phone: 'main', format: (r) => logTime(r.time, now.value) },
-  { key: 'namespace', label: 'Namespace', format: (r) => r.namespace ?? DASH },
-  { key: 'actor_id', label: 'Actor', format: (r) => actorText(r) },
+  { key: 'namespace', label: 'App', format: (r) => r.namespace ?? DASH },
+  { key: 'actor_id', label: 'Who called', format: (r) => actorText(r), hint: "A person or an app's access key." },
   { key: 'model', label: 'Model', format: (r) => r.model ?? DASH },
   { key: 'status', label: 'Status', phone: 'main', format: (r) => statusMark(r).text },
-  { key: 'tokens', label: 'Tokens in / out', numeric: true, format: tokensText },
+  { key: 'tokens', label: 'Tokens in / out', numeric: true, format: tokensText, hint: 'Tokens: units of text a model reads and writes. Not the tokens on the Access page.' },
   { key: 'cost_usd', label: 'Cost', numeric: true, format: (r) => money(r.cost_usd) },
-  { key: 'latency_ms', label: 'Latency', numeric: true, format: (r) => duration(r.latency_ms) },
+  { key: 'latency_ms', label: 'Response time', numeric: true, format: (r) => duration(r.latency_ms) },
 ])
 
 /** A phone row's second line: where, who and which model, then what it cost and how long it took. */
@@ -176,6 +176,9 @@ function phoneLine(r: LogListRow): string[] {
   const model = r.model ? r.model.slice(r.model.indexOf('/') + 1) : t('no model')
   return [r.namespace ?? DASH, actorText(r), model, money(r.cost_usd), duration(r.latency_ms)]
 }
+
+/** Shown whenever a rejected call is visible, since Logs (unlike Overview) never explains the status on its own. */
+const hasRejected = computed(() => rows.value.some((r) => r.status === 'rejected'))
 
 const countText = computed(() => {
   if (loading.value) return ''
@@ -188,7 +191,7 @@ const emptyText = computed(() => {
   const range = rangeText(filters.value).toLowerCase()
   return hasScope(filters.value)
     ? t('No calls in {range} match these filters. Clear a filter or widen the time range.', { range })
-    : t('No calls in {range}. Calls show here as soon as a token makes one.', { range })
+    : t('No calls in {range}. Calls show here as soon as an app you connected makes one.', { range })
 })
 </script>
 
@@ -203,6 +206,8 @@ const emptyText = computed(() => {
     </div>
 
     <GwFilters />
+
+    <p v-if="hasRejected" class="rejected-note">{{ t('Rejected: blocked before reaching a model, by a spending limit or a rule.') }}</p>
 
     <div class="toolbar">
       <label class="search">
@@ -262,6 +267,7 @@ const emptyText = computed(() => {
 <style scoped>
 .title-row { margin-bottom: 16px; }
 .export { flex: none; }
+.rejected-note { margin-top: 12px; color: var(--muted); font-size: var(--fs-small); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 16px 0 8px; }
 .search { position: relative; width: 320px; }
 .search svg { position: absolute; left: 12px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%); fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; }

@@ -9,7 +9,7 @@ const STAFF: Role[] = ['admin', 'engineer']
 const ACCESS_TABS: TabDef[] = [
   { id: 'tokens', label: 'Tokens', roles: STAFF },
   { id: 'keys', label: 'Provider keys', roles: ADMIN },
-  { id: 'namespaces', label: 'Namespaces', roles: ADMIN },
+  { id: 'namespaces', label: 'Apps', roles: ADMIN },
   { id: 'people', label: 'People', roles: ADMIN },
 ]
 

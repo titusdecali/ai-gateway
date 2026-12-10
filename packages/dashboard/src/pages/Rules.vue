@@ -101,7 +101,7 @@ const finding = computed(() => {
   const blocking = onRules.value.filter((r) => r.action === 'block').length
   const flagging = onRules.value.length - blocking
   const vars = { rules: plural(onRules.value.length, 'rule'), blocking: count(blocking), flagging: count(flagging) }
-  if (!blockOn.value) return t('{rules} on, waiting for the rule block: {blocking} would block calls, {flagging} would flag them.', vars)
+  if (!blockOn.value) return t('{rules} on, waiting for calls to be checked: {blocking} would block calls, {flagging} would flag them.', vars)
   // The English verbs agree with the count, so each combination is its own sentence.
   return t(`{rules} on: {blocking} block${blocking === 1 ? 's' : ''} calls, {flagging} flag${flagging === 1 ? 's' : ''} them.`, vars)
 })
@@ -418,11 +418,11 @@ function onRetry() {
         <button type="button" class="card-link" @click="onRetry">{{ t('Retry') }}</button>
       </div>
 
-      <section v-else class="panel master" aria-labelledby="master-title">
+      <section v-else class="panel master" :class="{ warn: blockOn === false }" aria-labelledby="master-title">
         <div class="master-text">
           <h2 id="master-title">
             <span v-if="blockOn === null" class="skeleton line" />
-            <template v-else>{{ t(blockOn ? 'The rule block is on' : 'The rule block is off') }}</template>
+            <template v-else>{{ t(blockOn ? 'Checking calls is on' : 'Checking calls is off') }}</template>
           </h2>
           <p class="muted" aria-live="polite">
             {{ switchNote || masterNote }}
@@ -499,7 +499,7 @@ function onRetry() {
             <dl v-else class="kv judge-kv">
               <div class="kv-row"><dt class="k">{{ t('Judge model') }}</dt><dd class="v" :class="{ muted: !judge?.settings.model }"><span v-if="!judge" class="skeleton line" /><template v-else>{{ modelName(judge.settings.model) }}</template></dd></div>
               <div class="kv-row"><dt class="k">{{ t('Second judge') }}</dt><dd class="v" :class="{ muted: !judge?.settings.secondModel }"><span v-if="!judge" class="skeleton line" /><template v-else>{{ modelName(judge.settings.secondModel) }}</template></dd></div>
-              <div class="kv-row"><dt class="k">{{ t('Unsure between') }}</dt><dd class="v num"><span v-if="!judge" class="skeleton line" /><template v-else>{{ t('{low} and {high}', { low: judge.settings.low, high: judge.settings.high }) }}</template></dd></div>
+              <div class="kv-row"><dt class="k">{{ t('Unsure between') }}</dt><dd class="v num"><span v-if="!judge" class="skeleton line" /><template v-else>{{ t('{low} and {high}, on a 0 to 1 scale', { low: judge.settings.low, high: judge.settings.high }) }}</template></dd></div>
               <div class="kv-row"><dt class="k">{{ t('Time limit') }}</dt><dd class="v num"><span v-if="!judge" class="skeleton line" /><template v-else>{{ duration(judge.settings.timeoutMs) }}</template></dd></div>
               <div class="kv-row"><dt class="k">{{ t('If the judge fails') }}</dt><dd class="v"><span v-if="!judge" class="skeleton line" /><template v-else>{{ t(FAILURE_TEXT[judge.settings.onFailure]) }}</template></dd></div>
             </dl>
@@ -551,7 +551,7 @@ function onRetry() {
               </p>
               <p class="muted small">
                 {{ checkedText }}
-                <template v-if="!blockOn">{{ t('The rule block is off, so real calls are not checked yet.') }}</template>
+                <template v-if="!blockOn">{{ t('Checking calls is off, so real calls are not checked yet.') }}</template>
               </p>
               <ul v-if="testResult.hits.length" class="hits">
                 <li v-for="(h, i) in testResult.hits" :key="i" class="hit">
@@ -692,7 +692,7 @@ function onRetry() {
               <button type="button" :aria-pressed="jForm.adapter === 'chat'" @click="setAdapter('chat')">Chat</button>
               <button type="button" :aria-pressed="jForm.adapter === 'jev'" @click="setAdapter('jev')">Jev</button>
             </div>
-            <p class="hint">{{ jForm.adapter === 'chat' ? t('Puts the prompt between marker lines and tells the model to treat it as data.') : t('Needs an openrouter model. It has no marker lines around the prompt.') }}</p>
+            <p class="hint">{{ jForm.adapter === 'chat' ? t('Puts the prompt between marker lines and tells the model to treat it as data.') : t('Jev, OpenRouter\'s evaluation format. Needs an OpenRouter model. It has no marker lines around the prompt.') }}</p>
           </div>
           <div class="field">
             <span class="label">{{ t('Unsure between') }}</span>
@@ -732,6 +732,9 @@ function onRetry() {
 <style scoped>
 .master { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: var(--gap); padding-top: 16px; padding-bottom: 16px; }
 .master h2 { font-size: var(--fs-section); line-height: 24px; font-weight: 600; }
+/* off means no call is checked right now, the same warning colour as an empty tier elsewhere. */
+.master.warn { background: var(--pill-warning-bg); border-color: var(--pill-warning-bg); }
+.master.warn .muted { color: var(--pill-warning-ink); }
 .notice { margin-bottom: var(--gap); }
 
 .rules-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gap); align-items: start; }

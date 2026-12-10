@@ -76,8 +76,8 @@ const emailNote = computed(() => {
   const d = data.value
   if (!d) return ''
   if (emailWorks.value) return t('Alert emails and sign-in codes go out through this sender.')
-  if (d.email.sender) return t('EMAIL_FROM is not set, so alerts are recorded without email and sign-in codes are printed in the server log.')
-  return t('No sender is set up, so alerts are recorded without email and sign-in codes are printed in the server log.')
+  if (d.email.sender) return t('The From address above is not set, so alerts are recorded without email and sign-in codes are printed in the server log.')
+  return t('No sender is set up. Ask whoever set up your hosting to add an email sender, such as Resend or Postmark, to the gateway, so alert emails can go out.')
 })
 const providers = computed(() => (data.value?.oidc ?? []).map((p) => OIDC_NAME[p] ?? p))
 const emailSignIn = computed(() => session.state?.signIn.email ?? true)
@@ -131,14 +131,14 @@ interface Insights { enabled: boolean; model: string | null }
 const AUTO = 'auto'
 const insights = ref<Insights | null>(null)
 const insightIds = ref<string[]>([])
-const insightModels = computed<GwOption[]>(() => [{ value: AUTO, label: t('Automatic: the fast-smart tier') }, ...insightIds.value.map((id) => ({ value: id, label: id }))])
+const insightModels = computed<GwOption[]>(() => [{ value: AUTO, label: t('Automatic (fast and smart models)') }, ...insightIds.value.map((id) => ({ value: id, label: id }))])
 const insightModel = ref(AUTO)
 const insightBusy = ref(false)
 const insightSaved = ref<Insights | null>(null)
 const insightNote = computed(() => {
   const v = insightSaved.value
   if (!v) return ''
-  return v.enabled ? t('On. Reports use {model}. Open one from the Overview page.', { model: v.model ?? t('the fast-smart tier') }) : t('Off. No report can be written.')
+  return v.enabled ? t('On. Reports use {model}. Open one from the Overview page.', { model: v.model ?? t('fast and smart models') }) : t('Off. No report can be written.')
 })
 const insightError = ref<ApiError | null>(null)
 
@@ -244,8 +244,9 @@ function onRetry() {
             </div>
             </dl>
             <div v-if="!loading && data" class="note">
-              <p>{{ emailNote }}</p>
-              <p v-if="!data.publicUrl">{{ t('Without PUBLIC_URL, alert emails carry no link to the dashboard and single sign-on is off.') }}</p>
+              <p v-if="emailWorks">{{ emailNote }}</p>
+              <p v-else class="notice" role="status">{{ emailNote }}</p>
+              <p v-if="!data.publicUrl">{{ t('Without a Public URL set above, alert emails carry no link to the dashboard and single sign-on is off.') }}</p>
             </div>
           </div>
         </section>
@@ -279,7 +280,7 @@ function onRetry() {
       <section v-if="isAdmin" class="settings-row" aria-labelledby="s-insights">
         <div class="label-col">
           <h2 id="s-insights">{{ t('Reports written by a model') }}</h2>
-          <p>{{ t('The "Generate report" button on the Overview page, and the questions under it. Each answer is a call the gateway pays for, logged under {namespace}. It sends the page\'s numbers and names (namespaces, people, agents, models) to the model\'s provider. It never sends prompt or answer text.', { namespace: 'gateway.insights' }) }}</p>
+          <p>{{ t('The "Generate report" button on the Overview page, and the questions under it. Each answer is a call the gateway pays for, logged under {namespace}. It sends the page\'s numbers and names (apps, people, agents, models) to the model\'s provider. It never sends prompt or answer text.', { namespace: 'gateway.insights' }) }}</p>
         </div>
         <div class="panel kv">
           <div class="kv-row">

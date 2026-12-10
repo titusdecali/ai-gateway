@@ -43,6 +43,11 @@ export function parseList(text: string): string[] {
   return [...new Set(text.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean))]
 }
 
+/** The apps a token or grant may use, as shown on screen: a bare wildcard reads as "All apps". */
+export function namespaceListText(list: string[]): string {
+  return list.length === 1 && list[0] === '*' ? t('All apps') : list.join(', ')
+}
+
 // Hours for each choice. 1 hour, 8 hours, 1 day, 7 days, 30 days, 90 days.
 const LIFETIMES: { hours: number; label: string }[] = [
   { hours: 1, label: '1 hour' }, { hours: 8, label: '8 hours' }, { hours: 24, label: '1 day' },
@@ -74,7 +79,7 @@ export function buildTokenRequest(f: TokenForm, ctx: TokenContext): TokenRequest
   const label = f.label.trim()
   if (!label) errors.label = t('Give the token a label, so you can tell it from the others.')
   const namespaces = parseList(f.namespaces)
-  if (namespaces.length === 0) errors.namespaces = t('Name at least one namespace, such as billing.* or support.chat.')
+  if (namespaces.length === 0) errors.namespaces = t('Name at least one app, such as billing.* or support.chat.')
   if (!own) {
     if (!f.actorId.trim()) errors.actorId = f.actorType === 'human' ? t('Choose the person this token is for.') : t('Name the agent, such as invoice-reader.')
     if (f.actorType === 'agent' && !f.ownerId) errors.ownerId = t('An agent token needs an owner: the person who answers for it.')
@@ -111,14 +116,14 @@ function matches(pattern: string, name: string): boolean {
   return name === prefix || name.startsWith(prefix + '.')
 }
 
-/** A namespace for the example call: a registered one the token may use, else one it names, else a stand-in. */
+/** An app for the example call: a registered one the token may use, else one it names, else a stand-in. */
 export function pickExampleNamespace(patterns: string[], known: string[]): string {
   const hit = known.find((name) => patterns.some((p) => matches(p, name)))
   if (hit) return hit
   const exact = patterns.find((p) => !p.includes('*'))
   if (exact) return exact
   const first = patterns[0] ?? '*'
-  return first === '*' ? 'your-namespace' : `${first.replace(/\.?\*$/, '')}.your-namespace`
+  return first === '*' ? 'your-app' : `${first.replace(/\.?\*$/, '')}.your-app`
 }
 
 /** The curl line shown once beside a new token. It runs as pasted, when the namespace exists. */

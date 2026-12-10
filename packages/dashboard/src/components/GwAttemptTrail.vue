@@ -20,16 +20,20 @@ function tip(a: CallAttempt): string | undefined {
   return a.error ? `${a.model}: ${a.error}` : a.model
 }
 
-/** What a failed attempt's status means, in a few words. */
+/** What a failed attempt's status means, in a few words. The common codes get a plain cause
+ * (the dashboard's own vocabulary for them); anything else falls back to the raw number. */
 function failure(a: CallAttempt): string {
   if (a.status === 0) return t('no answer')
   if (a.status === 200) return t('unusable')
+  if (a.status === 429) return t('too busy')
+  if (a.status === 401 || a.status === 403) return t('key rejected')
+  if (a.status >= 500) return t('no answer from the provider')
   return String(a.status)
 }
 
 function spoken(a: CallAttempt): string {
   if (a.status === 200 && !a.error) return t('{model} answered', { model: a.model })
-  const why = a.status === 0 ? t('no answer') : `HTTP ${a.status}`
+  const why = a.status === 0 ? t('no answer') : failure(a) === String(a.status) ? `HTTP ${a.status}` : failure(a)
   return a.error
     ? t('{model} failed, {why}: {error}', { model: a.model, why, error: a.error })
     : t('{model} failed, {why}', { model: a.model, why })

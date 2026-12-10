@@ -246,6 +246,12 @@ td .sub { display: block; font-size: var(--fs-small); color: var(--muted); }
   .segmented { display: flex; width: 100%; }
   .segmented button { flex: 1; }
 }
+/* A form button is sized from --field-height, including in the setup wizard and sign-in (their own
+   CSS reads this token), so raising it here gives every one of them a 44px touch target on phone,
+   without editing those files. See the council's setup-visual finding 4. */
+@media (max-width: 640px) {
+  :root { --field-height: 44px; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; } }
 
 /* an empty message spans the block it stands in, never one squeezed column */

@@ -7,7 +7,7 @@ import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
 import { DASH } from '../../format'
 import { t } from '../../i18n'
-import { idParts, type CatalogRow, type Thresholds } from '../../models-logic'
+import { idParts, TIER_NOTE, type CatalogRow, type Thresholds } from '../../models-logic'
 import { useLoad } from '../../use-load'
 import ThresholdsPanel from './ThresholdsPanel.vue'
 import TierPanel from './TierPanel.vue'
@@ -26,15 +26,6 @@ export interface TierRow {
 }
 interface TiersAnswer { namespace: string; thresholds: Thresholds; tiers: TierRow[] }
 
-// What each tier is for, in the words the gateway's routing uses.
-const TIER_NOTE: Record<string, string> = {
-  free: 'Free models only',
-  cheapest: 'Lowest price first',
-  'fast-cheap': 'Fast, and the cheapest of those',
-  'fast-smart': 'Fast, and the best of those',
-  smartest: 'Highest quality first',
-}
-
 const GLOBAL = '*'
 const namespace = ref(GLOBAL)
 const namespaces = useLoad(() => (props.isAdmin ? api<Page<Namespace>>('/namespaces', { query: { limit: 200 } }) : Promise.resolve({ items: [], nextCursor: null } as Page<Namespace>)))
@@ -44,7 +35,7 @@ watch(namespace, () => { void answer.reload() })
 watch(() => answer.data.value, (a) => { if (a && namespace.value === GLOBAL) emit('empty', a.tiers.filter((row) => row.plan.length === 0).map((row) => row.tier)) })
 
 const namespaceOptions = computed<GwOption[]>(() => [
-  { value: GLOBAL, label: t('All namespaces (the default)') },
+  { value: GLOBAL, label: t('All apps (the default)') },
   ...(namespaces.data.value?.items ?? []).map((n) => ({ value: n.name, label: n.name })),
 ])
 
@@ -92,14 +83,17 @@ const noModel = computed(() => rows.value.filter((r) => r.plan.length === 0).len
         <label id="tiers-ns">{{ t('Showing') }}</label>
         <GwSelect v-model="namespace" :options="namespaceOptions" aria-labelledby="tiers-ns" />
       </div>
-      <p v-else class="muted tool-note">{{ t('The default for all namespaces. Only an admin can change a tier.') }}</p>
+      <p v-else class="muted tool-note">{{ t('The default for all apps. Only an admin can change a tier.') }}</p>
     </div>
+
+    <p class="muted intro">{{ t('A tier is a quality and cost level. Your apps ask for a tier, and the gateway picks the best approved model that fits it.') }}</p>
 
     <p v-if="noModel > 0 && !answer.loading.value" class="notice" role="status">
       {{ noModel === 1
         ? t('{n} tier has no model to call. A call to it fails until a model is approved or a key is added.', { n: noModel })
         : t('{n} tiers have no model to call. A call to them fails until a model is approved or a key is added.', { n: noModel }) }}
       <RouterLink v-if="isAdmin && models.length === 0" class="notice-link" :to="{ path: '/access', query: { tab: 'keys' } }">{{ t('Add a provider key') }}</RouterLink>
+      <RouterLink v-else-if="isAdmin" class="notice-link" :to="{ path: '/models', query: { tab: 'catalog', status: 'pending' } }">{{ t('Review pending models') }}</RouterLink>
     </p>
 
     <GwTable
@@ -137,8 +131,8 @@ const noModel = computed(() => rows.value.filter((r) => r.plan.length === 0).len
       <div class="thresholds-text">
         <h2 class="block-title">{{ t('How the speed tiers choose') }}</h2>
         <p v-if="answer.data.value" class="num">
-          {{ t('fast-cheap uses models with speed {speed} or more, and takes the cheapest of them.', { speed: answer.data.value.thresholds.fastCheapMinSpeed }) }}
-          {{ t('fast-smart needs speed {speed} and quality {quality}, and takes the best of them.', { speed: answer.data.value.thresholds.fastSmartMinSpeed, quality: answer.data.value.thresholds.fastSmartMinQuality }) }}
+          {{ t('Fast and cheap uses models with speed {speed} or more (0 to 100, see the Catalog tab), and takes the cheapest of them.', { speed: answer.data.value.thresholds.fastCheapMinSpeed }) }}
+          {{ t('Fast and smart needs speed {speed} and quality {quality}, and takes the best of them.', { speed: answer.data.value.thresholds.fastSmartMinSpeed, quality: answer.data.value.thresholds.fastSmartMinQuality }) }}
         </p>
         <p v-else class="muted"><span class="skeleton line" aria-hidden="true" /></p>
       </div>

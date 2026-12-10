@@ -11,8 +11,8 @@ const ERROR_TEXT: Record<string, string> = {
   provider_error: 'every model it tried failed',
   no_model_available: 'no model could take it',
   model_not_allowed: 'the token may not use that model',
-  token_scope_denied: 'the token may not use that namespace',
-  namespace_not_registered: 'the namespace does not exist',
+  token_scope_denied: 'the token may not use that app',
+  namespace_not_registered: 'the app does not exist',
 }
 
 const answered = (a: CallAttempt) => a.status === 200 && !a.error

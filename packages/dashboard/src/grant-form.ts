@@ -1,4 +1,4 @@
-// The token grant of one person: which namespaces and tiers their own tokens may use, and for how long.
+// The token grant of one person: which apps and tiers their own tokens may use, and for how long.
 // An engineer makes their own tokens inside it. Without one they cannot make a token.
 import { t } from './i18n'
 import { parseList } from './token-form'
@@ -15,7 +15,7 @@ export const MAX_GRANT_HOURS = 87_600
 export function buildGrantRequest(f: GrantForm): GrantRequest {
   const errors: Partial<Record<'namespaces' | 'maxHours', string>> = {}
   const namespaces = parseList(f.namespaces)
-  if (namespaces.length === 0) errors.namespaces = t('Name at least one namespace pattern, such as billing.* or *.')
+  if (namespaces.length === 0) errors.namespaces = t('Name at least one app pattern, such as billing.* or *.')
   const hours = f.maxHours.trim()
   const n = /^\d+$/.test(hours) ? Number(hours) : NaN
   if (!(n >= 1 && n <= MAX_GRANT_HOURS)) errors.maxHours = t('Use a whole number of hours from 1 to {max}.', { max: MAX_GRANT_HOURS })

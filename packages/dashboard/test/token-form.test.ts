@@ -93,7 +93,7 @@ describe('the example call', () => {
     expect(pickExampleNamespace(['billing.*'], ['support.chat', 'billing.invoices', 'billing.refunds'])).toBe('billing.invoices')
     expect(pickExampleNamespace(['*'], ['support.chat'])).toBe('support.chat')
     expect(pickExampleNamespace(['ops.docs'], [])).toBe('ops.docs')
-    expect(pickExampleNamespace(['ops.*'], [])).toBe('ops.your-namespace')
+    expect(pickExampleNamespace(['ops.*'], [])).toBe('ops.your-app')
   })
 
   it('makes a curl line that holds the token, the address, the namespace and a tier', () => {

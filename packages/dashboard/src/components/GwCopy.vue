@@ -35,4 +35,8 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 <style scoped>
 .gw-copy { height: 32px; padding: 0 10px; min-width: 64px; }
+/* At least a 40px touch target on phone. See the council's setup-visual finding 4. */
+@media (max-width: 640px) {
+  .gw-copy { height: 40px; }
+}
 </style>

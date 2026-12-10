@@ -23,6 +23,8 @@ export interface GwColumn<R = Record<string, unknown>> {
   format?: (row: R) => string
   /** A CSS width, such as "40%" or "120px". */
   width?: string
+  /** A first-use explanation shown as a native tooltip on the header, for a word this table does not define elsewhere. */
+  hint?: string
 }
 
 const props = withDefaults(defineProps<{
@@ -101,6 +103,7 @@ function onRetry() {
               scope="col"
               :class="{ n: c.numeric, sub: c.phone !== 'main' && c !== columns[0] }"
               :style="c.width ? { width: c.width } : undefined"
+              :title="c.hint ? t(c.hint) : undefined"
             >
               {{ t(c.label) }}
             </th>

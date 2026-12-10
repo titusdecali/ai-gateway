@@ -40,7 +40,7 @@ export interface Highlight { tone: 'warn' | 'bad' | 'good' | 'info'; figure: str
 
 /** A rise this large in spend or in the error rate is called out. Smaller moves are day-to-day noise. */
 const NOTABLE_RISE = 0.2
-/** One namespace or model with at least this share of the spend is called out. */
+/** One app or model with at least this share of the spend is called out. */
 const NOTABLE_SHARE = 0.5
 /** With fewer calls than this in either range, a rate is too jumpy to compare. */
 const MIN_CALLS_FOR_RATE = 50
@@ -78,7 +78,7 @@ export function highlights(o: Overview, spanMs: number): Highlight[] {
   }
   const topNs = o.topNamespaces[0]
   if (base > 0 && topNs && topNs.spend / base >= NOTABLE_SHARE) {
-    out.push({ tone: 'info', figure: share(topNs.spend), label: t('Of spend in one namespace'), detail: topNs.namespace })
+    out.push({ tone: 'info', figure: share(topNs.spend), label: t('Of spend in one app'), detail: topNs.namespace })
   }
 
   const worst = [...o.providers].sort((a, b) => b.failedAttempts - a.failedAttempts)[0]

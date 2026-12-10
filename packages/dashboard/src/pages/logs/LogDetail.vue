@@ -77,10 +77,10 @@ const fields = computed<[string, string][]>(() => {
       : t('{input} in, {output} out', { input: count(r.input_tokens), output: count(r.output_tokens) }))
     : '0'
   return [
-    [t('Namespace'), r.namespace ?? DASH],
+    [t('App'), r.namespace ?? DASH],
     [t('Tier'), r.tier ?? DASH],
     [t('Purpose'), r.purpose ?? DASH],
-    [t('Actor'), who.value.actor],
+    [t('Who called'), who.value.actor],
     [t('Owner'), who.value.owner],
     [t('Model'), r.model ?? DASH],
     [t('Provider key'), r.provider_key_label ?? DASH],
@@ -88,7 +88,7 @@ const fields = computed<[string, string][]>(() => {
     [t('Cost'), r.cost_source
       ? t(r.cost_source === 'computed' ? '{cost} (computed from the catalog price)' : '{cost} (reported by the provider)', { cost: money(r.cost_usd) })
       : money(r.cost_usd)],
-    [t('Latency'), duration(r.latency_ms)],
+    [t('Response time'), duration(r.latency_ms)],
     [t('Attempts'), String(r.attempt_count)],
     [t('Error code'), r.error_code ?? DASH],
   ]

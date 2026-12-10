@@ -5,6 +5,7 @@ import { api, ApiError, type GatewayToken } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import { money, shortTime } from '../../format'
+import { namespaceListText } from '../../token-form'
 
 // One token: what it may do, and the way to revoke it. The token value is not here: the gateway
 // shows it once, when it is made, and keeps only a hash.
@@ -46,11 +47,11 @@ function onClose() { emit('close') }
     <template v-if="token">
       <dl class="facts">
         <div><dt>{{ t('Kind') }}</dt><dd>{{ token.actor_type === 'human' ? t('A person') : t('An agent') }}</dd></div>
-        <div><dt>{{ t('Namespaces') }}</dt><dd>{{ token.allowed_namespaces.join(', ') }}</dd></div>
+        <div><dt>{{ t('Apps') }}</dt><dd>{{ namespaceListText(token.allowed_namespaces) }}</dd></div>
         <div><dt>{{ t('Tiers') }}</dt><dd>{{ token.allowed_tiers ? token.allowed_tiers.join(', ') : t('All tiers') }}</dd></div>
         <div><dt>{{ t('Models') }}</dt><dd>{{ token.allowed_models ? token.allowed_models.join(', ') : t('Any the tiers use') }}</dd></div>
-        <div><dt>{{ t('Daily cap') }}</dt><dd class="num">{{ token.daily_cap_usd === null ? t('None') : money(token.daily_cap_usd) }}</dd></div>
-        <div><dt>{{ t('Monthly cap') }}</dt><dd class="num">{{ token.monthly_cap_usd === null ? t('None') : money(token.monthly_cap_usd) }}</dd></div>
+        <div><dt>{{ t('Daily spending limit') }}</dt><dd class="num">{{ token.daily_cap_usd === null ? t('None') : money(token.daily_cap_usd) }}</dd></div>
+        <div><dt>{{ t('Monthly spending limit') }}</dt><dd class="num">{{ token.monthly_cap_usd === null ? t('None') : money(token.monthly_cap_usd) }}</dd></div>
         <div><dt>{{ t('Made') }}</dt><dd class="num">{{ shortTime(token.created_at) }}</dd></div>
         <div><dt>{{ t('Expires') }}</dt><dd class="num">{{ token.expires_at === null ? t('Never') : shortTime(token.expires_at) }}</dd></div>
         <div v-if="token.revoked_at !== null"><dt>{{ t('Revoked') }}</dt><dd class="num">{{ shortTime(token.revoked_at) }}</dd></div>

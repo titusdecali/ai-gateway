@@ -4,15 +4,17 @@ import GwProviderIcon from '../../components/GwProviderIcon.vue'
 import { count, money, plural } from '../../format'
 import { t } from '../../i18n'
 
-// One ranked list of the overview: namespaces, actors or models, by spend or by calls.
+// One ranked list of the overview: apps, who called or models, by spend or by calls.
 // Each row: the name, the ranked figure on the right with the other figure under it, and a 2px bar
 // under the name as long as its share of the top row (grey, the top row in ink). A list of
-// namespaces can be chosen from: each row's square is its colour in the chart by namespace, and the
+// apps can be chosen from: each row's square is its colour in the chart by app, and the
 // chosen row is the one that chart draws thicker.
 export interface RankRow { key: string; label: string; spend: number; calls: number; /** Its colour in the chart, as a CSS value. */ colour?: string }
 
 const props = withDefaults(defineProps<{
   title: string
+  /** A first-use explanation shown as a native tooltip on the title, for a word this list does not define elsewhere. */
+  titleHint?: string
   rows: RankRow[]
   by: 'spend' | 'calls'
   loading?: boolean
@@ -21,7 +23,7 @@ const props = withDefaults(defineProps<{
   selectable?: boolean
   /** Set for the model list: each row starts with its provider's mark. */
   icons?: boolean
-}>(), { loading: false, selected: null, selectable: false, icons: false })
+}>(), { titleHint: undefined, loading: false, selected: null, selectable: false, icons: false })
 
 const emit = defineEmits<{ select: [key: string] }>()
 
@@ -57,7 +59,7 @@ function onToggle() {
 <template>
   <section class="panel rank" :aria-busy="loading || undefined">
     <header>
-      <h2>{{ title }}</h2>
+      <h2 :title="titleHint">{{ title }}</h2>
       <button v-if="!loading && rows.length > FIRST_ROWS" type="button" class="card-link" :aria-expanded="expanded" @click="onToggle">
         {{ expanded ? t('Top {n}', { n: FIRST_ROWS }) : t('All {n}', { n: rows.length }) }}
       </button>
@@ -74,7 +76,7 @@ function onToggle() {
           class="item"
           :class="{ chosen: selectable && r.key === selected }"
           :aria-pressed="selectable ? r.key === selected : undefined"
-          :title="selectable ? t('Make {name} the thick line in the chart by namespace', { name: r.label }) : undefined"
+          :title="selectable ? t('Make {name} the thick line in the chart by app', { name: r.label }) : undefined"
           @click="onRow(r)"
         >
           <span class="name">

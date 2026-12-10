@@ -45,7 +45,7 @@ const choices = computed<GwOption[]>(() => {
 })
 const pinChoices = computed<GwOption[]>(() => choices.value.map((o) => (o.value === NONE ? { ...o, label: t('No pin. The gateway picks.') } : o)))
 
-const nsLabel = computed(() => (props.namespace === '*' ? t('all namespaces') : props.namespace))
+const nsLabel = computed(() => (props.namespace === '*' ? t('all apps') : props.namespace))
 
 async function onSubmit() {
   if (!props.tier) return

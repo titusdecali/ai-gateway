@@ -9,6 +9,7 @@ import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
 import { plural, shortTime } from '../../format'
 import { buildGrantRequest, personTint } from '../../grant-form'
+import { namespaceListText } from '../../token-form'
 import { toast } from '../../toast'
 import { useLoad } from '../../use-load'
 
@@ -160,7 +161,7 @@ async function onSaveGrant() {
   try {
     await api(`/users/${encodeURIComponent(open.value.id)}/grant`, { method: 'PUT', body: r.body })
     hasGrant.value = true
-    grantMsg.value = t('Saved. {name}\'s own tokens may use {namespaces}, {tiers}, for up to {hours} hours.', { name: open.value.name, namespaces: r.body.allowedNamespaces.join(', '), tiers: r.body.allowedTiers ? r.body.allowedTiers.join(', ') : t('every tier'), hours: r.body.maxTtlHours })
+    grantMsg.value = t('Saved. {name}\'s own tokens may use {namespaces}, {tiers}, for up to {hours} hours.', { name: open.value.name, namespaces: namespaceListText(r.body.allowedNamespaces), tiers: r.body.allowedTiers ? r.body.allowedTiers.join(', ') : t('every tier'), hours: r.body.maxTtlHours })
   } catch (e) {
     if (e instanceof ApiError) grantError.value = e
     else throw e
@@ -246,7 +247,7 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
           <form class="panel-form" novalidate @submit.prevent="onSaveGrant">
             <p v-if="grantLoading" class="muted" role="status">{{ t('Loading the grant.') }}</p>
             <p v-else-if="!hasGrant" class="notice" role="status">{{ t('No grant yet. Set one so this person can make tokens.') }}</p>
-            <GwField v-slot="{ id, describedBy }" :label="t('Namespaces')" :hint="t('Separate with commas. * allows every namespace.')" :error="grantErrors.namespaces">
+            <GwField v-slot="{ id, describedBy }" :label="t('Apps')" :hint="t('Separate with commas. * allows every app.')" :error="grantErrors.namespaces">
               <input :id="id" v-model="grant.namespaces" class="input" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" placeholder="billing.*, support.chat">
             </GwField>
             <fieldset class="fieldset">

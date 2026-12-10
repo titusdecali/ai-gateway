@@ -12,7 +12,7 @@ import GwPanel from './GwPanel.vue'
 import GwSelect, { type GwOption } from './GwSelect.vue'
 
 // The filter bar Overview and Logs share. It reads and writes the URL query (filters.ts), so the
-// pages only watch the route. On a wide screen the range, namespace, actor and model sit in the
+// pages only watch the route. On a wide screen the range, app, caller and model sit in the
 // bar, and "All filters" opens a side panel with every field. On a phone the bar holds the range
 // and the "Filters" button; any filter that is set shows as a chip that removes it.
 //   <GwFilters />   a page's own view control (not a filter) can go in the slot, at the bar's right end
@@ -78,7 +78,7 @@ function onDates(e: Event) {
   apply({ range: 'custom', from, to })
 }
 
-// ---- namespace: a prefix covers a namespace and its children; "exact" (from a link) only the one ----
+// ---- app: a prefix covers an app and its children; "exact" (from a link) only the one ----
 const namespaceValue = computed(() => {
   const f = filters.value
   if (f.namespaceExact !== undefined) return `e:${f.namespaceExact}`
@@ -87,19 +87,19 @@ const namespaceValue = computed(() => {
 
 const namespaceOptions = computed<GwOption[]>(() => {
   const names = values.value.namespaces
-  // A first part shared by two or more namespaces is offered too: "support" covers support.chat and support.email.
+  // A first part shared by two or more apps is offered too: "support" covers support.chat and support.email.
   const parents = new Map<string, number>()
   for (const n of names) {
     const top = n.split('.')[0]!
     if (top !== n) parents.set(top, (parents.get(top) ?? 0) + 1)
   }
-  const opts: GwOption[] = [{ value: '', label: t('All namespaces') }]
+  const opts: GwOption[] = [{ value: '', label: t('All apps') }]
   const seen = new Set<string>()
   for (const n of names) {
     const top = n.split('.')[0]!
     if ((parents.get(top) ?? 0) >= 2 && !seen.has(top)) {
       seen.add(top)
-      opts.push({ value: `p:${top}`, label: `${top}.*`, hint: plural(parents.get(top) ?? 0, 'namespace') })
+      opts.push({ value: `p:${top}`, label: `${top}.*`, hint: plural(parents.get(top) ?? 0, 'app') })
     }
     opts.push({ value: `p:${n}`, label: n })
   }
@@ -122,7 +122,7 @@ const options = computed<Record<Field, GwOption[]>>(() => {
   const f = filters.value
   const v = values.value
   return {
-    actor: [{ value: '', label: t('All actors') }, ...withCurrent(v.actors, f.actor).map((a) => ({ value: a, label: name(a) }))],
+    actor: [{ value: '', label: t('All callers') }, ...withCurrent(v.actors, f.actor).map((a) => ({ value: a, label: name(a) }))],
     owner: [{ value: '', label: t('All owners') }, ...withCurrent(v.owners, f.owner).map((a) => ({ value: a, label: name(a) }))],
     provider: [{ value: '', label: t('All providers') }, ...withCurrent(v.providers, f.provider).map((p) => ({ value: p, label: p }))],
     model: [{ value: '', label: t('All models') }, ...withCurrent(v.models, f.model).map((m) => ({ value: m, label: m }))],
@@ -146,9 +146,9 @@ interface Chip { key: string; label: string; inBar: boolean; clear: Partial<Filt
 const chips = computed<Chip[]>(() => {
   const f = filters.value
   const out: Chip[] = []
-  if (f.namespace !== undefined) out.push({ key: 'namespace', label: t('Namespace {value}', { value: f.namespace }), inBar: true, clear: { namespace: undefined } })
-  if (f.namespaceExact !== undefined) out.push({ key: 'namespace_exact', label: t('Namespace {value} only', { value: f.namespaceExact }), inBar: true, clear: { namespaceExact: undefined } })
-  if (f.actor !== undefined) out.push({ key: 'actor', label: t('Actor {value}', { value: name(f.actor) }), inBar: true, clear: { actor: undefined } })
+  if (f.namespace !== undefined) out.push({ key: 'namespace', label: t('App {value}', { value: f.namespace }), inBar: true, clear: { namespace: undefined } })
+  if (f.namespaceExact !== undefined) out.push({ key: 'namespace_exact', label: t('App {value} only', { value: f.namespaceExact }), inBar: true, clear: { namespaceExact: undefined } })
+  if (f.actor !== undefined) out.push({ key: 'actor', label: t('Caller {value}', { value: name(f.actor) }), inBar: true, clear: { actor: undefined } })
   if (f.model !== undefined) out.push({ key: 'model', label: t('Model {value}', { value: f.model }), inBar: true, clear: { model: undefined } })
   if (f.owner !== undefined) out.push({ key: 'owner', label: t('Owner {value}', { value: name(f.owner) }), inBar: false, clear: { owner: undefined } })
   if (f.provider !== undefined) out.push({ key: 'provider', label: t('Provider {value}', { value: f.provider }), inBar: false, clear: { provider: undefined } })
@@ -184,8 +184,8 @@ function onClosePanel() {
   <div class="gw-filters" role="group" :aria-label="t('Filters')">
     <div class="bar">
       <div class="slot range"><GwSelect :model-value="filters.range" :options="rangeOptions" :aria-label="t('Time range')" @update:model-value="onRange" /></div>
-      <div class="slot wide-only namespace"><GwSelect :model-value="namespaceValue" :options="namespaceOptions" :aria-label="t('Namespace')" @update:model-value="onNamespace" /></div>
-      <div class="slot wide-only actor"><GwSelect :model-value="filters.actor ?? ''" :options="options.actor" :aria-label="t('Actor')" @update:model-value="onActor" /></div>
+      <div class="slot wide-only namespace"><GwSelect :model-value="namespaceValue" :options="namespaceOptions" :aria-label="t('App')" @update:model-value="onNamespace" /></div>
+      <div class="slot wide-only actor"><GwSelect :model-value="filters.actor ?? ''" :options="options.actor" :aria-label="t('Caller')" @update:model-value="onActor" /></div>
       <div class="slot wide-only model"><GwSelect :model-value="filters.model ?? ''" :options="options.model" :aria-label="t('Model')" @update:model-value="onModel" /></div>
       <GwButton variant="outline" class="more" aria-haspopup="dialog" @click="onOpenPanel">
         <span class="wide-only">{{ t('All filters') }}</span><span class="phone-only">{{ t('Filters') }}</span>
@@ -215,11 +215,11 @@ function onClosePanel() {
           <input :id="id" class="input" type="date" name="to" :value="toDate" :aria-describedby="describedBy" :aria-invalid="invalid" @change="onDates" />
         </GwField>
       </div>
-      <GwField :label="t('Namespace')" :hint="t('A name ending in .* covers every namespace under it.')" v-slot="{ id, describedBy }">
+      <GwField :label="t('App')" :hint="t('A name ending in .* covers every app under it.')" v-slot="{ id, describedBy }">
         <GwSelect :id="id" :model-value="namespaceValue" :options="namespaceOptions" :aria-describedby="describedBy" @update:model-value="onNamespace" />
       </GwField>
-      <GwField :label="t('Actor')" v-slot="{ id }">
-        <GwSelect :id="id" :model-value="filters.actor ?? ''" :options="options.actor" @update:model-value="onActor" />
+      <GwField :label="t('Caller')" :hint="t('A person or an app\'s access key.')" v-slot="{ id, describedBy }">
+        <GwSelect :id="id" :model-value="filters.actor ?? ''" :options="options.actor" :aria-describedby="describedBy" @update:model-value="onActor" />
       </GwField>
       <GwField :label="t('Owner')" :hint="t('A person\'s own calls and their agents\' calls.')" v-slot="{ id, describedBy }">
         <GwSelect :id="id" :model-value="filters.owner ?? ''" :options="options.owner" :aria-describedby="describedBy" @update:model-value="onOwner" />

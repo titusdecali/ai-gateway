@@ -11,8 +11,8 @@
 // `t` reads the current language each time it runs, so text in a template or a computed value
 // changes at once when the language does. Do not store a translated string in a plain variable.
 //
-// What stays in English: names a person typed (namespaces, labels), model ids, the gateway's own
-// error text, and log values such as a status or an error code.
+// What stays in English: names a person typed (an app's short name, a label), model ids, the
+// gateway's own error text, and log values such as a status or an error code.
 import { ref } from 'vue'
 
 export type Locale = 'en' | 'ko'

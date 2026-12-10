@@ -12,7 +12,7 @@ import TokensTab from './access/TokensTab.vue'
 import './models-access.css'
 
 // Access. The screen's question: "Who can call the gateway, and with which keys?"
-// Tokens are what callers hold. Provider keys are what the gateway holds. Namespaces and people say
+// Tokens are what callers hold. Provider keys are what the gateway holds. Apps and people say
 // who may use what. An admin sees four tabs. An engineer sees Tokens only, and makes tokens inside
 // their own grant. The tab is kept in the URL.
 //
@@ -25,9 +25,9 @@ const tabs = computed(() => accessTabsFor(role.value))
 const tab = computed(() => pickTab(tabs.value, route.query.tab))
 
 const SUB: Record<string, string> = {
-  tokens: 'Every caller holds a token. A token names the namespaces and tiers it may use, and can carry a cap.',
+  tokens: 'Every app or person that calls the gateway holds a token. It can be limited to certain apps, to a tier of model (how fast or smart), and to a spending limit.',
   keys: 'The keys the gateway uses to call providers. The gateway stores each one encrypted and never shows it again.',
-  namespaces: 'A namespace names one use of AI, such as billing.invoices. Every call carries one.',
+  namespaces: 'An app is anything that uses AI through this gateway, such as a chat on your website or a script. Every call carries one.',
   people: 'Who signs in to this dashboard, and what each person may do.',
 }
 

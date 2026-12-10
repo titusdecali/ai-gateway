@@ -7,7 +7,8 @@ import GwCopy from '../../components/GwCopy.vue'
 import GwField from '../../components/GwField.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
-import { buildTokenRequest, expiryOptions, tokenExample, parseList, type TokenContext, type TokenForm } from '../../token-form'
+import { buildTokenRequest, expiryOptions, namespaceListText, tokenExample, parseList, type TokenContext, type TokenForm } from '../../token-form'
+import { TIER_NOTE } from '../../models-logic'
 
 // The "New token" form, and what follows it.
 // 1. The form. An admin picks a person or an agent (with an owner). An engineer makes their own token
@@ -61,6 +62,10 @@ const personOptions = computed<GwOption[]>(() => props.users.filter((u) => !u.di
 const expiry = computed<GwOption[]>(() => expiryOptions(props.ctx.role, props.ctx.grantMaxHours).map((o) => ({ value: o.value, label: o.label })))
 const suggestions = computed(() => (isAdmin.value ? props.knownNamespaces : props.grant?.allowedNamespaces ?? []).filter((n) => !parseList(form.value.namespaces).includes(n)))
 const tierChoices = computed(() => (props.ctx.grantTiers ?? [...TIERS]))
+/** The matching tier's own one-line note, the same words the Models > Tiers tab shows. */
+function tierNote(tier: string): string {
+  return TIER_NOTE[tier] ? t(TIER_NOTE[tier]!) : ''
+}
 
 function onActor(type: 'human' | 'agent') {
   form.value.actorType = type
@@ -125,7 +130,7 @@ function onClose() {
 
     <form v-else id="token-form" class="panel-form" novalidate @submit.prevent="onSubmit">
       <p v-if="!isAdmin && grant" class="grant-sum">
-        {{ t('Your grant: namespaces {namespaces}; {tiers}; tokens last up to {hours} hours.', { namespaces: grant.allowedNamespaces.join(', '), tiers: grant.allowedTiers ? t('tiers {tiers}', { tiers: grant.allowedTiers.join(', ') }) : t('all tiers'), hours: grant.maxTtlHours }) }}
+        {{ t('Your grant: apps {namespaces}; {tiers}; tokens last up to {hours} hours.', { namespaces: namespaceListText(grant.allowedNamespaces), tiers: grant.allowedTiers ? t('tiers {tiers}', { tiers: grant.allowedTiers.join(', ') }) : t('all tiers'), hours: grant.maxTtlHours }) }}
       </p>
 
       <template v-if="isAdmin">
@@ -150,7 +155,7 @@ function onClose() {
         <input :id="id" v-model="form.label" class="input" autocomplete="off" maxlength="200" :aria-describedby="describedBy">
       </GwField>
 
-      <GwField v-slot="{ id, describedBy }" :label="t('Namespaces')" :hint="t('Separate with commas. billing.* allows billing and everything under it.')" :error="errors.namespaces ?? (apiField === 'namespaces' ? apiError : null)">
+      <GwField v-slot="{ id, describedBy }" :label="t('Apps')" :hint="t('Separate with commas. billing.* allows billing and everything under it.')" :error="errors.namespaces ?? (apiField === 'namespaces' ? apiError : null)">
         <input :id="id" v-model="form.namespaces" class="input" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" placeholder="billing.*, support.chat">
         <div v-if="suggestions.length" class="chips">
           <button v-for="n in suggestions.slice(0, 8)" :key="n" type="button" class="chip" @click="onAddNamespace(n)">{{ n }}</button>
@@ -160,22 +165,25 @@ function onClose() {
       <fieldset class="fieldset">
         <legend>{{ t('Tiers') }}</legend>
         <div class="check-grid">
-          <label v-for="t in tierChoices" :key="t"><input type="checkbox" :checked="form.tiers.includes(t)" @change="onTier(t, $event)">{{ t }}</label>
+          <label v-for="t in tierChoices" :key="t">
+            <input type="checkbox" :checked="form.tiers.includes(t)" @change="onTier(t, $event)">
+            <span>{{ t }}<span v-if="tierNote(t)" class="tier-hint"> · {{ tierNote(t) }}</span></span>
+          </label>
         </div>
         <p v-if="errors.tiers" class="form-error" role="alert">{{ errors.tiers }}</p>
         <p v-else-if="apiField === 'tiers' && apiError" class="form-error" role="alert">{{ apiError.message }} <span class="fix">{{ apiError.fix }}</span></p>
         <p v-else class="muted hint-line">{{ ctx.grantTiers ? t('Choose from the tiers your grant allows.') : t('None chosen means every tier.') }}</p>
       </fieldset>
 
-      <GwField v-slot="{ id, describedBy }" :label="t('Models (optional)')" :hint="t('Pin the token to named models. Empty means any model the tiers use.')" >
+      <GwField v-slot="{ id, describedBy }" :label="t('Models (optional)')" :hint="t('Only let this token use certain models. Leave it empty to allow any model its tier allows.')" >
         <input :id="id" v-model="form.models" class="input" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" placeholder="openai/gpt-4.1-mini">
       </GwField>
 
       <div class="field-pair">
-        <GwField v-slot="{ id, describedBy }" :label="t('Daily cap, US dollars')" :hint="t('Empty means no cap.')" :error="errors.dailyCap">
+        <GwField v-slot="{ id, describedBy }" :label="t('Daily spending limit, US dollars')" :hint="t('Empty means no spending limit.')" :error="errors.dailyCap">
           <input :id="id" v-model="form.dailyCap" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
         </GwField>
-        <GwField v-slot="{ id, describedBy }" :label="t('Monthly cap, US dollars')" :hint="t('Empty means no cap.')" :error="errors.monthlyCap">
+        <GwField v-slot="{ id, describedBy }" :label="t('Monthly spending limit, US dollars')" :hint="t('Empty means no spending limit.')" :error="errors.monthlyCap">
           <input :id="id" v-model="form.monthlyCap" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
         </GwField>
       </div>

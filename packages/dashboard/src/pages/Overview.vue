@@ -24,9 +24,9 @@ import UsageLine from './overview/UsageLine.vue'
 // - what to notice: up to four facts with their numbers (compare.ts), the largest change first;
 // - usage over time as a line, with the previous range dashed behind it. When the range ends now,
 //   the page asks the gateway again every REFRESH_MS and the line's last point is marked live.
-//   The same panel can show spend stacked by namespace instead, the chosen namespace in the data hue;
+//   The same panel can show spend stacked by app instead, the chosen app in the data hue;
 // - errors and fallbacks by provider, beside the chart: is a provider letting calls down?
-// - the top namespaces, actors and models, by spend or by calls: who spent it?
+// - the top apps, callers and models, by spend or by calls: who spent it?
 // - agent spend by owner: which person answers for which agents?
 // - the recent failed calls with their attempt trail, each one a link into Logs.
 // The face: the gate mark and host in the shell; money is the only bold figure.
@@ -196,11 +196,11 @@ const chartTitle = computed(() => {
   return hour ? t('Calls per hour') : t('Calls per day')
 })
 const ruleChecksNote = computed(() => (data.value
-  ? t('{calls} on calls, {checks} on {rules}', { calls: money(data.value.totals.spendWithoutRuleChecks), checks: money(data.value.ruleChecks.spend), rules: plural(data.value.ruleChecks.calls, 'rule check') })
+  ? t('{calls} on calls, {checks} checking {n} calls against your rules.', { calls: money(data.value.totals.spendWithoutRuleChecks), checks: money(data.value.ruleChecks.spend), n: count(data.value.ruleChecks.calls) })
   : ''))
 const localHelp = computed(() => t('An engineer sends it with {cmd}, which reads the local logs of coding agents such as Claude Code and Codex and sends one line per day, tool and model.', { cmd: '\u0000' }).split('\u0000'))
 
-// ---- the chart by namespace ----
+// ---- the chart by app ----
 const namespaceOrder = computed(() => (data.value?.topNamespaces ?? []).map((n) => n.namespace))
 /** Namespaces the chart cannot name: the gateway names 8 and sends the rest as one "other" line. */
 const SERIES_NAMESPACES = 8
@@ -347,6 +347,7 @@ const now = Date.now()
               <span v-if="totals" class="value num">{{ pct(fallbackRate) }}</span><span v-else class="skeleton value-bar" />
               <span v-if="changes" class="change small" :class="changes.fallbacks.tone"><span aria-hidden="true">{{ ARROW[changes.fallbacks.dir] }}</span> {{ changeText(changes.fallbacks) }}</span>
               <span v-if="totals" class="note">{{ t('{n} fell back', { n: count(totals.fallbacks) }) }}</span>
+              <span v-if="totals" class="note">{{ t('A fallback is a call that moved to a backup model after the first one failed.') }}</span>
             </div>
           </div>
         </section>
@@ -354,7 +355,7 @@ const now = Date.now()
         <section class="panel chart-panel">
           <header>
             <h2>{{ chartTitle }}</h2>
-            <span v-if="live && data" class="live" role="status"><span class="live-dot" aria-hidden="true" />{{ t('Live') }} <span class="num">{{ updatedAt }}</span></span>
+            <span v-if="live && data" class="live" role="status"><span class="live-dot" aria-hidden="true" />{{ t('Live, updated {time}', { time: updatedAt }) }}</span>
             <div class="chart-tools">
               <label v-if="chartKind === 'line'" class="compare"><input type="checkbox" class="switch" :checked="compare" @change="onCompare">{{ t('Vs previous') }}</label>
               <div v-else class="segmented" role="group" :aria-label="t('Draw as')">
@@ -363,7 +364,7 @@ const now = Date.now()
               </div>
               <div class="segmented" role="group" :aria-label="t('Chart')">
                 <button type="button" value="line" :aria-pressed="chartKind === 'line'" @click="onChartKind">{{ t('Over time') }}</button>
-                <button type="button" value="namespace" :aria-pressed="chartKind === 'namespace'" @click="onChartKind">{{ t('By namespace') }}</button>
+                <button type="button" value="namespace" :aria-pressed="chartKind === 'namespace'" @click="onChartKind">{{ t('By app') }}</button>
               </div>
             </div>
           </header>
@@ -375,8 +376,8 @@ const now = Date.now()
 
       <h2 class="visually-hidden">{{ t('Who spent it') }}</h2>
       <div class="grid lists">
-        <RankList :title="t('Namespaces')" :rows="namespaceRows" :by="by" :loading="loading && !data" selectable :selected="chosen" @select="onChoose" />
-        <RankList :title="t('Actors')" :rows="actorRows" :by="by" :loading="loading && !data" />
+        <RankList :title="t('Apps')" :rows="namespaceRows" :by="by" :loading="loading && !data" selectable :selected="chosen" @select="onChoose" />
+        <RankList :title="t('Who called')" :title-hint="t('A person or an app\'s access key.')" :rows="actorRows" :by="by" :loading="loading && !data" />
         <RankList :title="t('Models')" :rows="modelRows" :by="by" :loading="loading && !data" icons />
       </div>
 
@@ -451,6 +452,7 @@ const now = Date.now()
               </tr>
             </tbody>
           </table>
+          <p v-if="ownerLines.length" class="meta note-under">{{ t('People with no agents are not listed, so these rows will not add up to the total spend above.') }}</p>
         </section>
       </div>
 
@@ -465,7 +467,7 @@ const now = Date.now()
           <table v-else>
             <caption class="visually-hidden">{{ t('Local agent use by person, tool and model, as reported by each machine') }}</caption>
             <thead>
-              <tr><th scope="col">{{ t('Person') }}</th><th scope="col" class="wide">{{ t('Tool') }}</th><th scope="col" class="wide">{{ t('Model') }}</th><th scope="col" class="n wide">{{ t('Tokens in / out') }}</th><th scope="col" class="n">{{ t('Reported cost') }}</th></tr>
+              <tr><th scope="col">{{ t('Person') }}</th><th scope="col" class="wide">{{ t('Tool') }}</th><th scope="col" class="wide">{{ t('Model') }}</th><th scope="col" class="n wide" :title="t('Tokens: units of text a model reads and writes. Not the tokens on the Access page.')">{{ t('Tokens in / out') }}</th><th scope="col" class="n">{{ t('Reported cost') }}</th></tr>
             </thead>
             <tbody>
               <tr v-for="l in localLines" :key="l.key">
@@ -484,6 +486,7 @@ const now = Date.now()
             <span class="value num">{{ money(localTotal) }}</span>
           </p>
           <p>{{ t('Reported by each machine. Not measured by the gateway. Not counted in spend, caps, or alerts.') }}</p>
+          <p>{{ t('Tokens: units of text a model reads and writes. Not the tokens on the Access page.') }}</p>
           <p class="muted">{{ localHelp[0] }}<code>gw usage import</code>{{ localHelp[1] }}</p>
         </aside>
       </div>

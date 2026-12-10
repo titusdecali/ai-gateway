@@ -88,3 +88,13 @@ export function thresholdsRequest(f: Record<keyof Thresholds, string>): Threshol
 
 /** A model id in pieces that may break after each slash, so a long id wraps there and not in the middle of a word. Rendered with <wbr>, so copying the id copies it whole. */
 export const idParts = (id: string): string[] => id.split(/(?<=\/)/)
+
+/** What each tier is for, in the words the gateway's routing uses. Shown on the Tiers tab and
+ * wherever else a tier is picked (the new-token form), so a tier reads the same everywhere. */
+export const TIER_NOTE: Record<string, string> = {
+  free: 'Free models only',
+  cheapest: 'Lowest price first',
+  'fast-cheap': 'Fast, and the cheapest of those',
+  'fast-smart': 'Fast, and the best of those',
+  smartest: 'Highest quality first',
+}

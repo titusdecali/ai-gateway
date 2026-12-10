@@ -105,6 +105,16 @@ async function onFeed(e: Event) {
 }
 
 function onRetry() { void sync.reload() }
+
+/** The common sync failures, in plain words. Anything else keeps the gateway's own message, which
+ * is already written for a person to read, over showing a raw HTTP code. */
+function syncFailureText(error: string | null): string {
+  if (!error) return t('Failed.')
+  if (error.includes('401') || error.includes('403')) return t('The key was rejected.')
+  if (error.includes('429')) return t('Too busy. Try again soon.')
+  if (/\b5\d{2}\b/.test(error)) return t('No answer from the provider.')
+  return error
+}
 </script>
 
 <template>
@@ -133,7 +143,11 @@ function onRetry() { void sync.reload() }
       <template #cell-result="{ row }">
         <span v-if="row.ok === null" class="muted">{{ t('Not run') }}</span>
         <span v-else-if="row.ok" class="pill pos">{{ t('Worked') }}</span>
-        <span v-else class="failed"><span class="pill neg">{{ t('Failed') }}</span> <span class="muted">{{ row.error }}</span></span>
+        <span v-else class="failed">
+          <span class="pill neg">{{ t('Failed') }}</span>
+          <span class="muted">{{ syncFailureText(row.error) }}</span>
+          <RouterLink v-if="isAdmin" class="card-link" :to="{ path: '/access', query: { tab: 'keys' } }">{{ t('Check it on the Provider keys tab') }}</RouterLink>
+        </span>
       </template>
       <template #cell-auto="{ row }">
         <label class="check-line">

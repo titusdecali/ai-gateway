@@ -41,8 +41,8 @@ const pendingShown = computed(() => shown.value.filter((m) => m.status === 'pend
 const columns = computed<GwColumn<CatalogRow>[]>(() => [
   { key: 'id', label: t('Model'), phone: 'main', width: '38%' },
   { key: 'status', label: t('Status'), phone: 'main' },
-  { key: 'inputPrice', label: t('Input / 1M'), numeric: true, format: (r) => money(r.inputPrice) },
-  { key: 'outputPrice', label: t('Output / 1M'), numeric: true, format: (r) => money(r.outputPrice) },
+  { key: 'inputPrice', label: t('Input, per 1M tokens'), numeric: true, format: (r) => money(r.inputPrice) },
+  { key: 'outputPrice', label: t('Output, per 1M tokens'), numeric: true, format: (r) => money(r.outputPrice) },
   { key: 'contextWindow', label: t('Context'), numeric: true, format: (r) => (r.contextWindow === null ? DASH : count(r.contextWindow)) },
   { key: 'quality', label: t('Quality'), numeric: true, format: (r) => `${r.quality}${mark(r.qualitySource)}` },
   { key: 'speed', label: t('Speed'), numeric: true, format: (r) => `${r.speed}${mark(r.speedSource)}` },
@@ -147,7 +147,8 @@ const current = computed(() => (open.value ? props.models.find((m) => m.id === o
 
     <GwTable
       :columns="columns" :rows="shown" :loading="loading" :error="error" :caption="t('Models in the catalog')" selectable
-      :empty-text="emptyText" :loading-rows="8" :phone-sub="(r: CatalogRow) => [r.provider, t('{price} in', { price: money(r.inputPrice) }), t('{price} out', { price: money(r.outputPrice) })]"
+      :empty-text="emptyText" :loading-rows="8"
+      :phone-sub="(r: CatalogRow) => [r.provider, t('{price} in, per 1M tokens', { price: money(r.inputPrice) }), t('{price} out, per 1M tokens', { price: money(r.outputPrice) }), t('Quality {quality}', { quality: r.quality })]"
       @select="onSelect" @retry="onRetry"
     >
       <template #cell-id="{ row }">
@@ -162,6 +163,10 @@ const current = computed(() => (open.value ? props.models.find((m) => m.id === o
         <span v-else aria-hidden="true" />
       </template>
     </GwTable>
+    <p v-if="shown.length" class="muted foot-note">
+      {{ t('Quality and speed are scored 0 to 100. (feed) means a public benchmark scored it, (you) means you typed the number by hand, no mark means the gateway estimated it from the price.') }}
+      {{ t('Prices are per 1,000,000 tokens of text, roughly 750,000 words. Input is text you send, output is text the model writes back.') }}
+    </p>
 
     <ModelPanel :model="current" :open="panelOpen" :is-admin="isAdmin" @close="onPanelClose" @saved="onSaved" />
   </section>

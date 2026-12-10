@@ -82,6 +82,7 @@
 .ma .check-grid { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .ma .check-grid label { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
 .ma .check-grid input { width: 16px; height: 16px; margin: 0; accent-color: var(--text); }
+.ma .tier-hint { color: var(--muted); font-size: var(--fs-small); }
 .ma .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .ma .chip { height: 26px; padding: 0 10px; border: 1px solid var(--control); border-radius: 999px; background: var(--surface); color: var(--text); font-size: var(--fs-small); cursor: pointer; }
 .ma .chip:hover { background: var(--raised); }
@@ -132,6 +133,7 @@
 .ma .roles dt { font-weight: 500; }
 .ma .roles dd { margin: 0; color: var(--muted); }
 .ma .grant-panel { margin-bottom: 12px; }
+.ma .intro { margin-bottom: 12px; max-width: 72ch; }
 @media (max-width: 1100px) {
   .ma .with-aside { grid-template-columns: minmax(0, 1fr); }
 }

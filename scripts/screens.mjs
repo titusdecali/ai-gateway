@@ -134,7 +134,7 @@ if (ONLY === 'all' || ONLY === 'pages') {
   const page = await ctx.newPage()
   // Sign in with an email code. Email is not set up here, so the gateway prints the code to its log.
   await page.goto(`${BASE}/admin/signin`)
-  await page.getByRole('button', { name: /email code instead/ }).click()
+  await page.getByRole('button', { name: /Sign in with an email code/ }).click()
   await page.getByLabel('Email').fill('dev@example.com')
   await page.getByRole('button', { name: 'Send code' }).click()
   await page.waitForTimeout(800)

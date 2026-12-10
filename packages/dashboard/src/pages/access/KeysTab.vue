@@ -60,7 +60,7 @@ const current = computed(() => (open.value ? rows.value.find((k) => k.id === ope
     <div class="count-row">
       <p class="muted" role="status" aria-live="polite">
         <template v-if="keys.loading.value && !keys.data.value">{{ t('Loading the keys.') }}</template>
-        <template v-else>{{ t('{live} in use of {total}.', { live, total: rows.length }) }}</template>
+        <template v-else>{{ t('{live} of {total} keys in use.', { live, total: rows.length }) }}</template>
       </p>
       <GwButton variant="primary" @click="onAdd">{{ t('Add key') }}</GwButton>
     </div>

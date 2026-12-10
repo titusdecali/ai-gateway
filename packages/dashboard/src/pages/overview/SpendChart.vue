@@ -4,31 +4,31 @@ import { money, shortDate } from '../../format'
 import { t } from '../../i18n'
 import type { Overview } from '../../reports'
 
-// Spend over time by namespace: one line per namespace, all from the same zero line, so two
-// namespaces can be compared on any day and a rising one stands out. (Stacked bars made every part
+// Spend over time by app: one line per app, all from the same zero line, so two
+// apps can be compared on any day and a rising one stands out. (Stacked bars made every part
 // but the bottom one start at a different height, which is hard to read.)
-// Each namespace has its own colour and its name in the key: the top 8 by spend, then
-// "N more namespaces" when there are more than 8, then "No namespace" for calls that carry none.
-// The same data can be drawn as bars instead: one bar per namespace per day, side by side, every
+// Each app has its own colour and its name in the key: the top 8 by spend, then
+// "N more apps" when there are more than 8, then "No app" for calls that carry none.
+// The same data can be drawn as bars instead: one bar per app per day, side by side, every
 // bar from zero. Lines suit a long range, bars suit a short one where single days matter.
-// The chosen namespace is drawn thicker (or at full strength, as bars) and the others fainter. Pointing at the chart lists every
-// namespace's spend for that day, largest first, so the chart does not depend on telling hues apart.
+// The chosen app is drawn thicker (or at full strength, as bars) and the others fainter. Pointing at the chart lists every
+// app's spend for that day, largest first, so the chart does not depend on telling hues apart.
 const props = defineProps<{
   series: Overview['series']
   from: number
   to: number
-  /** The namespace drawn thicker. */
+  /** The app drawn thicker. */
   selected: string | null
-  /** Namespaces by spend, largest first. A namespace keeps its colour while the list keeps its order. */
+  /** Apps by spend, largest first. An app keeps its colour while the list keeps its order. */
   order: string[]
-  /** How many namespaces the gateway folded into "other". */
+  /** How many apps the gateway folded into "other". */
   moreCount: number
   shape: 'lines' | 'bars'
 }>()
 
-/** The gateway's series key for calls with no namespace (reports.ts NO_NAMESPACE). */
+/** The gateway's series key for calls with no app (reports.ts NO_NAMESPACE). */
 const NO_NAMESPACE = ''
-/** Eight colours for eight named namespaces (reports.ts SERIES_NAMESPACES), in tokens --cat-1 to --cat-8. */
+/** Eight colours for eight named apps (reports.ts SERIES_NAMESPACES), in tokens --cat-1 to --cat-8. */
 const COLOURS = 8
 const HOUR_MS = 3_600_000
 const DAY_MS = 86_400_000
@@ -75,8 +75,8 @@ const lines = computed<Line[]>(() => {
   }
   const line = (key: string, name: string, colour: string): Line => ({ key, name, colour, values: buckets.value.map((b) => by.get(key)?.get(b) ?? 0) })
   const out = props.order.filter((n) => by.has(n)).slice(0, COLOURS).map((n) => line(n, n, `var(--cat-${props.order.indexOf(n) % COLOURS + 1})`))
-  if (by.has('other')) out.push(line('other', props.moreCount === 1 ? t('{n} more namespace', { n: props.moreCount }) : t('{n} more namespaces', { n: props.moreCount }), 'var(--chart-2)'))
-  if (by.has(NO_NAMESPACE)) out.push(line(NO_NAMESPACE, t('No namespace'), 'var(--chart-muted)'))
+  if (by.has('other')) out.push(line('other', props.moreCount === 1 ? t('{n} more app', { n: props.moreCount }) : t('{n} more apps', { n: props.moreCount }), 'var(--chart-2)'))
+  if (by.has(NO_NAMESPACE)) out.push(line(NO_NAMESPACE, t('No app'), 'var(--chart-muted)'))
   return out
 })
 
@@ -156,7 +156,7 @@ function onLeave() {
 
 const ariaLabel = computed(() => {
   const totals = lines.value.map((l) => `${l.name} ${money(l.values.reduce((a, v) => a + v, 0))}`).join(', ')
-  return size.value === HOUR_MS ? t('Spend per hour by namespace. {totals}.', { totals }) : t('Spend per day by namespace. {totals}.', { totals })
+  return size.value === HOUR_MS ? t('Spend per hour by app. {totals}.', { totals }) : t('Spend per day by app. {totals}.', { totals })
 })
 </script>
 

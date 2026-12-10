@@ -5,6 +5,7 @@ import { api, type GatewayToken, type Namespace, type Page, type Role, type User
 import GwButton from '../../components/GwButton.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
 import { DASH, money, shortTime } from '../../format'
+import { namespaceListText } from '../../token-form'
 import { useLoad } from '../../use-load'
 import TokenDetail from './TokenDetail.vue'
 import TokenPanel from './TokenPanel.vue'
@@ -39,15 +40,15 @@ function who(tok: GatewayToken): string {
 
 function caps(tok: GatewayToken): string {
   const parts = [tok.daily_cap_usd !== null ? t('{amount} a day', { amount: money(tok.daily_cap_usd) }) : '', tok.monthly_cap_usd !== null ? t('{amount} a month', { amount: money(tok.monthly_cap_usd) }) : ''].filter(Boolean)
-  return parts.length ? parts.join(', ') : t('No cap')
+  return parts.length ? parts.join(', ') : t('No spending limit')
 }
 
 const columns = computed<GwColumn<Row>[]>(() => [
   { key: 'label', label: t('Token'), phone: 'main', width: '24%' },
   { key: 'state', label: t('State'), phone: 'main', format: (r) => t(r.state) },
-  { key: 'allowed_namespaces', label: t('Namespaces'), format: (r) => r.allowed_namespaces.join(', ') },
+  { key: 'allowed_namespaces', label: t('Apps'), format: (r) => namespaceListText(r.allowed_namespaces) },
   { key: 'allowed_tiers', label: t('Tiers'), format: (r) => (r.allowed_tiers ? r.allowed_tiers.join(', ') : t('All tiers')) },
-  { key: 'caps', label: t('Cap'), format: (r) => caps(r) },
+  { key: 'caps', label: t('Spending limit'), format: (r) => caps(r) },
   { key: 'expires_at', label: t('Expires'), format: (r) => (r.expires_at === null ? t('Never') : shortTime(r.expires_at)) },
 ])
 
@@ -74,6 +75,8 @@ const ctx = computed(() => ({
 }))
 const emptyText = computed(() => (isAdmin.value ? t('No tokens yet. Make one for a person or an agent with New token.') : t('You have no tokens yet. Make your own with New token.')))
 const canMake = computed(() => isAdmin.value || me.data.value?.grant != null)
+/** True when a token that can still be used has no spending limit: the risk a runaway cost poses. */
+const anyNoLimit = computed(() => rows.value.some((r) => r.state === 'Active' && caps(r) === t('No spending limit')))
 </script>
 
 <template>
@@ -81,21 +84,23 @@ const canMake = computed(() => isAdmin.value || me.data.value?.grant != null)
     <div class="count-row">
       <p class="muted" role="status" aria-live="polite">
         <template v-if="tokens.loading.value && !tokens.data.value">{{ t('Loading the tokens.') }}</template>
-        <template v-else>{{ t('{active} active of {total}.', { active: activeCount, total: rows.length }) }}</template>
+        <template v-else>{{ t('{active} of {total} tokens active.', { active: activeCount, total: rows.length }) }}</template>
       </p>
       <GwButton variant="primary" :disabled="!canMake" @click="onNew">{{ t('New token') }}</GwButton>
     </div>
+    <p class="muted intro">{{ t('Each app or person that calls the gateway needs one of these. Set a spending limit on each one to limit what it can cost.') }}</p>
+    <p v-if="anyNoLimit" class="notice" role="status">{{ t('No app has a spending limit. Any of them can spend without limit.') }}</p>
     <p v-if="!isAdmin && me.data.value?.grant" class="panel grant-panel">
       <strong>{{ t('Your grant.') }}</strong>
-      {{ t('Your own tokens may use {namespaces}, {tiers}, and last up to {hours} hours.', { namespaces: me.data.value.grant.allowedNamespaces.join(', '), tiers: me.data.value.grant.allowedTiers ? t('the tiers {tiers}', { tiers: me.data.value.grant.allowedTiers.join(', ') }) : t('every tier'), hours: me.data.value.grant.maxTtlHours }) }}
+      {{ t('Your own tokens may use {namespaces}, {tiers}, and last up to {hours} hours.', { namespaces: namespaceListText(me.data.value.grant.allowedNamespaces), tiers: me.data.value.grant.allowedTiers ? t('the tiers {tiers}', { tiers: me.data.value.grant.allowedTiers.join(', ') }) : t('every tier'), hours: me.data.value.grant.maxTtlHours }) }}
     </p>
     <p v-if="!isAdmin && !me.loading.value && !canMake" class="notice" role="status">
-      {{ t('You have no token grant yet, so you cannot make a token. Ask an admin to set which namespaces you may use.') }}
+      {{ t('You have no token grant yet, so you cannot make a token. Ask an admin to set which apps you may use.') }}
     </p>
 
     <GwTable
       :columns="columns" :rows="rows" :loading="tokens.loading.value && !tokens.data.value" :error="tokens.error.value" :caption="t('Gateway tokens')"
-      selectable :empty-text="emptyText" :loading-rows="5" :phone-sub="(t: Row) => [who(t), t.allowed_namespaces.join(', ')]" @select="onSelect" @retry="onRetry"
+      selectable :empty-text="emptyText" :loading-rows="5" :phone-sub="(t: Row) => [who(t), namespaceListText(t.allowed_namespaces), caps(t)]" @select="onSelect" @retry="onRetry"
     >
       <template #cell-label="{ row }">
         <span class="stack-main">{{ row.label }}</span>
@@ -104,7 +109,10 @@ const canMake = computed(() => isAdmin.value || me.data.value?.grant != null)
       <template #cell-state="{ row }">
         <span class="pill" :class="{ pos: row.state === 'Active' }">{{ t(row.state) }}</span>
       </template>
-      <template #cell-caps="{ row }"><span :class="{ dash: caps(row) === t('No cap') }">{{ caps(row) }}</span></template>
+      <template #cell-caps="{ row }">
+        <span v-if="caps(row) === t('No spending limit')" class="pill warn">{{ caps(row) }}</span>
+        <span v-else>{{ caps(row) }}</span>
+      </template>
     </GwTable>
 
     <div class="cli-note">

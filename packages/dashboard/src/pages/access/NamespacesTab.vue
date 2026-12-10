@@ -10,14 +10,14 @@ import { count, money, plural, shortTime } from '../../format'
 import { toast } from '../../toast'
 import { useLoad } from '../../use-load'
 
-// Namespaces: one name for each use of AI. Calls and spend are the last 30 days. Text logging is a
+// Apps: one short name for each use of AI. Calls and spend are the last 30 days. Text logging is a
 // setting only for now: the gateway does not record prompts or answers yet, so the note says so.
 // Admin only.
 const list = useLoad(() => api<Page<Namespace>>('/namespaces', { query: { limit: 200 } }))
 const rows = computed(() => list.data.value?.items ?? [])
 
 const columns = computed<GwColumn<Namespace>[]>(() => [
-  { key: 'name', label: t('Namespace'), phone: 'main', width: '34%' },
+  { key: 'name', label: t('Short name'), phone: 'main', width: '34%' },
   { key: 'calls', label: t('Calls, 30 days'), numeric: true, phone: 'main', format: (n) => count(n.calls) },
   { key: 'spend_usd', label: t('Spend, 30 days'), numeric: true, format: (n) => money(n.spend_usd) },
   { key: 'log_text', label: t('Text logging'), format: (n) => (n.log_text ? (n.text_retention_days === null ? t('On, default days') : t('On, {days} days', { days: n.text_retention_days })) : t('Off')) },
@@ -41,7 +41,7 @@ async function onCreate() {
   try {
     await api('/namespaces', { body: { name: n } })
     adding.value = false
-    toast(t('Added the namespace {name}. Callers can use it now.', { name: n }))
+    toast(t('Added the app {name}. Callers can use it now.', { name: n }))
     await list.reload()
   } catch (e) {
     if (e instanceof ApiError) nameError.value = e
@@ -51,7 +51,7 @@ async function onCreate() {
   }
 }
 
-// One namespace, in a side panel.
+// One app, in a side panel.
 const open = ref<Namespace | null>(null)
 const logText = ref(false)
 const days = ref('')
@@ -85,7 +85,7 @@ async function onSave() {
   saved.value = ''
   try {
     await api(`/namespaces/${encodeURIComponent(open.value.name)}`, { method: 'PATCH', body: { log_text: logText.value, text_retention_days: keep === '' ? null : Number(keep) } })
-    saved.value = logText.value ? t('Saved. Text logging is on for this namespace, but the gateway does not record text yet.') : t('Saved. Text logging is off.')
+    saved.value = logText.value ? t('Saved. Text logging is on for this app, but the gateway does not record text yet.') : t('Saved. Text logging is off.')
     await list.reload()
   } catch (e) {
     if (e instanceof ApiError) saveError.value = e
@@ -103,7 +103,7 @@ async function onDelete() {
   deleteError.value = null
   try {
     await api(`/namespaces/${encodeURIComponent(open.value.name)}`, { method: 'DELETE' })
-    toast(t('Deleted the namespace {name}.', { name: open.value.name }))
+    toast(t('Deleted the app {name}.', { name: open.value.name }))
     open.value = null
     await list.reload()
   } catch (e) {
@@ -117,30 +117,30 @@ function onRetry() { void list.reload() }
 </script>
 
 <template>
-  <section :aria-label="t('Namespaces')">
+  <section :aria-label="t('Apps')">
     <div class="count-row">
       <p class="muted" role="status" aria-live="polite">
-        <template v-if="list.loading.value && !list.data.value">{{ t('Loading the namespaces.') }}</template>
-        <template v-else>{{ t('{count}.', { count: plural(rows.length, 'namespace') }) }}</template>
+        <template v-if="list.loading.value && !list.data.value">{{ t('Loading the apps.') }}</template>
+        <template v-else>{{ t('{count}.', { count: plural(rows.length, 'app') }) }}</template>
       </p>
-      <GwButton variant="primary" @click="onAdd">{{ t('Add namespace') }}</GwButton>
+      <GwButton variant="primary" @click="onAdd">{{ t('Add app') }}</GwButton>
     </div>
 
     <GwTable
-      :columns="columns" :rows="rows" row-key="name" :loading="list.loading.value && !list.data.value" :error="list.error.value" :caption="t('Namespaces')" selectable
-      :empty-text="t('No namespace yet. Callers must name a registered namespace, so add the first one.')" :loading-rows="5"
+      :columns="columns" :rows="rows" row-key="name" :loading="list.loading.value && !list.data.value" :error="list.error.value" :caption="t('Apps')" selectable
+      :empty-text="t('No app yet. Callers must name a registered app, so add the first one.')" :loading-rows="5"
       :phone-sub="(n: Namespace) => [t('{spend} in 30 days', { spend: money(n.spend_usd) }), n.log_text ? t('text logging on') : t('text logging off')]" @select="onSelect" @retry="onRetry"
     >
       <template #cell-name="{ row }"><span class="mono">{{ row.name }}</span></template>
     </GwTable>
     <p class="muted foot-note">{{ t('Text logging is a setting only for now. The gateway does not record prompts or answers yet, so turning it on stores nothing.') }}</p>
 
-    <GwPanel :open="adding" :title="t('Add a namespace')" :description="t('A namespace names one use of AI. Every call carries one.')" @close="onAddClose">
+    <GwPanel :open="adding" :title="t('Add an app')" :description="t('An app is anything that uses AI through this gateway. Every call carries one.')" @close="onAddClose">
       <form class="panel-form" novalidate @submit.prevent="onCreate">
-        <GwField v-slot="{ id, describedBy, invalid }" :label="t('Name')" :hint="t('Lowercase letters, digits and dashes. Up to 5 parts joined by dots, such as billing.invoices.')" :error="nameError">
+        <GwField v-slot="{ id, describedBy, invalid }" :label="t('Short name')" :hint="t('Lowercase letters, digits and dashes. Up to 5 parts joined by dots, such as billing.invoices.')" :error="nameError">
           <input :id="id" v-model="name" class="input mono-input" autocomplete="off" spellcheck="false" maxlength="200" :aria-describedby="describedBy" :aria-invalid="invalid">
         </GwField>
-        <div class="form-actions"><GwButton variant="primary" type="submit" :busy="busy">{{ t('Add namespace') }}</GwButton></div>
+        <div class="form-actions"><GwButton variant="primary" type="submit" :busy="busy">{{ t('Add app') }}</GwButton></div>
       </form>
     </GwPanel>
 
@@ -162,8 +162,8 @@ function onRetry() { void list.reload() }
 
         <section class="block danger-block" aria-labelledby="n-delete">
           <h3 id="n-delete">{{ t('Delete') }}</h3>
-          <p>{{ t('A namespace that a tier setting, a rule, or an alert rule still names cannot be deleted. The gateway lists what to change first.') }}</p>
-          <div v-if="!askDelete" class="form-actions"><GwButton variant="danger" @click="onAskDelete">{{ t('Delete this namespace') }}</GwButton></div>
+          <p>{{ t('An app that a tier setting, a rule, or an alert rule still names cannot be deleted. The gateway lists what to change first.') }}</p>
+          <div v-if="!askDelete" class="form-actions"><GwButton variant="danger" @click="onAskDelete">{{ t('Delete this app') }}</GwButton></div>
           <div v-else class="form-actions">
             <GwButton variant="danger" :busy="deleteBusy" @click="onDelete">{{ t('Yes, delete {name}', { name: open.name }) }}</GwButton>
             <GwButton variant="ghost" :disabled="deleteBusy" @click="onCancelDelete">{{ t('Keep it') }}</GwButton>
