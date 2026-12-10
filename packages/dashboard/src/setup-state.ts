@@ -24,7 +24,7 @@ export interface SetupProgress { steps: SetupStep[]; current: StepId | null; don
 export const STEP_TITLES: Record<StepId, string> = {
   claim: 'Claim this gateway',
   key: 'Add a provider key',
-  models: 'Find and approve models',
+  models: 'Choose the models your team can use',
   namespace: 'Create a namespace',
   call: 'Make a token and send a test call',
 }
@@ -66,7 +66,7 @@ export function setupProgress(input: SetupInput): SetupProgress {
   const summaries: Record<StepId, string> = {
     claim: user ? t('Signed in as {name} ({email}).', { name: user.name, email: user.email }) : t('The first admin exists.'),
     key: keys.length === 0 ? '' : keys.length === 1 ? t('{key}.', { key: keySummary(keys[0]!) }) : t('{key}, and {n} more.', { key: keySummary(keys[0]!), n: keys.length - 1 }),
-    models: t(live.length === 1 ? '{active} of {live} model approved.' : '{active} of {live} models approved.', { active: active.length, live: live.length }),
+    models: t(live.length === 1 ? '{active} of {live} model allowed.' : '{active} of {live} models allowed.', { active: active.length, live: live.length }),
     namespace: input.namespaces.length === 1 ? t('The namespace {name} exists.', { name: input.namespaces[0]!.name }) : t('The namespaces {names} exist.', { names: list(input.namespaces.map((n) => n.name)) }),
     call: lastCall ? t('A call in {namespace} came back from {model}.', { namespace: lastCall.namespace ?? t('a namespace'), model: lastCall.model ?? t('a model') }) : '',
   }

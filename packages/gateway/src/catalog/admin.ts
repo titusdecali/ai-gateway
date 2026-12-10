@@ -102,6 +102,19 @@ export async function setAutoApprove(db: Db, provider: string, on: boolean, now:
   await setSetting(db, 'catalog.auto_approve', saved, now)
 }
 
+/**
+ * One choice for a provider. "all": every model with a known price may be used now, and new ones as later syncs find them.
+ * "choose": only the models an admin turns on; new ones stay off. Models already turned on stay on. Returns how many were turned on now.
+ */
+export async function setModelAccess(db: Db, provider: string, mode: 'all' | 'choose', now: number): Promise<number> {
+  await setAutoApprove(db, provider, mode === 'all', now)
+  if (mode === 'choose') return 0
+  // A model with no price cannot be counted against budgets, so it stays off until an admin sets a price.
+  const r = await db.updateTable('catalog_models').set({ status: 'active' })
+    .where('provider', '=', provider).where('status', '=', 'pending').where('price_source', '!=', 'none').executeTakeFirst()
+  return Number(r.numUpdatedRows)
+}
+
 export async function setScoreFeed(db: Db, feed: SettingValues['scores.feed'], now: number): Promise<void> {
   if (feed !== 'off' && feed !== 'openrouter-benchmarks') throw new AdminInputError(`Unknown score feed "${String(feed)}".`)
   await setSetting(db, 'scores.feed', feed, now)

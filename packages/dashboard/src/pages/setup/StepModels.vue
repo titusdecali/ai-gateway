@@ -4,114 +4,108 @@ import { computed, onMounted, ref } from 'vue'
 import { api, ApiError, type CatalogModel, type ProviderKey, type SyncReport, type SyncSettings } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwEmpty from '../../components/GwEmpty.vue'
-import { count, perMillion, plural } from '../../format'
+import { count, perMillion } from '../../format'
 import { providerName } from '../../setup-state'
 
-// Step 3: ask each provider with a key for its model list, then approve at least one model.
-// New models wait as "pending" until an admin approves them, unless auto-approve is on for the provider.
+// Step 3: which models the team may use. One choice: allow all of them (new ones too), or choose.
+// The model list is fetched from the provider on its own when the step opens. Nothing is called
+// "sync", "approve" or "pending" here: a model is allowed or not.
 const props = defineProps<{ keys: ProviderKey[]; models: CatalogModel[] }>()
 const emit = defineEmits<{ changed: [] }>()
 
 // A real provider lists hundreds of models. Show a few at a time; the search finds the rest.
 const ROWS_SHOWN = 8
 
-const report = ref<SyncReport | null>(null)
+type Mode = 'all' | 'choose'
+
 const settings = ref<SyncSettings | null>(null)
-const syncing = ref(false)
-const syncError = ref<ApiError | null>(null)
+const fetching = ref(false)
+const fetchError = ref<ApiError | null>(null)
+const modeBusy = ref<Mode | null>(null)
+const modeError = ref<ApiError | null>(null)
+// The person's pick on this visit. Before a pick, the saved setting decides what is shown.
+const picked = ref<Mode | null>(null)
 const query = ref('')
 const shown = ref(ROWS_SHOWN)
 const working = ref<string | null>(null)
 const rowError = ref<{ id: string; error: ApiError } | null>(null)
-const autoError = ref<ApiError | null>(null)
 
-const keyProviders = computed(() => [...new Set(props.keys.filter((k) => k.status !== 'retired').map((k) => k.provider))])
-const listed = computed(() => props.models.filter((m) => m.status !== 'retired' && keyProviders.value.includes(m.provider)))
-const approved = computed(() => listed.value.filter((m) => m.status === 'active').length)
+const providers = computed(() => [...new Set(props.keys.filter((k) => k.status !== 'retired').map((k) => k.provider))])
+const providerNames = computed(() => providers.value.map(providerName).join(', '))
+const listed = computed(() => props.models.filter((m) => m.status !== 'retired' && providers.value.includes(m.provider)))
+const allowed = computed(() => listed.value.filter((m) => m.status === 'active').length)
+// What "Allow all" turns on: every model with a known price.
+const priced = computed(() => listed.value.filter((m) => m.priceSource !== 'none').length)
+const savedMode = computed<Mode | null>(() => {
+  if (!settings.value) return null
+  // Nothing allowed yet means no choice was made, whatever an older setting says.
+  if (allowed.value === 0) return null
+  if (providers.value.length > 0 && providers.value.every((p) => settings.value!.autoApprove[p] === true)) return 'all'
+  return 'choose'
+})
+const mode = computed<Mode | null>(() => picked.value ?? savedMode.value)
 const matching = computed(() => {
   const q = query.value.trim().toLowerCase()
   return q ? listed.value.filter((m) => m.id.toLowerCase().includes(q)) : listed.value
 })
 const visible = computed(() => matching.value.slice(0, shown.value))
-const pendingShown = computed(() => visible.value.filter((m) => m.status === 'pending'))
-const bulkBusy = ref(false)
-const lastReport = computed(() => report.value ?? settings.value?.lastSync ?? null)
-
-function reportLine(provider: string): string {
-  const r = lastReport.value?.providers[provider]
-  if (!r) return t('Not synced yet.')
-  if (!r.ok) return t('The sync failed: {reason}.', { reason: r.error ?? t('no reason given') })
-  const found = listed.value.filter((m) => m.provider === provider).length
-  return t('{models} listed. This sync added {added}, updated {updated} and retired {retired}.', { models: plural(found, 'model'), added: count(r.added), updated: count(r.updated), retired: count(r.retired) })
-}
+const lastFetched = computed(() => {
+  const at = settings.value?.lastSync?.time
+  return at ? new Date(at).toLocaleString() : null
+})
 
 async function loadSettings() {
   try {
     settings.value = await api<SyncSettings>('/sync')
   } catch (e) {
-    if (e instanceof ApiError) syncError.value = e
+    if (e instanceof ApiError) fetchError.value = e
   }
 }
 
-async function onSync() {
-  syncing.value = true
-  syncError.value = null
+/** Asks each provider for its current models. Runs by itself the first time the step opens. */
+async function fetchModels() {
+  fetching.value = true
+  fetchError.value = null
   try {
-    report.value = await api<SyncReport>('/sync', { method: 'POST' })
+    await api<SyncReport>('/sync', { method: 'POST' })
+    await loadSettings()
     emit('changed')
   } catch (e) {
-    if (e instanceof ApiError) syncError.value = e
+    if (e instanceof ApiError) fetchError.value = e
   } finally {
-    syncing.value = false
+    fetching.value = false
   }
 }
 
-async function setStatus(m: CatalogModel, status: 'active' | 'pending') {
+async function setMode(next: Mode) {
+  picked.value = next
+  modeBusy.value = next
+  modeError.value = null
+  try {
+    for (const provider of providers.value) await api('/models/access', { method: 'PUT', body: { provider, mode: next } })
+    await loadSettings()
+    emit('changed')
+  } catch (e) {
+    if (e instanceof ApiError) modeError.value = e
+  } finally {
+    modeBusy.value = null
+  }
+}
+
+function onPickAll() { void setMode('all') }
+function onPickChoose() { void setMode('choose') }
+function onRefresh() { void fetchModels() }
+
+async function onToggle(m: CatalogModel) {
   working.value = m.id
   rowError.value = null
   try {
-    await api(`/models/${m.id.split('/').map(encodeURIComponent).join('/')}/status`, { body: { status } })
+    await api(`/models/${m.id.split('/').map(encodeURIComponent).join('/')}/status`, { body: { status: m.status === 'active' ? 'pending' : 'active' } })
     emit('changed')
   } catch (e) {
     if (e instanceof ApiError) rowError.value = { id: m.id, error: e }
   } finally {
     working.value = null
-  }
-}
-
-function onApprove(m: CatalogModel) {
-  void setStatus(m, 'active')
-}
-
-function onUnapprove(m: CatalogModel) {
-  void setStatus(m, 'pending')
-}
-
-async function onAutoApprove(provider: string, e: Event) {
-  const enabled = (e.target as HTMLInputElement).checked
-  autoError.value = null
-  try {
-    await api('/sync/auto-approve', { method: 'PUT', body: { provider, enabled } })
-    if (settings.value) settings.value.autoApprove = { ...settings.value.autoApprove, [provider]: enabled }
-  } catch (err) {
-    if (err instanceof ApiError) autoError.value = err
-    ;(e.target as HTMLInputElement).checked = !enabled
-  }
-}
-
-// The one primary of this step: approve the pending models in view. Search first to narrow them.
-async function onApproveShown() {
-  bulkBusy.value = true
-  rowError.value = null
-  try {
-    for (const m of pendingShown.value) {
-      await api(`/models/${m.id.split('/').map(encodeURIComponent).join('/')}/status`, { body: { status: 'active' } })
-    }
-  } catch (e) {
-    if (e instanceof ApiError) rowError.value = { id: '', error: e }
-  } finally {
-    bulkBusy.value = false
-    emit('changed')
   }
 }
 
@@ -123,69 +117,95 @@ function onSearch() {
   shown.value = ROWS_SHOWN
 }
 
-onMounted(loadSettings)
+onMounted(async () => {
+  await loadSettings()
+  if (listed.value.length === 0 && providers.value.length > 0) await fetchModels()
+})
 </script>
 
 <template>
   <div class="step-form wide">
-    <div class="sync-row">
-      <div class="sync-text">
-        <p v-for="p in keyProviders" :key="p"><strong>{{ providerName(p) }}</strong> <span class="muted">{{ reportLine(p) }}</span></p>
-      </div>
-      <GwButton :variant="listed.length === 0 ? 'primary' : 'outline'" :busy="syncing" @click="onSync">{{ syncing ? t('Syncing') : t('Sync now') }}</GwButton>
-    </div>
-    <p v-if="syncError" class="form-error" role="alert">{{ syncError.message }} <span>{{ syncError.fix }}</span></p>
+    <p v-if="fetching && listed.length === 0" class="muted" aria-live="polite">{{ t('Getting the model list from {providers}…', { providers: providerNames }) }}</p>
+    <p v-if="fetchError" class="form-error" role="alert">
+      {{ fetchError.message }} <span>{{ fetchError.fix }}</span>
+      <GwButton variant="outline" @click="onRefresh">{{ t('Try again') }}</GwButton>
+    </p>
 
     <template v-if="listed.length > 0">
-      <div class="list-head">
-        <p aria-live="polite" class="num">{{ t('{approved} of {total} approved.', { approved: count(approved), total: count(listed.length) }) }} {{ t('Calls can use approved models only.') }}</p>
-        <div class="list-tools">
+      <div class="choices" role="radiogroup" :aria-label="t('Which models can your team use?')">
+        <button type="button" class="choice" role="radio" :aria-checked="mode === 'all'" :disabled="modeBusy !== null" @click="onPickAll">
+          <span class="dot" aria-hidden="true" />
+          <span class="choice-text">
+            <strong>{{ t('Allow all models') }} <span class="tag">{{ t('Recommended') }}</span></strong>
+            <span class="muted">{{ t('Your team can use all {n} models from {providers}, and new ones as they come out.', { n: count(priced), providers: providerNames }) }}</span>
+          </span>
+        </button>
+        <button type="button" class="choice" role="radio" :aria-checked="mode === 'choose'" :disabled="modeBusy !== null" @click="onPickChoose">
+          <span class="dot" aria-hidden="true" />
+          <span class="choice-text">
+            <strong>{{ t('Choose models') }}</strong>
+            <span class="muted">{{ t('Only the models you turn on can be used. New models stay off until you turn them on.') }}</span>
+          </span>
+        </button>
+      </div>
+      <p v-if="modeError" class="form-error" role="alert">{{ modeError.message }} <span>{{ modeError.fix }}</span></p>
+      <p v-if="mode === 'all' && modeBusy === null && priced < listed.length" class="result" aria-live="polite">
+        {{ t('{allowed} of {total} models are allowed. Models without a known price stay off, so their cost can be counted first.', { allowed: count(allowed), total: count(listed.length) }) }}
+      </p>
+
+      <template v-if="mode === 'choose'">
+        <div class="list-head">
+          <p aria-live="polite" class="num">{{ t('{allowed} of {total} models allowed.', { allowed: count(allowed), total: count(listed.length) }) }}</p>
           <label class="search">
             <span class="visually-hidden">{{ t('Search models') }}</span>
             <input v-model="query" class="input" type="search" :placeholder="t('Search models')" autocomplete="off" @input="onSearch">
           </label>
-          <GwButton v-if="pendingShown.length > 0" variant="primary" :busy="bulkBusy" @click="onApproveShown">
-            {{ pendingShown.length === 1 ? t('Approve the 1 shown') : t('Approve the {n} shown', { n: count(pendingShown.length) }) }}
-          </GwButton>
         </div>
-      </div>
-      <p v-if="rowError && rowError.id === ''" class="form-error" role="alert">{{ rowError.error.message }} <span>{{ rowError.error.fix }}</span></p>
-      <ul class="models">
-        <li v-for="m in visible" :key="m.id" class="model">
-          <div class="model-id">
-            <span class="mono">{{ m.id }}</span>
-            <span class="price num">{{ t('in {input} · out {output}', { input: perMillion(m.inputPrice), output: perMillion(m.outputPrice) }) }}</span>
-            <span v-if="rowError?.id === m.id" class="form-error" role="alert">{{ rowError.error.message }}</span>
-          </div>
-          <span v-if="m.status === 'active'" class="pill pos">{{ t('Approved') }}</span>
-          <GwButton v-if="m.status === 'active'" variant="ghost" :busy="working === m.id" @click="onUnapprove(m)">{{ t('Undo') }}</GwButton>
-          <GwButton v-else variant="outline" :busy="working === m.id" :disabled="bulkBusy" @click="onApprove(m)">{{ t('Approve') }}</GwButton>
-        </li>
-        <li v-if="matching.length === 0"><GwEmpty :text="t('No model matches “{query}”.', { query: query.trim() })" /></li>
-      </ul>
-      <button v-if="matching.length > visible.length" type="button" class="card-link" @click="onShowMore">
-        {{ t('Show {n} more of {rest}', { n: Math.min(ROWS_SHOWN, matching.length - visible.length), rest: count(matching.length - visible.length) }) }}
-      </button>
+        <ul class="models">
+          <li v-for="m in visible" :key="m.id" class="model">
+            <div class="model-id">
+              <span class="mono">{{ m.id }}</span>
+              <span class="price num">{{ m.priceSource === 'none' ? t('No price known yet') : t('{input} in · {output} out, per million tokens', { input: perMillion(m.inputPrice), output: perMillion(m.outputPrice) }) }}</span>
+              <span v-if="rowError?.id === m.id" class="form-error" role="alert">{{ rowError.error.message }}</span>
+            </div>
+            <label class="switch-label">
+              <span class="visually-hidden">{{ t('Allow {model}', { model: m.id }) }}</span>
+              <input
+                type="checkbox" class="switch" :checked="m.status === 'active'"
+                :disabled="working === m.id || m.priceSource === 'none'" @change="onToggle(m)"
+              >
+            </label>
+          </li>
+          <li v-if="matching.length === 0"><GwEmpty :text="t('No model matches “{query}”.', { query: query.trim() })" /></li>
+        </ul>
+        <button v-if="matching.length > visible.length" type="button" class="card-link" @click="onShowMore">
+          {{ t('Show {n} more of {rest}', { n: Math.min(ROWS_SHOWN, matching.length - visible.length), rest: count(matching.length - visible.length) }) }}
+        </button>
+      </template>
 
-      <div class="auto">
-        <label v-for="p in keyProviders" :key="p" class="switch-row">
-          <input
-            type="checkbox" class="switch" :checked="settings?.autoApprove[p] === true"
-            @change="onAutoApprove(p, $event)"
-          >
-          <span>{{ t('Turn on auto-approve for {provider}.', { provider: providerName(p) }) }} <span class="muted">{{ t('Models that later syncs find are approved on their own when they have a price.') }}</span></span>
-        </label>
-        <p v-if="autoError" class="form-error" role="alert">{{ autoError.message }} <span>{{ autoError.fix }}</span></p>
-      </div>
+      <p class="refresh muted">
+        <span v-if="lastFetched">{{ t('List from {providers}, updated {when}. It updates by itself every 6 hours.', { providers: providerNames, when: lastFetched }) }}</span>
+        <button type="button" class="btn ghost" :disabled="fetching" @click="onRefresh">{{ fetching ? t('Updating…') : t('Update now') }}</button>
+      </p>
     </template>
   </div>
 </template>
 
 <style scoped>
-.sync-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.sync-text { display: grid; gap: 4px; }
-.list-head { display: grid; gap: 12px; }
-.list-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.choices { display: grid; gap: 8px; }
+.choice {
+  display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 14px 16px; text-align: left; cursor: pointer;
+  border: 1px solid var(--rule); border-radius: var(--radius-control); background: transparent; color: inherit; font: inherit;
+}
+.choice:hover:not(:disabled) { border-color: var(--muted); }
+.choice[aria-checked='true'] { border-color: var(--accent); }
+.choice:disabled { cursor: progress; }
+.dot { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--muted); border-radius: 50%; }
+.choice[aria-checked='true'] .dot { border: 5px solid var(--accent); }
+.choice-text { display: grid; gap: 2px; }
+.tag { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: var(--fs-small); font-weight: 500; background: var(--pill-positive-bg, var(--rule)); color: var(--pill-positive-ink, inherit); }
+.result { color: var(--muted); }
+.list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .search { width: min(240px, 100%); }
 .search .input { height: var(--control-height); }
 .models { display: grid; margin: 0; padding: 0; list-style: none; }
@@ -194,13 +214,11 @@ onMounted(loadSettings)
 .model-id { display: grid; flex: 1; min-width: 0; gap: 2px; }
 .model-id .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .price { color: var(--muted); font-size: var(--fs-small); }
-.model .btn { min-width: 84px; }
-.auto { display: grid; gap: 8px; padding-top: 4px; }
-.switch-row { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
-.switch-row .switch { flex: none; margin: 0; }
+.switch-label { flex: none; display: flex; cursor: pointer; }
+.switch-label .switch { margin: 0; }
+.refresh { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: var(--fs-small); }
 @media (max-width: 640px) {
-  .sync-row { flex-direction: column; }
   .model { flex-wrap: wrap; }
-  .model-id { flex-basis: 100%; }
+  .model-id { flex-basis: calc(100% - 60px); }
 }
 </style>

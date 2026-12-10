@@ -49,7 +49,7 @@ describe('setupProgress', () => {
     const approved = input({ keys: [key()], models: [model('openrouter/a', 'active'), model('openrouter/b', 'pending'), model('openrouter/c', 'retired')] })
     const p = setupProgress(approved)
     expect(p.current).toBe('namespace')
-    expect(p.steps[2]!.summary).toBe('1 of 2 models approved.')
+    expect(p.steps[2]!.summary).toBe('1 of 2 models allowed.')
   })
 
   it('ends with the test call, and is done once a call was answered', () => {

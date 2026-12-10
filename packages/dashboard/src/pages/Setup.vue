@@ -38,7 +38,7 @@ const LOCKED_TEXT: Record<StepId, string> = {
   claim: '',
   key: 'Opens once the gateway is claimed.',
   models: 'Opens once a provider key is saved.',
-  namespace: 'Opens once a model is approved.',
+  namespace: 'Opens once a model is allowed.',
   call: 'Opens once a namespace exists.',
 }
 
@@ -155,7 +155,7 @@ onMounted(load)
           <dl class="kv">
             <div><dt>{{ t('Address') }}</dt><dd>{{ host }}</dd></div>
             <div><dt>{{ t('Provider keys') }}</dt><dd class="num">{{ count(keyCount) }}</dd></div>
-            <div><dt>{{ t('Models approved') }}</dt><dd class="num">{{ count(activeModels) }} <span class="muted">{{ t('of {total}', { total: count(listedModels) }) }}</span></dd></div>
+            <div><dt>{{ t('Models allowed') }}</dt><dd class="num">{{ count(activeModels) }} <span class="muted">{{ t('of {total}', { total: count(listedModels) }) }}</span></dd></div>
             <div><dt>{{ t('Namespaces') }}</dt><dd class="num">{{ count(input?.namespaces.length ?? 0) }}</dd></div>
             <div><dt>{{ t('Tokens') }}</dt><dd class="num">{{ count(tokenCount) }}</dd></div>
             <div><dt>{{ t('Test call') }}</dt><dd>{{ input?.answeredCalls.length ? t('Answered') : t('Not yet') }}</dd></div>

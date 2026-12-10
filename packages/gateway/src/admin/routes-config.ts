@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { createAlertRule, deleteAlertRule, setUnusualSettings, updateAlertRule } from '../alerts/rules'
-import { AdminInputError, setAutoApprove, setModelPrice, setModelScores, setModelStatus, setScoreFeed, setThresholds, setTierSetting } from '../catalog/admin'
+import { AdminInputError, setAutoApprove, setModelAccess, setModelPrice, setModelScores, setModelStatus, setScoreFeed, setThresholds, setTierSetting } from '../catalog/admin'
 import { SCORE_FEEDS } from '../catalog/scores'
 import type { CatalogSource } from '../catalog/sources/types'
 import { syncCatalog } from '../catalog/sync'
@@ -192,6 +192,11 @@ export function configRoutes(deps: Deps, sources?: Record<string, CatalogSource>
       const body = await readBody(c, z.strictObject({ provider: z.string(), enabled: z.boolean() }))
       await setAutoApprove(deps.db, body.provider, body.enabled, deps.now())
       return c.json({ ok: true })
+    })
+
+    app.put('/models/access', admin, async (c) => {
+      const body = await readBody(c, z.strictObject({ provider: z.string(), mode: z.enum(['all', 'choose']) }))
+      return c.json({ ok: true, turnedOn: await setModelAccess(deps.db, body.provider, body.mode, deps.now()) })
     })
 
     app.put('/scores/feed', admin, async (c) => {

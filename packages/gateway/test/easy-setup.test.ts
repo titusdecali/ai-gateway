@@ -114,3 +114,26 @@ test('verifyPassword refuses broken and foreign hashes', async () => {
   expect(await verifyPassword(PW, 'pbkdf2$999999999$AAAA$AAAA')).toBe(false)
   expect(await verifyPassword(PW, 'pbkdf2$100000$!!!$###')).toBe(false)
 })
+
+test('model access "all" turns on every priced model and new ones; "choose" stops new ones', async () => {
+  const { signedIn } = await import('./admin-helpers')
+  const { seed } = await import('./helpers')
+  const { deps } = await makeDeps()
+  await seed(deps)
+  const admin = await signedIn(deps)
+  const row = (id: string, price_source: 'provider' | 'none') => ({
+    id: `openrouter/${id}`, provider: 'openrouter', provider_model_id: id, context_window: 1000, input_price: 1, output_price: 2, cached_input_price: null,
+    modalities: '["text"]', is_free: 0, first_seen: 1, status: 'pending' as const, quality: 50, speed: 50, quality_source: 'estimated', speed_source: 'estimated', price_source,
+  })
+  await deps.db.deleteFrom('catalog_models').execute()
+  await deps.db.insertInto('catalog_models').values([row('a', 'provider'), row('b', 'provider'), row('nop', 'none')] as any).execute()
+  const all = await admin.put('/models/access', { provider: 'openrouter', mode: 'all' })
+  expect(await all.json()).toEqual({ ok: true, turnedOn: 2 })
+  const statuses = await deps.db.selectFrom('catalog_models').select(['id', 'status']).orderBy('id').execute()
+  expect(statuses.map((s) => s.status)).toEqual(['active', 'active', 'pending'])
+  expect((await (await admin.get('/sync')).json() as any).autoApprove).toEqual({ openrouter: true })
+  await admin.put('/models/access', { provider: 'openrouter', mode: 'choose' })
+  expect((await (await admin.get('/sync')).json() as any).autoApprove).toEqual({})
+  // Models already on stay on.
+  expect((await deps.db.selectFrom('catalog_models').select('status').where('id', '=', 'openrouter/a').executeTakeFirstOrThrow()).status).toBe('active')
+})

@@ -116,6 +116,8 @@ export interface CatalogModel {
   id: string; provider: string; providerModelId: string; status: 'active' | 'pending' | 'retired' | string
   contextWindow: number | null; inputPrice: number; outputPrice: number; cachedInputPrice: number | null; isFree: boolean
   quality: number | null; speed: number | null; firstSeen: number; blockedByCap: boolean
+  /** 'none' when no price is known; such a model cannot be allowed until an admin sets one. */
+  priceSource?: 'provider' | 'openrouter' | 'admin' | 'none' | string
 }
 
 export interface SyncProviderReport { ok: boolean; added: number; updated: number; retired: number; error?: string }
