@@ -300,4 +300,8 @@ export default {
   '{app} is connected. Its test message was answered by {model}.': '{app}이(가) 연결되었습니다. 테스트 메시지에 {model}이(가) 답했습니다.',
   '{provider} key': '{provider} 키',
   '{provider} key, ending in {last4}': '{provider} 키, 끝자리 {last4}',
+  'This test was free. You can see it on the dashboard.': '이 테스트는 무료였습니다. 대시보드에서 볼 수 있습니다.',
+  'This test cost less than a cent. You can see the exact cost on the dashboard.': '이 테스트 비용은 1센트 미만입니다. 정확한 비용은 대시보드에서 볼 수 있습니다.',
+  'You started the app {app} earlier. Its access key was shown only once, so this makes a new one.': '앞서 {app} 앱을 시작하셨습니다. 그 액세스 키는 한 번만 표시되었으므로 새 키를 만듭니다.',
+  'Make a new access key': '새 액세스 키 만들기',
 } satisfies Record<string, string>

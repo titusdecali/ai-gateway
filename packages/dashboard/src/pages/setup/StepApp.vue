@@ -26,7 +26,9 @@ const appName = ref(t('My first app'))
 const creating = ref(false)
 const createError = ref<ApiError | null>(null)
 const token = ref<NewGatewayToken | null>(null)
-const namespace = ref<string | null>(null)
+// A visit that resumes setup continues the app made earlier instead of making a second one.
+const resumed = props.namespaces[0]?.name ?? null
+const namespace = ref<string | null>(resumed)
 const calling = ref(false)
 const callError = ref<ApiError | null>(null)
 const answer = ref<RunAnswer | null>(null)
@@ -61,16 +63,20 @@ function requestId(): string {
 
 async function onCreate() {
   createError.value = null
-  const name = appName.value.trim()
+  const name = resumed ?? appName.value.trim()
   if (!name) {
     createError.value = new ApiError(0, 'missing', t('Give the app a name.'), '')
     return
   }
   creating.value = true
   try {
-    const ns = freeName(slug(name))
-    await api<Namespace>('/namespaces', { body: { name: ns } })
-    namespace.value = ns
+    // A retry after the key failed reuses the app made on the first try, so no empty app is left behind.
+    if (!namespace.value) {
+      const ns = freeName(slug(name))
+      await api<Namespace>('/namespaces', { body: { name: ns } })
+      namespace.value = ns
+    }
+    const ns = namespace.value
     token.value = await api<NewGatewayToken>('/tokens', {
       body: { label: name, actorType: 'human', actorId: props.user.id, allowedNamespaces: [ns] },
     })
@@ -102,6 +108,15 @@ async function onTest() {
   }
 }
 
+// A cost far below a cent reads like a typo as a number.
+const CENT = 0.01
+const costLine = computed(() => {
+  if (cost.value === null) return t('You can see this test on the dashboard.')
+  if (cost.value === 0) return t('This test was free. You can see it on the dashboard.')
+  if (cost.value < CENT) return t('This test cost less than a cent. You can see the exact cost on the dashboard.')
+  return t('This test cost {cost}. You can see it on the dashboard.', { cost: money(cost.value) })
+})
+
 function onLang(id: SnippetLang) {
   lang.value = id
 }
@@ -116,13 +131,15 @@ onBeforeUnmount(() => { token.value = null })
 <template>
   <div class="step-form wide app-step">
     <template v-if="!token">
-      <p class="lead">{{ t('An app is anything that will use AI through this gateway, such as a chat on your website or a script. Each app gets its own access key, so you can see what each one costs.') }}</p>
+      <p v-if="resumed" class="lead">{{ t('You started the app {app} earlier. Its access key was shown only once, so this makes a new one.', { app: resumed }) }}</p>
+      <p v-else class="lead">{{ t('An app is anything that will use AI through this gateway, such as a chat on your website or a script. Each app gets its own access key, so you can see what each one costs.') }}</p>
       <form class="step-form" novalidate @submit.prevent="onCreate">
-        <GwField v-slot="{ id, describedBy, invalid }" :label="t('App name')" :hint="t('You can add more apps later.')" :error="createError">
+        <GwField v-if="!resumed" v-slot="{ id, describedBy, invalid }" :label="t('App name')" :hint="t('You can add more apps later.')" :error="createError">
           <input :id="id" v-model="appName" class="input" type="text" autocomplete="off" maxlength="100" required :aria-describedby="describedBy" :aria-invalid="invalid">
         </GwField>
         <div class="actions">
-          <GwButton variant="primary" type="submit" :busy="creating">{{ t('Create app') }}</GwButton>
+          <GwButton variant="primary" type="submit" :busy="creating">{{ resumed ? t('Make a new access key') : t('Create app') }}</GwButton>
+          <p v-if="resumed && createError" class="form-error" role="alert">{{ createError.message }} <span>{{ createError.fix }}</span></p>
         </div>
       </form>
     </template>
@@ -147,7 +164,7 @@ onBeforeUnmount(() => { token.value = null })
           <div v-if="answer" class="answer">
             <p class="ok"><span class="dot ok" aria-hidden="true" /> {{ t('It works. The AI answered:') }}</p>
             <blockquote class="answer-text">{{ answer.output.text }}</blockquote>
-            <p class="muted">{{ cost !== null ? t('This test cost {cost}. You can see it on the dashboard.', { cost: money(cost) }) : t('You can see this test on the dashboard.') }}</p>
+            <p class="muted">{{ costLine }}</p>
           </div>
         </div>
       </div>
