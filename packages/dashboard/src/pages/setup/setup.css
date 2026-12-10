@@ -12,5 +12,5 @@
 @media (max-width: 640px) {
   .step-form .pair { grid-template-columns: minmax(0, 1fr); }
   /* Every button in a step is a comfortable tap on a phone, not only the main one. */
-  .step-form .btn { min-height: 44px; }
+  .step-form .btn, .step-form .card-link { min-height: 44px; }
 }

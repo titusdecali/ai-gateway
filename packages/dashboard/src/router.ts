@@ -51,6 +51,8 @@ export async function guard(to: RouteLocationNormalized): Promise<string | { pat
     return to.fullPath === '/' || to.name === 'setup' ? '/signin' : { path: '/signin', query: { next: to.fullPath } }
   }
   if (to.name === 'signin' || to.name === 'home') return homeFor(state.user.role)
+  // Setup is for admins. Anyone else who opens it, from an old bookmark say, goes to their own start page.
+  if (to.name === 'setup' && state.user.role !== 'admin') return homeFor(state.user.role)
   return null
 }
 

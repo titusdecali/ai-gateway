@@ -143,7 +143,7 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
 
 <style scoped>
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.name { font-weight: 600; }
+.name { font-weight: 600; white-space: nowrap; }
 .host { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person { font-weight: 500; }
 

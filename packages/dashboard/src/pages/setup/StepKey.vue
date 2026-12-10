@@ -26,6 +26,7 @@ const KEY_PAGES: Record<string, string> = {
   openai: 'https://platform.openai.com/api-keys',
   anthropic: 'https://console.anthropic.com/settings/keys',
   google: 'https://aistudio.google.com/apikey',
+  zenmux: 'https://zenmux.ai/platform/pay-as-you-go',
 }
 // OpenRouter reaches models from every big provider with one key, so it is the simplest start.
 const SUGGESTED = 'openrouter'

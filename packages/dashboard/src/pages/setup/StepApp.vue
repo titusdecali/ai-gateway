@@ -30,7 +30,7 @@ const token = ref<NewGatewayToken | null>(null)
 const resumed = props.namespaces[0]?.name ?? null
 const namespace = ref<string | null>(resumed)
 // The name the owner typed lives on the first key made for the app. Without one, the short name is shown.
-const resumedName = resumed ? props.tokens.find((k) => k.allowed_namespaces.includes(resumed))?.label ?? resumed : null
+const resumedName = resumed ? props.tokens.find((k) => k.allowed_namespaces.includes(resumed))?.label ?? readable(resumed) : null
 const calling = ref(false)
 const callError = ref<ApiError | null>(null)
 const answer = ref<RunAnswer | null>(null)
@@ -40,6 +40,12 @@ const lang = ref<SnippetLang>('curl')
 const origin = typeof location === 'undefined' ? '' : location.origin
 const code = computed(() => token.value && namespace.value ? snippets(lang.value, { origin, token: token.value.token, namespace: namespace.value, tier: TEST_TIER }) : '')
 const LANGS: { id: SnippetLang; label: string }[] = [{ id: 'curl', label: 'curl' }, { id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }]
+
+/** "my-first-app" becomes "My first app", for an app whose typed name was not kept. */
+function readable(short: string): string {
+  const words = short.replace(/[-.]+/g, ' ').trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
 
 /** "Website chat!" becomes "website-chat". Empty becomes "app". */
 function slug(name: string): string {
