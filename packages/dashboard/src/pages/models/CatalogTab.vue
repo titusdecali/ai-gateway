@@ -110,6 +110,13 @@ const emptyText = computed(() => (props.models.length === 0
   : props.status === 'pending' ? t('No model is waiting to be allowed.') : t('No model matches these filters.')))
 const panelOpen = computed(() => open.value !== null)
 const current = computed(() => (open.value ? props.models.find((m) => m.id === open.value!.id) ?? open.value : null))
+
+/** The phone row's second line: provider, prices, quality and how much text the model reads at once. */
+function catalogSub(r: CatalogRow): string[] {
+  const out = [r.provider, t('{price} in, per 1M tokens', { price: money(r.inputPrice) }), t('{price} out, per 1M tokens', { price: money(r.outputPrice) }), t('Quality {quality}', { quality: r.quality })]
+  if (r.contextWindow !== null) out.push(t('Reads up to {n} tokens', { n: count(r.contextWindow) }))
+  return out
+}
 </script>
 
 <template>
@@ -148,7 +155,7 @@ const current = computed(() => (open.value ? props.models.find((m) => m.id === o
     <GwTable
       :columns="columns" :rows="shown" :loading="loading" :error="error" :caption="t('Models in the model list')" selectable
       :empty-text="emptyText" :loading-rows="8"
-      :phone-sub="(r: CatalogRow) => [r.provider, t('{price} in, per 1M tokens', { price: money(r.inputPrice) }), t('{price} out, per 1M tokens', { price: money(r.outputPrice) }), t('Quality {quality}', { quality: r.quality })]"
+      :phone-sub="catalogSub"
       @select="onSelect" @retry="onRetry"
     >
       <template #cell-id="{ row }">

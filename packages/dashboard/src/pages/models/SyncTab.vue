@@ -115,6 +115,12 @@ function syncFailureText(error: string | null): string {
   if (/\b5\d{2}\b/.test(error)) return t('No answer from the provider.')
   return error
 }
+
+/** The phone row's second line: what the last run changed. The switch beside it says on or off. */
+function syncSub(r: Row): string[] {
+  if (r.added === null) return []
+  return [t('{added} added, {updated} updated, {retired} retired', { added: count(r.added), updated: count(r.updated ?? 0), retired: count(r.retired ?? 0) })]
+}
 </script>
 
 <template>
@@ -137,7 +143,7 @@ function syncFailureText(error: string | null): string {
     <GwTable
       :columns="columns" :rows="rows" row-key="provider" :loading="sync.loading.value && !sync.data.value" :error="sync.error.value"
       :caption="t('Model list update result for each provider')" :empty-text="emptyText"
-      :loading-rows="3" :phone-sub="(r: Row) => [r.auto ? t('Allows new models') : t('New models wait for you')]" @retry="onRetry"
+      :loading-rows="3" :phone-sub="syncSub" @retry="onRetry"
     >
       <template #cell-provider="{ row }"><span>{{ providerName(row.provider) }}</span></template>
       <template #cell-result="{ row }">

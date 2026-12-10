@@ -207,4 +207,6 @@ export default {
   'Change thresholds': '기준값 변경',
   'How much text, in tokens, a model can read at once.': '모델이 한 번에 읽을 수 있는 텍스트 양(토큰 기준)입니다.',
   'Updates': '업데이트',
+  '{added} added, {updated} updated, {retired} retired': '{added}개 추가, {updated}개 업데이트, {retired}개 종료',
+  'Reads up to {n} tokens': '최대 {n} 토큰 읽기',
 } satisfies Record<string, string>

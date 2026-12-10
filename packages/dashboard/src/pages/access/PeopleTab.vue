@@ -200,7 +200,7 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
       <h2 class="block-title">{{ t('What each role can do') }}</h2>
       <dl class="roles">
         <dt>{{ t('Admin') }}</dt><dd>{{ t('Changes everything: keys, models, people, rules.') }}</dd>
-        <dt>{{ t('Engineer') }}</dt><dd>{{ t('Makes their own access keys, inside the grant you set. Reads Models.') }}</dd>
+        <dt>{{ t('Engineer') }}</dt><dd>{{ t('Makes their own access keys, inside the grant you set. Reads the Models page.') }}</dd>
         <dt>{{ t('Viewer') }}</dt><dd>{{ t('Reads the Overview and the Logs. Changes nothing.') }}</dd>
       </dl>
     </aside>

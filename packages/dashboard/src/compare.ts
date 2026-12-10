@@ -32,7 +32,8 @@ export const fallbackRate = (x: Totals): number => (x.calls ? x.fallbacks / x.ca
 export function spanText(ms: number): string {
   const hours = Math.round(ms / 3_600_000)
   if (hours < 48) return plural(hours, 'hour')
-  return plural(Math.round(hours / 24), 'day')
+  // Rounded up: a range that started 29.4 days ago is the "last 30 days" the page title names.
+  return plural(Math.ceil(hours / 24), 'day')
 }
 
 /** One small card: a figure, what it measures, and the detail under it. */

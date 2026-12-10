@@ -32,6 +32,10 @@ describe('spanText', () => {
     expect(spanText(30 * DAY)).toBe('30 days')
     expect(spanText(3_600_000)).toBe('1 hour')
   })
+
+  it('names a range that started part way through a day by the days it touches', () => {
+    expect(spanText(29.4 * DAY)).toBe('30 days')
+  })
 })
 
 describe('highlights', () => {

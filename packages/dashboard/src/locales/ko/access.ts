@@ -240,7 +240,7 @@ export default {
   'Makes their own access keys': '자신의 접근 키 생성',
   'Reads the dashboard': '대시보드 열람',
   'Changes everything: keys, models, people, rules.': '키, 모델, 사용자, 규칙 등 모든 것을 변경합니다.',
-  'Makes their own access keys, inside the grant you set. Reads Models.': '설정한 권한 범위 안에서 자신의 접근 키를 만듭니다. 모델을 볼 수 있습니다.',
+  'Makes their own access keys, inside the grant you set. Reads the Models page.': '설정한 권한 범위 안에서 자신의 접근 키를 만듭니다. 모델을 볼 수 있습니다.',
   'Reads the Overview and the Logs. Changes nothing.': '개요와 로그를 봅니다. 아무것도 변경하지 못합니다.',
   'They sign in with a code sent to this email, or with single sign-on if it is set up.': '이 이메일로 받은 코드로 로그인하거나, 설정되어 있으면 SSO로 로그인합니다.',
   'An engineer also needs an access key grant, which you set after adding them.': '엔지니어에게는 접근 키 권한도 필요합니다. 추가한 뒤에 설정하세요.',
