@@ -16,8 +16,8 @@ import TiersTab from './models/TiersTab.vue'
 import './models-access.css'
 
 // Models. The screen's question: "Which model answers each tier?"
-// The Tiers tab answers it. The first thing to do is often approve models that wait, so the count of
-// pending models sits in the title row and on the Catalog tab, and one click opens the catalog already
+// The Tiers tab answers it. The first thing to do is often allow models that are not allowed yet, so
+// their count sits in the title row and on the Catalog tab, and one click opens the catalog already
 // filtered to them. The tab and the catalog filters live in the URL.
 //
 // Layout at 1440: the canvas is 1120px wide (1440 - 256 sidebar - 2 x 32). Every block spans it.
@@ -43,8 +43,8 @@ const finding = computed(() => {
   if (list.value.length === 0) return t('The model list is empty. Add a provider key under Access, then sync.')
   if (pending.value > 0) {
     return pending.value === 1
-      ? t('{n} model waits for approval. No call uses a model until it is approved.', { n: count(pending.value) })
-      : t('{n} models wait for approval. No call uses a model until it is approved.', { n: count(pending.value) })
+      ? t('{n} model is not allowed yet. No call uses it until it is allowed.', { n: count(pending.value) })
+      : t('{n} models are not allowed yet. No call uses it until it is allowed.', { n: count(pending.value) })
   }
   if (emptyTiers.value.length > 0) {
     const names = emptyTiers.value.map(tierName).join(t(' and '))
@@ -53,8 +53,8 @@ const finding = computed(() => {
       : t('The {names} model choices have no model to call, so a call to them fails.', { names })
   }
   return active.value === 1
-    ? t('{n} model approved. Every call goes to one of them.', { n: count(active.value) })
-    : t('{n} models approved. Every call goes to one of them.', { n: count(active.value) })
+    ? t('{n} model allowed. Every call goes to one of them.', { n: count(active.value) })
+    : t('{n} models allowed. Every call goes to one of them.', { n: count(active.value) })
 })
 
 const q = computed(() => String(route.query.q ?? ''))
@@ -84,8 +84,8 @@ function onRetry() { void models.reload() }
           <h1>{{ t('Models') }}</h1>
           <p class="sub">{{ finding }}<span v-if="!finding" class="skeleton line" aria-hidden="true" /></p>
         </div>
-        <GwButton v-if="isAdmin && pending > 0 && tab !== 'catalog'" variant="primary" @click="onReview">{{ t('Review {n} pending', { n: pending }) }}</GwButton>
-        <GwButton v-else-if="isAdmin && pending > 0 && status !== 'pending'" variant="primary" @click="onReview">{{ t('Show {n} pending', { n: pending }) }}</GwButton>
+        <GwButton v-if="isAdmin && pending > 0 && tab !== 'catalog'" variant="primary" @click="onReview">{{ t('Review {n} not allowed yet', { n: pending }) }}</GwButton>
+        <GwButton v-else-if="isAdmin && pending > 0 && status !== 'pending'" variant="primary" @click="onReview">{{ t('Show {n} not allowed yet', { n: pending }) }}</GwButton>
       </header>
 
       <div class="tabs" role="tablist" :aria-label="t('Models')">
@@ -93,7 +93,7 @@ function onRetry() { void models.reload() }
           v-for="tb in tabs" :key="tb.id" :id="`tab-${tb.id}`" type="button" role="tab" :aria-selected="tab === tb.id"
           :aria-controls="`panel-${tb.id}`" @click="onTab(tb.id)"
         >
-          {{ t(tb.label) }}<span v-if="tb.id === 'catalog' && pending > 0" class="count" :aria-label="t('{n} pending', { n: pending })">{{ pending }}</span>
+          {{ t(tb.label) }}<span v-if="tb.id === 'catalog' && pending > 0" class="count" :aria-label="t('{n} not allowed yet', { n: pending })">{{ pending }}</span>
         </button>
       </div>
 

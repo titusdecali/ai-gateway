@@ -10,9 +10,9 @@ import { filterCatalog, idParts, type CatalogRow } from '../../models-logic'
 import { toast } from '../../toast'
 import ModelPanel from './ModelPanel.vue'
 
-// The catalog: every model the gateway knows, with its status, price, scores, and whether a cap blocks it.
-// The filters live in the URL (status, provider, q), so "Review pending" from the page title opens this
-// tab already filtered. Counts follow the view.
+// The catalog: every model the gateway knows, with its status, price, scores, and whether a spending
+// limit blocks it. The filters live in the URL (status, provider, q), so the page title's button opens
+// this tab already filtered to models not yet allowed. Counts follow the view.
 const props = defineProps<{
   models: CatalogRow[]
   loading: boolean
@@ -25,9 +25,9 @@ const props = defineProps<{
 const emit = defineEmits<{ filter: [patch: { status?: string; provider?: string; q?: string }]; changed: []; retry: [] }>()
 
 const statusOptions = computed<GwOption[]>(() => [
-  { value: '', label: t('Any status') }, { value: 'pending', label: t('Pending approval') }, { value: 'active', label: t('Active') }, { value: 'retired', label: t('Retired') },
+  { value: '', label: t('Any status') }, { value: 'pending', label: t('Not allowed yet') }, { value: 'active', label: t('Active') }, { value: 'retired', label: t('Retired') },
 ])
-const STATUS_LABEL: Record<string, string> = { active: 'Active', pending: 'Pending', retired: 'Retired' }
+const STATUS_LABEL: Record<string, string> = { active: 'Active', pending: 'Not allowed', retired: 'Retired' }
 const statusLabel = (s: string) => t(STATUS_LABEL[s] ?? s)
 
 const providerOptions = computed<GwOption[]>(() => [
@@ -70,7 +70,7 @@ async function onApprove(m: CatalogRow) {
   actionError.value = null
   try {
     await setStatus(m, 'active')
-    toast(t('Approved {id}.', { id: m.id }))
+    toast(t('Allowed {id}.', { id: m.id }))
     emit('changed')
   } catch (e) {
     if (e instanceof ApiError) actionError.value = e
@@ -86,7 +86,7 @@ async function onApproveShown() {
   let done = 0
   try {
     for (const m of pendingShown.value) { await setStatus(m, 'active'); done++ }
-    toast(t('Approved {models}.', { models: plural(done, 'model') }))
+    toast(t('Allowed {models}.', { models: plural(done, 'model') }))
   } catch (e) {
     if (e instanceof ApiError) actionError.value = e
     else throw e
@@ -107,7 +107,7 @@ function onClearFilters() { emit('filter', { status: '', provider: '', q: '' }) 
 const hasFilter = computed(() => !!(props.status || props.provider || props.q))
 const emptyText = computed(() => (props.models.length === 0
   ? t('The model list is empty. Add a provider key under Access, then sync on the Sync tab.')
-  : props.status === 'pending' ? t('No model waits for approval.') : t('No model matches these filters.')))
+  : props.status === 'pending' ? t('No model is waiting to be allowed.') : t('No model matches these filters.')))
 const panelOpen = computed(() => open.value !== null)
 const current = computed(() => (open.value ? props.models.find((m) => m.id === open.value!.id) ?? open.value : null))
 </script>
@@ -138,7 +138,7 @@ const current = computed(() => (open.value ? props.models.find((m) => m.id === o
       <div class="count-actions">
         <GwButton v-if="hasFilter" variant="ghost" @click="onClearFilters">{{ t('Clear filters') }}</GwButton>
         <GwButton v-if="isAdmin && status === 'pending' && pendingShown.length > 1" variant="primary" :busy="bulkBusy" @click="onApproveShown">
-          {{ t('Approve these {n}', { n: pendingShown.length }) }}
+          {{ t('Allow these {n}', { n: pendingShown.length }) }}
         </GwButton>
       </div>
     </div>
@@ -153,13 +153,13 @@ const current = computed(() => (open.value ? props.models.find((m) => m.id === o
     >
       <template #cell-id="{ row }">
         <span class="model-id"><span class="mono"><template v-for="part in idParts(row.id)" :key="part">{{ part }}<wbr></template></span></span>
-        <span v-if="row.blockedByCap" class="pill warn capped">{{ t('Capped') }}</span>
+        <span v-if="row.blockedByCap" class="pill warn capped">{{ t('Blocked by a spending limit') }}</span>
       </template>
       <template #cell-status="{ row }">
         <span class="pill" :class="{ pos: row.status === 'active', warn: row.status === 'pending' }">{{ statusLabel(row.status) }}</span>
       </template>
       <template #cell-act="{ row }">
-        <GwButton v-if="isAdmin && row.status === 'pending'" variant="outline" class="row-btn" :busy="busyId === row.id" @click.stop="onApprove(row)">{{ t('Approve') }}</GwButton>
+        <GwButton v-if="isAdmin && row.status === 'pending'" variant="outline" class="row-btn" :busy="busyId === row.id" @click.stop="onApprove(row)">{{ t('Allow') }}</GwButton>
         <span v-else aria-hidden="true" />
       </template>
     </GwTable>

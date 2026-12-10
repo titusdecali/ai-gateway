@@ -71,7 +71,7 @@ export default {
   'How limits count': '한도 계산 방식',
   'Spend is counted from recorded calls, in calendar windows in UTC. A day starts at 00:00 UTC.': '지출은 기록된 호출을 기준으로 UTC 달력 단위로 계산합니다. 하루는 UTC 00:00에 시작합니다.',
   'Calls already running when a spending limit is reached still finish, so spend can pass a spending limit by their cost.': '지출 한도에 도달했을 때 이미 진행 중인 호출은 끝까지 처리되므로, 지출이 그 호출의 비용만큼 지출 한도를 넘을 수 있습니다.',
-  'A failed attempt that a provider may have billed is not counted.': '제공업체가 요금을 청구했을 수 있는 실패한 시도는 계산하지 않습니다.',
+  'A failed try that a provider may have billed is not counted.': '제공업체가 요금을 청구했을 수 있는 실패한 시도는 계산하지 않습니다.',
   'Each scope gets at most one email an hour.': '범위당 이메일은 1시간에 최대 1통만 보냅니다.',
 
   // unusual usage
@@ -92,7 +92,7 @@ export default {
   'Off. No unusual-usage emails are sent. Alert rules and spending limits still run.': '꺼짐. 이상 사용 이메일을 보내지 않습니다. 알림 규칙과 지출 한도는 계속 작동합니다.',
   'How it works': '작동 방식',
   'Each app and each caller is compared with its own spend in the same hour on each of the last four weeks.': '각 앱과 호출자의 지출을 최근 4주 동안 같은 시간의 자체 지출과 비교합니다.',
-  'The email goes to every admin, and to an agent’s owner when the caller is an agent.': '이메일은 모든 관리자에게 가며, 호출자가 에이전트이면 에이전트의 소유자에게도 갑니다.',
+  "The email goes to every admin, and to an agent's owner when the caller is an agent.": '이메일은 모든 관리자에게 가며, 호출자가 에이전트이면 에이전트의 소유자에게도 갑니다.',
   'A new app or caller needs two weeks of its own history first, so it gets no unusual-usage alert for about two weeks.': '새 앱이나 호출자는 먼저 2주 분량의 기록이 필요하므로 약 2주 동안은 이상 사용 알림을 받지 않습니다.',
   'When past weeks were flat, any rise above the floor alerts.': '지난 몇 주 동안 지출이 일정했다면, 최소 금액을 넘는 모든 증가를 알립니다.',
 
@@ -139,10 +139,10 @@ export default {
   'Calls in this scope are blocked from the moment the spending limit is reached until the hour ends or an admin raises the spending limit.': '지출 한도에 도달한 순간부터 이 시간이 끝나거나 관리자가 지출 한도를 올릴 때까지 이 범위의 호출이 차단됩니다.',
   'Calls in this scope are blocked from the moment the spending limit is reached until the day ends or an admin raises the spending limit.': '지출 한도에 도달한 순간부터 오늘이 끝나거나 관리자가 지출 한도를 올릴 때까지 이 범위의 호출이 차단됩니다.',
   'Calls in this scope are blocked from the moment the spending limit is reached until the month ends or an admin raises the spending limit.': '지출 한도에 도달한 순간부터 이번 달이 끝나거나 관리자가 지출 한도를 올릴 때까지 이 범위의 호출이 차단됩니다.',
-  'Deleting stops this rule’s emails. Its history stays.': '삭제하면 이 규칙의 이메일 발송이 중지됩니다. 기록은 남습니다.',
-  'Deleting stops this rule’s emails and lifts its block. Its history stays.': '삭제하면 이 규칙의 이메일 발송이 중지되고 차단이 해제됩니다. 기록은 남습니다.',
+  "Deleting stops this rule's emails. Its history stays.": '삭제하면 이 규칙의 이메일 발송이 중지됩니다. 기록은 남습니다.',
+  "Deleting stops this rule's emails and lifts its block. Its history stays.": '삭제하면 이 규칙의 이메일 발송이 중지되고 차단이 해제됩니다. 기록은 남습니다.',
   'Delete rule': '규칙 삭제',
-  'Delete “{name}”? This cannot be undone.': '“{name}” 규칙을 삭제할까요? 되돌릴 수 없습니다.',
+  'Delete "{name}"? This cannot be undone.': '"{name}" 규칙을 삭제할까요? 되돌릴 수 없습니다.',
   'Delete': '삭제',
   'Keep it': '유지',
   'Cancel': '취소',

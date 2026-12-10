@@ -133,7 +133,7 @@ function onRetry() { void list.reload() }
     >
       <template #cell-name="{ row }"><span class="mono">{{ row.name }}</span></template>
     </GwTable>
-    <p class="muted foot-note">{{ t('Text logging is a setting only for now. The gateway does not record prompts or answers yet, so turning it on stores nothing.') }}</p>
+    <p class="muted foot-note">{{ t('For now, this only changes a setting. The gateway does not record prompts or answers yet, so turning it on stores nothing.') }}</p>
 
     <GwPanel :open="adding" :title="t('Add an app')" :description="t('An app is anything that uses AI through this gateway. Every call carries one.')" @close="onAddClose">
       <form class="panel-form" novalidate @submit.prevent="onCreate">

@@ -2,7 +2,7 @@
 export default {
   // Logs page
   'Export CSV': 'CSV 내보내기',
-  '{range}. Open a call to see its attempts, rule hits and metadata.': '{range}. 호출을 열면 시도 내역, 규칙 적중, 메타데이터를 볼 수 있습니다.',
+  '{range}. Open a call to see its tries, rule hits and metadata.': '{range}. 호출을 열면 시도 내역, 규칙 적중, 메타데이터를 볼 수 있습니다.',
   'Search request ids, purposes and error codes': '요청 ID, 용도, 오류 코드 검색',
   'Request id, purpose or error code': '요청 ID, 용도 또는 오류 코드',
   'Flagged by a rule': '규칙에 의해 표시됨',
@@ -14,7 +14,7 @@ export default {
   '{n} of {total} calls, newest first': '호출 {total}건 중 {n}건, 최신순',
   'No calls in {range} match these filters. Clear a filter or widen the time range.': '{range} 동안 이 필터에 맞는 호출이 없습니다. 필터를 해제하거나 기간을 넓혀 보세요.',
   'No calls in {range}. Calls show here as soon as an app you connected makes one.': '{range} 동안 호출이 없습니다. 연결한 앱이 호출하면 바로 여기에 표시됩니다.',
-  'Rejected: blocked before reaching a model, by a spending limit or a rule.': '거부됨: 모델에 닿기 전에 지출 한도 또는 규칙에 의해 차단되었습니다.',
+  'Blocked: it never reached a model, stopped by a spending limit or a rule.': '차단됨: 지출 한도 또는 규칙에 의해 모델에 닿기 전에 멈췄습니다.',
   'agent of {owner}': '{owner}의 에이전트',
   'no model': '모델 없음',
   // table columns
@@ -33,7 +33,7 @@ export default {
   // detail panel
   'Call': '호출',
   'Call at {time}': '{time} 호출',
-  'Attempts': '시도 내역',
+  'Tries': '시도 내역',
   'Rules that matched': '일치한 규칙',
   'Fields': '항목',
   'Metadata': '메타데이터',
@@ -69,15 +69,15 @@ export default {
   // call sentences
   'a model': '모델',
   'Answered by {model}.': '{model}에서 답변했습니다.',
-  'Answered by {model} after 1 failed attempt.': '실패한 시도 1회 후 {model}에서 답변했습니다.',
-  'Answered by {model} after {n} failed attempts.': '실패한 시도 {n}회 후 {model}에서 답변했습니다.',
+  'Answered by {model} after 1 failed try.': '실패한 시도 1회 후 {model}에서 답변했습니다.',
+  'Answered by {model} after {n} failed tries.': '실패한 시도 {n}회 후 {model}에서 답변했습니다.',
   'Aborted: the caller left before the answer ended.': '중단됨: 응답이 끝나기 전에 호출자가 연결을 끊었습니다.',
   'Aborted: the caller left before the answer ended ({model}).': '중단됨: 응답이 끝나기 전에 호출자가 연결을 끊었습니다 ({model}).',
-  'Rejected before any model was asked: {reason}.': '모델에 요청하기 전에 거부됨: {reason}.',
+  'Blocked before any model was asked: {reason}.': '모델에 요청하기 전에 차단됨: {reason}.',
   'Failed: the one model it tried failed.': '실패: 시도한 모델 1개가 실패했습니다.',
   'Failed: all {n} models it tried failed.': '실패: 시도한 모델 {n}개가 모두 실패했습니다.',
   'Failed: {reason}.': '실패: {reason}.',
-  'a spend cap was reached': '지출 한도에 도달함',
+  'a spending limit was reached': '지출 한도에 도달함',
   'a rule blocked it': '규칙이 차단함',
   'every model it tried failed': '시도한 모든 모델이 실패함',
   'no model could take it': '처리할 수 있는 모델이 없음',
@@ -134,8 +134,8 @@ export default {
   'Something went wrong while loading.': '불러오는 중 문제가 발생했습니다.',
   'Try again.': '다시 시도해 주세요.',
   // counted things used here
-  '{n} attempt': '시도 {n}회',
-  '{n} attempts': '시도 {n}회',
+  '{n} try': '시도 {n}회',
+  '{n} tries': '시도 {n}회',
   '{n} call': '호출 {n}건',
   '{n} calls': '호출 {n}건',
 } satisfies Record<string, string>

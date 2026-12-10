@@ -149,9 +149,14 @@ function onTabKey(e: KeyboardEvent) {
 const columns = computed<GwColumn<AlertRule>[]>(() => [
   { key: 'name', label: t('Rule'), phone: 'main', width: '52%' },
   { key: 'kind', label: t('Kind'), format: (r) => (r.kind === 'cap' ? t('Spending limit') : t('Alert')) },
-  { key: 'threshold', label: t('Limit'), numeric: true, phone: 'main', format: (r) => limitText(r.metric, r.threshold, r.window) },
+  { key: 'threshold', label: t('Limit'), numeric: true, format: (r) => limitText(r.metric, r.threshold, r.window) },
   { key: 'enabled', label: t('Status'), format: (r) => (r.enabled ? t('On') : t('Off')) },
 ])
+
+/** The phone's second line: the limit first, then kind and status, with no labels. */
+function ruleSub(r: AlertRule): string[] {
+  return [limitText(r.metric, r.threshold, r.window), r.kind === 'cap' ? t('Spending limit') : t('Alert'), r.enabled ? t('On') : t('Off')]
+}
 
 /** "billing is on": one sentence for each state, for the toast and the switch label. */
 function ruleStateText(name: string, on: boolean): string {
@@ -436,7 +441,7 @@ function onRetryUnusual() { void loadUnusual() }
           <GwTable
             :columns="columns" :rows="rules" :loading="rulesLoading" :error="rulesError" :loading-rows="4"
             :caption="t('Alert rules and spending limits')" :empty-text="t('No alert rules yet. Add one to get an email when spend or calls pass a limit.')"
-            selectable :selected-key="openId" @select="onSelect" @retry="onRetryRules"
+            :phone-sub="ruleSub" selectable :selected-key="openId" @select="onSelect" @retry="onRetryRules"
           >
             <template #cell-name="{ row }">
               <span class="rule-name">{{ row.name }}</span>
@@ -491,7 +496,7 @@ function onRetryUnusual() { void loadUnusual() }
             <ul>
               <li>{{ t('Spend is counted from recorded calls, in calendar windows in UTC. A day starts at 00:00 UTC.') }}</li>
               <li>{{ t('Calls already running when a spending limit is reached still finish, so spend can pass a spending limit by their cost.') }}</li>
-              <li>{{ t('A failed attempt that a provider may have billed is not counted.') }}</li>
+              <li>{{ t('A failed try that a provider may have billed is not counted.') }}</li>
               <li>{{ t('Each scope gets at most one email an hour.') }}</li>
             </ul>
           </aside>
@@ -541,7 +546,7 @@ function onRetryUnusual() { void loadUnusual() }
             <h2>{{ t('How it works') }}</h2>
             <ul>
               <li>{{ t('Each app and each caller is compared with its own spend in the same hour on each of the last four weeks.') }}</li>
-              <li>{{ t('The email goes to every admin, and to an agent’s owner when the caller is an agent.') }}</li>
+              <li>{{ t("The email goes to every admin, and to an agent's owner when the caller is an agent.") }}</li>
               <li>{{ t('A new app or caller needs two weeks of its own history first, so it gets no unusual-usage alert for about two weeks.') }}</li>
               <li>{{ t('When past weeks were flat, any rise above the floor alerts.') }}</li>
             </ul>
@@ -674,11 +679,11 @@ function onRetryUnusual() { void loadUnusual() }
 
           <div v-if="editing" class="danger-zone">
             <template v-if="!confirmDelete">
-              <p>{{ editing.kind === 'cap' ? t('Deleting stops this rule’s emails and lifts its block. Its history stays.') : t('Deleting stops this rule’s emails. Its history stays.') }}</p>
+              <p>{{ editing.kind === 'cap' ? t("Deleting stops this rule's emails and lifts its block. Its history stays.") : t("Deleting stops this rule's emails. Its history stays.") }}</p>
               <div><GwButton variant="danger" @click="onAskDelete">{{ t('Delete rule') }}</GwButton></div>
             </template>
             <template v-else>
-              <p>{{ t('Delete “{name}”? This cannot be undone.', { name: editing.name }) }}</p>
+              <p>{{ t('Delete "{name}"? This cannot be undone.', { name: editing.name }) }}</p>
               <div class="confirm-row">
                 <GwButton variant="danger" :busy="deleting" @click="onDelete">{{ t('Delete') }}</GwButton>
                 <GwButton variant="ghost" @click="onKeep">{{ t('Keep it') }}</GwButton>

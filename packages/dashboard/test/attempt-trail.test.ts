@@ -37,7 +37,7 @@ describe('the attempt trail', () => {
 
   it('draws a fallback as a failed step with a plain cause, then the answer', () => {
     expect(trail(fallback).map((s) => [s.result, s.model, s.status])).toEqual([['failed', SONNET, 'no answer from the provider'], ['answered', GPT, null]])
-    expect(callSummary({ status: 'ok', model: GPT, error_code: null, attempts: fallback })).toBe(`Answered by ${GPT} after 1 failed attempt.`)
+    expect(callSummary({ status: 'ok', model: GPT, error_code: null, attempts: fallback })).toBe(`Answered by ${GPT} after 1 failed try.`)
     expect(statusMark({ status: 'ok', rule_hits: null, attempt_count: 2 }).text).toBe('backup')
   })
 
@@ -66,6 +66,6 @@ describe('the attempt trail', () => {
   it('says when no provider was called', () => {
     expect(mount(GwAttemptTrail, { props: { attempts: [] } }).text()).toBe('No provider was called.')
     expect(callSummary({ status: 'rejected', model: null, error_code: 'budget_exceeded', attempts: [] }))
-      .toBe('Rejected before any model was asked: a spend cap was reached.')
+      .toBe('Blocked before any model was asked: a spending limit was reached.')
   })
 })

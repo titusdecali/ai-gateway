@@ -9,7 +9,7 @@ import { providerName } from '../../setup-state'
 import { toast } from '../../toast'
 import { useLoad } from '../../use-load'
 
-// Sync: the last run of the catalog sync for each provider, "Sync now", the switches that approve new
+// Sync: the last run of the catalog sync for each provider, "Sync now", the switches that allow new
 // models by themselves, and the quality score feed. Only an admin changes anything. An engineer reads it.
 const props = defineProps<{ isAdmin: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -46,7 +46,7 @@ const columns = computed<GwColumn<Row>[]>(() => [
   { key: 'added', label: t('Added'), numeric: true, format: (r) => (r.added === null ? DASH : count(r.added)) },
   { key: 'updated', label: t('Updated'), numeric: true, format: (r) => (r.updated === null ? DASH : count(r.updated)) },
   { key: 'retired', label: t('Retired'), numeric: true, format: (r) => (r.retired === null ? DASH : count(r.retired)) },
-  { key: 'auto', label: t('Approve new models'), width: '190px' },
+  { key: 'auto', label: t('Allow new models'), width: '190px' },
 ])
 
 const emptyText = computed(() => (sync.data.value?.lastSync
@@ -137,7 +137,7 @@ function syncFailureText(error: string | null): string {
     <GwTable
       :columns="columns" :rows="rows" row-key="provider" :loading="sync.loading.value && !sync.data.value" :error="sync.error.value"
       :caption="t('Model list update result for each provider')" :empty-text="emptyText"
-      :loading-rows="3" :phone-sub="(r: Row) => [r.auto ? t('Approves new models') : t('New models wait for you')]" @retry="onRetry"
+      :loading-rows="3" :phone-sub="(r: Row) => [r.auto ? t('Allows new models') : t('New models wait for you')]" @retry="onRetry"
     >
       <template #cell-provider="{ row }"><span>{{ providerName(row.provider) }}</span></template>
       <template #cell-result="{ row }">
@@ -153,7 +153,7 @@ function syncFailureText(error: string | null): string {
         <label class="check-line">
           <input
             type="checkbox" class="switch" :checked="row.auto" :disabled="!isAdmin || busyProvider === row.provider"
-            :aria-label="t('Approve new {provider} models by themselves', { provider: providerName(row.provider) })" @change="onAuto(row.provider, $event)"
+            :aria-label="t('Allow new {provider} models by themselves', { provider: providerName(row.provider) })" @change="onAuto(row.provider, $event)"
           >
           <span>{{ row.auto ? t('On') : t('Off') }}</span>
         </label>
@@ -162,7 +162,7 @@ function syncFailureText(error: string | null): string {
     <div class="pair-grid">
       <div class="panel">
         <h2 class="block-title">{{ t('New models') }}</h2>
-        <p class="muted block-text">{{ t("A model the sync finds starts as pending, and no call uses a pending model. Turn a provider's switch on to approve its new models as they appear. A model with no known price always waits.") }}</p>
+        <p class="muted block-text">{{ t("A model the sync finds starts as not allowed, and no call uses it. Turn a provider's switch on to allow its new models as they appear. A model with no known price always waits.") }}</p>
       </div>
       <div class="panel feed">
         <h2 class="block-title">{{ t('Quality scores') }}</h2>

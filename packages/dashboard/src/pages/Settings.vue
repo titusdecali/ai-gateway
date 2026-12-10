@@ -211,7 +211,7 @@ function onRetry() {
         <section class="settings-row" aria-labelledby="s-gateway">
           <div class="label-col">
             <h2 id="s-gateway">{{ t('This gateway') }}</h2>
-            <p>{{ t('Read from the server’s environment when it starts. Change them there. Keys and passwords never show here.') }}</p>
+            <p>{{ t("Read from the server's environment when it starts. Change them there. Keys and passwords never show here.") }}</p>
           </div>
           <div class="panel kv">
             <dl class="kv-list">

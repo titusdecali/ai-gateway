@@ -1,6 +1,6 @@
 // English and Korean.
 //
-// The English sentence is the key: `t('Sign out')`, `t('{n} rejected', { n })`. A sentence with no
+// The English sentence is the key: `t('Sign out')`, `t('{n} blocked', { n })`. A sentence with no
 // Korean yet shows in English, so a missed line is readable and never blank. The Korean text lives in
 // src/locales/ko/*.ts, one file per page, each a plain object from the English sentence to the Korean.
 //

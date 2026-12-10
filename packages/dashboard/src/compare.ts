@@ -68,7 +68,7 @@ export function highlights(o: Overview, spanMs: number): Highlight[] {
     if (er.ratio !== null && er.ratio >= NOTABLE_RISE) out.push({ tone: 'bad', figure: pct(errorRate(cur)), label: t('Error rate, up'), detail: t('Was {rate} before.', { rate: pct(errorRate(p)) }) })
   }
 
-  if (cur.rejected > 0) out.push({ tone: 'warn', figure: whole(cur.rejected), label: cur.rejected === 1 ? t('Call rejected') : t('Calls rejected'), detail: t('By a spending limit or a rule.') })
+  if (cur.rejected > 0) out.push({ tone: 'warn', figure: whole(cur.rejected), label: cur.rejected === 1 ? t('Call blocked') : t('Calls blocked'), detail: t('By a spending limit or a rule.') })
 
   const base = cur.spendWithoutRuleChecks
   const share = (v: number) => `${Math.round((v / base) * 100)}%`
@@ -83,7 +83,7 @@ export function highlights(o: Overview, spanMs: number): Highlight[] {
 
   const worst = [...o.providers].sort((a, b) => b.failedAttempts - a.failedAttempts)[0]
   if (worst && worst.failedAttempts > 0) {
-    const label = worst.failedAttempts === 1 ? t('Failed attempt at {provider}', { provider: worst.provider }) : t('Failed attempts at {provider}', { provider: worst.provider })
+    const label = worst.failedAttempts === 1 ? t('Failed try at {provider}', { provider: worst.provider }) : t('Failed tries at {provider}', { provider: worst.provider })
     const detail = cur.fallbacks === 1 ? t('{n} call switched to a backup model.', { n: whole(cur.fallbacks) }) : t('{n} calls switched to a backup model.', { n: whole(cur.fallbacks) })
     out.push({ tone: 'info', figure: whole(worst.failedAttempts), label, detail })
   }

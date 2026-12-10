@@ -91,7 +91,7 @@ const fields = computed<[string, string][]>(() => {
       ? t(r.cost_source === 'computed' ? '{cost} (computed from the model list price)' : '{cost} (reported by the provider)', { cost: money(r.cost_usd) })
       : money(r.cost_usd)],
     [t('Response time'), duration(r.latency_ms)],
-    [t('Attempts'), String(r.attempt_count)],
+    [t('Tries'), String(r.attempt_count)],
     [t('Error code'), r.error_code ?? DASH],
   ]
 })
@@ -122,7 +122,7 @@ const metadata = computed(() => {
       <p class="summary" :class="row.status">{{ summary }}</p>
 
       <section aria-labelledby="attempts-title">
-        <h3 id="attempts-title">{{ t('Attempts') }}</h3>
+        <h3 id="attempts-title">{{ t('Tries') }}</h3>
         <GwAttemptTrail :attempts="row.attempts" />
         <ul v-if="failedAttempts.length" class="attempt-errors">
           <li v-for="(a, i) in failedAttempts" :key="i">

@@ -41,7 +41,7 @@ function spoken(a: CallAttempt): string {
 </script>
 
 <template>
-  <ol class="trail" :aria-label="t('Attempts, in order')">
+  <ol class="trail" :aria-label="t('Tries, in order')">
     <li v-if="attempts.length === 0" class="none">{{ t('No provider was called.') }}</li>
     <li v-for="(a, i) in attempts" :key="i" :class="a.status === 200 && !a.error ? 'ok' : 'failed'" :title="tip(a)">
       <span class="visually-hidden">{{ spoken(a) }}</span>

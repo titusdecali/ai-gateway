@@ -14,7 +14,7 @@ import TierPanel from './TierPanel.vue'
 
 // Tiers: which model answers each tier now, and what it falls back to.
 // The pick and the fallbacks come from the gateway's own plan for the tier (cheapest, fastest, and
-// so on, from the approved models), or from a pin an admin set. An engineer reads this and cannot change it.
+// so on, from the allowed models), or from a pin an admin set. An engineer reads this and cannot change it.
 const props = defineProps<{ models: CatalogRow[]; isAdmin: boolean }>()
 const emit = defineEmits<{ changed: []; empty: [tiers: string[]] }>()
 
@@ -86,14 +86,14 @@ const noModel = computed(() => rows.value.filter((r) => r.plan.length === 0).len
       <p v-else class="muted tool-note">{{ t('The default for all apps. Only an admin can change a model choice.') }}</p>
     </div>
 
-    <p class="muted intro">{{ t('A model choice is a quality and cost level. Your apps ask for a model choice, and the gateway picks the best approved model that fits it.') }}</p>
+    <p class="muted intro">{{ t('A model choice is a quality and cost level. Your apps ask for a model choice, and the gateway picks the best allowed model that fits it.') }}</p>
 
     <p v-if="noModel > 0 && !answer.loading.value" class="notice" role="status">
       {{ noModel === 1
-        ? t('{n} model choice has no model to call. A call to it fails until a model is approved or a key is added.', { n: noModel })
-        : t('{n} model choices have no model to call. A call to them fails until a model is approved or a key is added.', { n: noModel }) }}
+        ? t('{n} model choice has no model to call. A call to it fails until a model is allowed or a key is added.', { n: noModel })
+        : t('{n} model choices have no model to call. A call to them fails until a model is allowed or a key is added.', { n: noModel }) }}
       <RouterLink v-if="isAdmin && models.length === 0" class="notice-link" :to="{ path: '/access', query: { tab: 'keys' } }">{{ t('Add a provider key') }}</RouterLink>
-      <RouterLink v-else-if="isAdmin" class="notice-link" :to="{ path: '/models', query: { tab: 'catalog', status: 'pending' } }">{{ t('Review pending models') }}</RouterLink>
+      <RouterLink v-else-if="isAdmin" class="notice-link" :to="{ path: '/models', query: { tab: 'catalog', status: 'pending' } }">{{ t('Review models not yet allowed') }}</RouterLink>
     </p>
 
     <GwTable

@@ -8,7 +8,7 @@ import { count, DASH, perMillion } from '../../format'
 import { t } from '../../i18n'
 import { priceRequest, type CatalogRow } from '../../models-logic'
 
-// One model. Three separate saves, each with its own result line: the status (approve or send back),
+// One model. Three separate saves, each with its own result line: the status (allow or send back),
 // the scores (quality and speed, 0 to 100), and the price. An engineer sees the same facts and no controls.
 const props = defineProps<{ model: CatalogRow | null; open: boolean; isAdmin: boolean }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
@@ -19,6 +19,9 @@ const PRICE_SOURCE_TEXT: Record<string, string> = { admin: 'Set by you', provide
 
 const sourceText = (s: string) => t(SOURCE_TEXT[s] ?? s)
 const priceSourceText = (s: string) => t(PRICE_SOURCE_TEXT[s] ?? s)
+
+const STATUS_LABEL: Record<string, string> = { active: 'Active', pending: 'Not allowed', retired: 'Retired' }
+const statusLabel = (s: string) => t(STATUS_LABEL[s] ?? s)
 
 const quality = ref('')
 const speed = ref('')
@@ -66,7 +69,7 @@ async function run(part: 'status' | 'scores' | 'price', job: () => Promise<strin
 function onSetStatus(status: 'active' | 'pending') {
   return run('status', async () => {
     await api(`${base()}/status`, { body: { status } })
-    return status === 'active' ? t('Approved. Calls can use this model now.') : t('Sent back to pending. No call uses it until it is approved again.')
+    return status === 'active' ? t('Allowed. Calls can use this model now.') : t('Sent back to not allowed. No call uses it until it is allowed again.')
   })
 }
 
@@ -106,15 +109,15 @@ function onClose() { emit('close') }
 <template>
   <GwPanel :open="open && model !== null" :title="model?.id ?? ''" :description="model ? t('{provider}, {n} tokens of context', { provider: model.provider, n: count(model.contextWindow) }) : ''" @close="onClose">
     <template v-if="model">
-      <p v-if="model.blockedByCap" class="notice" role="status">{{ t("A cap has stopped this model's provider or this model. Calls skip it until the cap resets.") }}</p>
+      <p v-if="model.blockedByCap" class="notice" role="status">{{ t("A spending limit has stopped this model's provider or this model. Calls skip it until the spending limit resets.") }}</p>
 
       <section class="block" aria-labelledby="m-status">
         <h3 id="m-status">{{ t('Status') }}</h3>
-        <p><span class="pill" :class="{ pos: model.status === 'active', warn: model.status === 'pending' }">{{ t(model.status) }}</span>
-          <span class="muted"> {{ model.status === 'pending' ? t('Waiting for approval. No call can use it yet.') : model.status === 'active' ? t('Calls can use it.') : t('The provider no longer lists it.') }}</span></p>
+        <p><span class="pill" :class="{ pos: model.status === 'active', warn: model.status === 'pending' }">{{ statusLabel(model.status) }}</span>
+          <span class="muted"> {{ model.status === 'pending' ? t('Not allowed yet. No call can use it yet.') : model.status === 'active' ? t('Calls can use it.') : t('The provider no longer lists it.') }}</span></p>
         <div v-if="isAdmin && model.status !== 'retired'" class="form-actions">
-          <GwButton v-if="model.status === 'pending'" variant="primary" :busy="busy === 'status'" @click="onSetStatus('active')">{{ t('Approve') }}</GwButton>
-          <GwButton v-else variant="outline" :busy="busy === 'status'" @click="onSetStatus('pending')">{{ t('Send back to pending') }}</GwButton>
+          <GwButton v-if="model.status === 'pending'" variant="primary" :busy="busy === 'status'" @click="onSetStatus('active')">{{ t('Allow') }}</GwButton>
+          <GwButton v-else variant="outline" :busy="busy === 'status'" @click="onSetStatus('pending')">{{ t('Send back to not allowed') }}</GwButton>
         </div>
         <p v-if="errors.status" class="form-error" role="alert">{{ errors.status.message }} <span class="fix">{{ errors.status.fix }}</span></p>
         <p class="saved" role="status" aria-live="polite">{{ result.status }}</p>

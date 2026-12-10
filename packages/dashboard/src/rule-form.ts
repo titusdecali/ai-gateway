@@ -49,8 +49,8 @@ export const KIND_LABEL: Record<RuleKind, string> = {
 
 /** One line on what each kind checks, shown under the kind picker. */
 export const KIND_HELP: Record<RuleKind, string> = {
-  allow_models: 'Other models are taken out of the call’s backup list. With none left, the call is blocked.',
-  deny_models: 'These models are taken out of the call’s backup list. With none left, the call is blocked.',
+  allow_models: "Other models are taken out of the call's backup list. With none left, the call is blocked.",
+  deny_models: "These models are taken out of the call's backup list. With none left, the call is blocked.",
   max_input_tokens: 'Token counts are estimates: characters divided by 4.',
   max_output_tokens: 'Checks the output limit the call asks for. A call that sets none gets this limit.',
   deny_pattern: 'A regular expression, checked on the first and last 200,000 characters of the prompt. A slow pattern slows every call in scope.',

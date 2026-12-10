@@ -15,7 +15,7 @@ describe('i18n', () => {
 
   it('returns the English sentence in English and fills marks', () => {
     expect(t('Sign out')).toBe('Sign out')
-    expect(t('{n} rejected', { n: 3 })).toBe('3 rejected')
+    expect(t('{n} blocked', { n: 3 })).toBe('3 blocked')
   })
 
   it('returns Korean when there is some, and English when there is none', () => {

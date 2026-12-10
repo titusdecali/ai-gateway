@@ -119,6 +119,10 @@ function onNamespace(v: string) {
 // ---- the other fields: one list each, "" means all ----
 type Field = 'actor' | 'owner' | 'provider' | 'model' | 'tier' | 'status'
 
+/** The status value as a person reads it. Only "rejected" has a different word; the rest read as they are. */
+const STATUS_LABEL: Record<string, string> = { rejected: 'blocked' }
+const statusLabel = (s: string) => STATUS_LABEL[s] ?? s
+
 const options = computed<Record<Field, GwOption[]>>(() => {
   const f = filters.value
   const v = values.value
@@ -128,7 +132,7 @@ const options = computed<Record<Field, GwOption[]>>(() => {
     provider: [{ value: '', label: t('All providers') }, ...withCurrent(v.providers, f.provider).map((p) => ({ value: p, label: p }))],
     model: [{ value: '', label: t('All models') }, ...withCurrent(v.models, f.model).map((m) => ({ value: m, label: m }))],
     tier: [{ value: '', label: t('All model choices') }, ...withCurrent([...TIERS], f.tier).map((tier) => ({ value: tier, label: tierName(tier) }))],
-    status: [{ value: '', label: t('Any status') }, ...STATUSES.map((s) => ({ value: s, label: s }))],
+    status: [{ value: '', label: t('Any status') }, ...STATUSES.map((s) => ({ value: s, label: statusLabel(s) }))],
   }
 })
 
@@ -154,7 +158,7 @@ const chips = computed<Chip[]>(() => {
   if (f.owner !== undefined) out.push({ key: 'owner', label: t('Owner {value}', { value: name(f.owner) }), inBar: false, clear: { owner: undefined } })
   if (f.provider !== undefined) out.push({ key: 'provider', label: t('Provider {value}', { value: f.provider }), inBar: false, clear: { provider: undefined } })
   if (f.tier !== undefined) out.push({ key: 'tier', label: t('Model choice {value}', { value: tierName(f.tier) }), inBar: false, clear: { tier: undefined } })
-  if (f.status !== undefined) out.push({ key: 'status', label: t('Status {value}', { value: f.status }), inBar: false, clear: { status: undefined } })
+  if (f.status !== undefined) out.push({ key: 'status', label: t('Status {value}', { value: statusLabel(f.status) }), inBar: false, clear: { status: undefined } })
   return out
 })
 const hiddenCount = computed(() => chips.value.filter((c) => !c.inBar).length)

@@ -334,7 +334,7 @@ const now = Date.now()
               <span class="label">{{ t('Calls') }}</span>
               <span v-if="totals" class="value num">{{ count(totals.calls) }}</span><span v-else class="skeleton value-bar" />
               <span v-if="changes" class="change small" :class="changes.calls.tone"><span aria-hidden="true">{{ ARROW[changes.calls.dir] }}</span> {{ changeText(changes.calls) }}</span>
-              <span v-if="totals" class="note">{{ t('{n} rejected', { n: count(totals.rejected) }) }}</span>
+              <span v-if="totals" class="note">{{ t('{n} blocked', { n: count(totals.rejected) }) }}</span>
             </div>
             <div class="fig">
               <span class="label">{{ t('Error rate') }}</span>
@@ -412,7 +412,7 @@ const now = Date.now()
           <table v-else>
             <caption class="visually-hidden">{{ t('Errors and backups by provider') }}</caption>
             <thead>
-              <tr><th scope="col">{{ t('Provider') }}</th><th scope="col" class="n">{{ t('Calls') }}</th><th scope="col" class="n">{{ t('Failed attempts') }}</th><th scope="col" class="n">{{ t('Backups') }}</th></tr>
+              <tr><th scope="col">{{ t('Provider') }}</th><th scope="col" class="n">{{ t('Calls') }}</th><th scope="col" class="n">{{ t('Failed tries') }}</th><th scope="col" class="n">{{ t('Backups') }}</th></tr>
             </thead>
             <tbody>
               <tr v-for="p in data.providers" :key="p.provider">
@@ -432,7 +432,7 @@ const now = Date.now()
             </tfoot>
           </table>
           <p v-if="data && data.providers.length" class="meta note-under">
-            {{ t('A failed attempt is a model that answered with an error or not at all.') }}
+            {{ t('A failed try is a model that answered with an error or not at all.') }}
             <template v-if="data?.attemptsSampled">{{ t('Counted over the newest 50,000 calls.') }}</template>
           </p>
         </section>

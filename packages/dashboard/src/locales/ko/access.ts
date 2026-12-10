@@ -203,7 +203,7 @@ export default {
   '{spend} in 30 days': '30일간 {spend}',
   'text logging on': '텍스트 로그 켜짐',
   'text logging off': '텍스트 로그 꺼짐',
-  'Text logging is a setting only for now. The gateway does not record prompts or answers yet, so turning it on stores nothing.': '텍스트 로그는 지금은 설정만 있습니다. 게이트웨이가 아직 프롬프트와 답변을 기록하지 않으므로 켜도 저장되는 내용은 없습니다.',
+  'For now, this only changes a setting. The gateway does not record prompts or answers yet, so turning it on stores nothing.': '지금은 설정만 바뀝니다. 게이트웨이가 아직 프롬프트와 답변을 기록하지 않으므로 켜도 저장되는 내용은 없습니다.',
   'Add an app': '앱 추가',
   'An app is anything that uses AI through this gateway. Every call carries one.': '앱은 이 게이트웨이를 통해 AI를 사용하는 모든 것입니다. 모든 호출에는 앱이 하나 붙습니다.',
   'Lowercase letters, digits and dashes. Up to 5 parts joined by dots, such as billing.invoices.': '영문 소문자, 숫자, 대시를 쓸 수 있습니다. 점으로 이은 부분은 최대 5개입니다(예: billing.invoices).',

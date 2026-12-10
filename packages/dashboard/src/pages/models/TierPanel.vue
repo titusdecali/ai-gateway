@@ -12,7 +12,7 @@ import type { TierRow } from './TiersTab.vue'
 
 // One tier: what it answers with now, and for an admin the pin and the fallbacks.
 // A pin names the model the tier always tries first. Fallbacks are tried in order when it fails.
-// Leave both empty and the gateway picks from the approved models by the tier's own rule.
+// Leave both empty and the gateway picks from the allowed models by the tier's own rule.
 const props = defineProps<{ tier: TierRow | null; namespace: string; models: CatalogRow[]; isAdmin: boolean }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 

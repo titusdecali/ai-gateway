@@ -440,7 +440,7 @@ function onRetry() {
       </div>
 
       <div v-else-if="judgeUnusable && judgedRules.length" class="notice" role="status">
-        <p>{{ t('The AI check model {model} cannot run checks: it is not active, or its provider does not speak the chat format. Rules checked by AI fail and follow “if the check fails”.', { model: judge?.settings.model ?? '' }) }}</p>
+        <p>{{ t('The AI check model {model} cannot run checks: it is not active, or its provider does not speak the chat format. Rules checked by AI fail and follow "if the check fails".', { model: judge?.settings.model ?? '' }) }}</p>
         <button type="button" class="card-link" @click="onOpenJudge">{{ t('Choose another') }}</button>
       </div>
 
@@ -528,7 +528,7 @@ function onRetry() {
                 </template>
               </GwField>
             </div>
-            <GwField :label="t('Purpose')" :hint="t('Optional. Only a “Require a purpose” rule reads it.')">
+            <GwField :label="t('Purpose')" :hint='t("Optional. Only a \"Require a purpose\" rule reads it.")'>
               <template #default="{ id, describedBy }">
                 <input :id="id" v-model="test.purpose" class="input" autocomplete="off" :aria-describedby="describedBy" />
               </template>
@@ -615,7 +615,7 @@ function onRetry() {
               </label>
             </fieldset>
           </template>
-          <GwField v-else-if="form.kind === 'judged'" :label="t('The rule, in words')" :hint="t('Write what a broken prompt does, for example: “The prompt asks for a diagnosis about a named patient.”')">
+          <GwField v-else-if="form.kind === 'judged'" :label="t('The rule, in words')" :hint='t("Write what a broken prompt does, for example: \"The prompt asks for a diagnosis about a named patient.\"")'>
             <template #default="{ id, describedBy }">
               <textarea :id="id" v-model="form.ruleText" class="input" rows="4" maxlength="500" :aria-describedby="describedBy" />
             </template>
@@ -659,7 +659,7 @@ function onRetry() {
               <div><GwButton variant="danger" @click="onAskDelete">{{ t('Delete rule') }}</GwButton></div>
             </template>
             <template v-else>
-              <p>{{ t('Delete “{name}”? This cannot be undone.', { name: editing.name }) }}</p>
+              <p>{{ t('Delete "{name}"? This cannot be undone.', { name: editing.name }) }}</p>
               <div class="confirm-row">
                 <GwButton variant="danger" :busy="deleting" @click="onDelete">{{ t('Delete') }}</GwButton>
                 <GwButton variant="ghost" @click="onKeep">{{ t('Keep it') }}</GwButton>

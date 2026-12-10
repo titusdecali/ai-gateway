@@ -200,14 +200,14 @@ const emptyText = computed(() => {
     <div class="title-row">
       <div>
         <h1>{{ t('Logs') }}</h1>
-        <p class="sub" aria-live="polite">{{ t('{range}. Open a call to see its attempts, rule hits and metadata.', { range: rangeText(filters) }) }}</p>
+        <p class="sub" aria-live="polite">{{ t('{range}. Open a call to see its tries, rule hits and metadata.', { range: rangeText(filters) }) }}</p>
       </div>
       <a class="btn outline export" :href="exportHref" download>{{ t('Export CSV') }}</a>
     </div>
 
     <GwFilters />
 
-    <p v-if="hasRejected" class="rejected-note">{{ t('Rejected: blocked before reaching a model, by a spending limit or a rule.') }}</p>
+    <p v-if="hasRejected" class="rejected-note">{{ t('Blocked: it never reached a model, stopped by a spending limit or a rule.') }}</p>
 
     <div class="toolbar">
       <label class="search">
@@ -243,7 +243,7 @@ const emptyText = computed(() => {
       </template>
       <template #cell-model="{ row }">
         <span :class="{ dash: !row.model }">{{ row.model ?? DASH }}</span>
-        <span v-if="row.attempt_count > 1" class="sub">{{ plural(row.attempt_count, 'attempt') }}</span>
+        <span v-if="row.attempt_count > 1" class="sub">{{ plural(row.attempt_count, 'try', 'tries') }}</span>
       </template>
       <template #cell-status="{ row }">
         <span v-if="statusMark(row).tone === 'none'" class="ok"><span class="ok-dot" aria-hidden="true" />ok</span>
