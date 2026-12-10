@@ -185,7 +185,7 @@ Host-specific parts that have not been tried anywhere:
 |---|---|
 | Vercel | The build runs. A request to `/admin` and to `/v1/run` reaches the function with the right path (the rewrite). The cron entry calls `/internal/jobs` and gets 200. Function time limit is enough for a long answer. |
 | Railway | `deploy/railway.json` is accepted, including `drainingSeconds`. The health check passes. |
-| Cloudflare | `wrangler deploy` works, the D1 migrations apply, the scheduled handler runs jobs, and a call is logged. SMTP does not work there. Use Resend, Postmark, or SES. |
+| Cloudflare | `wrangler deploy` works, the D1 migrations apply, the scheduled handler runs jobs, and a call is logged. SMTP does not work there. Use Resend, Postmark, or SES. **Checked 2026-12-11 on a test Worker:** deploy works with no secret set (the Worker made its own master key), all 7 migrations applied, the cron ran all four jobs. A logged call on Workers is still to be checked. The Deploy to Cloudflare button's own GitHub step failed with a Cloudflare error, so the button is not yet proven end to end. |
 | AWS, Google Cloud, Azure, Fly | Every command on the page runs as written. Fix the page where it does not. |
 
 ## 11. Smaller checks
