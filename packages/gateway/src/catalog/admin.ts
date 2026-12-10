@@ -94,8 +94,9 @@ export async function setThresholds(db: Db, t: Thresholds, now: number): Promise
   }, now)
 }
 
-export async function setAutoApprove(db: Db, provider: string, on: boolean, now: number): Promise<void> {
-  if (!Object.hasOwn(SOURCES, provider)) throw new AdminInputError(`Unknown provider "${provider}".`)
+/** `known` is the list of providers this gateway can list models for. It defaults to the built-in ones. */
+export async function setAutoApprove(db: Db, provider: string, on: boolean, now: number, known: Record<string, unknown> = SOURCES): Promise<void> {
+  if (!Object.hasOwn(known, provider)) throw new AdminInputError(`This gateway cannot list models for "${provider}".`)
   const saved = { ...await getSetting(db, 'catalog.auto_approve') }
   if (on) saved[provider] = true
   else delete saved[provider]
@@ -106,8 +107,8 @@ export async function setAutoApprove(db: Db, provider: string, on: boolean, now:
  * One choice for a provider. "all": every model with a known price may be used now, and new ones as later syncs find them.
  * "choose": only the models an admin turns on; new ones stay off. Models already turned on stay on. Returns how many were turned on now.
  */
-export async function setModelAccess(db: Db, provider: string, mode: 'all' | 'choose', now: number): Promise<number> {
-  await setAutoApprove(db, provider, mode === 'all', now)
+export async function setModelAccess(db: Db, provider: string, mode: 'all' | 'choose', now: number, known: Record<string, unknown> = SOURCES): Promise<number> {
+  await setAutoApprove(db, provider, mode === 'all', now, known)
   if (mode === 'choose') return 0
   // A model with no price cannot be counted against budgets, so it stays off until an admin sets a price.
   const r = await db.updateTable('catalog_models').set({ status: 'active' })

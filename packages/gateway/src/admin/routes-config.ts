@@ -190,13 +190,13 @@ export function configRoutes(deps: Deps, sources?: Record<string, CatalogSource>
 
     app.put('/sync/auto-approve', admin, async (c) => {
       const body = await readBody(c, z.strictObject({ provider: z.string(), enabled: z.boolean() }))
-      await setAutoApprove(deps.db, body.provider, body.enabled, deps.now())
+      await setAutoApprove(deps.db, body.provider, body.enabled, deps.now(), sources ?? deps.catalogSources)
       return c.json({ ok: true })
     })
 
     app.put('/models/access', admin, async (c) => {
       const body = await readBody(c, z.strictObject({ provider: z.string(), mode: z.enum(['all', 'choose']) }))
-      return c.json({ ok: true, turnedOn: await setModelAccess(deps.db, body.provider, body.mode, deps.now()) })
+      return c.json({ ok: true, turnedOn: await setModelAccess(deps.db, body.provider, body.mode, deps.now(), sources ?? deps.catalogSources) })
     })
 
     app.put('/scores/feed', admin, async (c) => {

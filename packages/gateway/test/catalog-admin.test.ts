@@ -188,7 +188,7 @@ describe('setAutoApprove', () => {
   })
   test('unknown provider', async () => {
     const { db } = await withModels()
-    await rejectsWith(setAutoApprove(db, 'nope', true, NOW), 'Unknown provider "nope".')
+    await rejectsWith(setAutoApprove(db, 'nope', true, NOW), 'This gateway cannot list models for "nope".')
   })
 })
 

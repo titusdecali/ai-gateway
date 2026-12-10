@@ -78,6 +78,7 @@ async function fetchModels() {
 }
 
 async function setMode(next: Mode) {
+  const before = picked.value
   picked.value = next
   modeBusy.value = next
   modeError.value = null
@@ -86,6 +87,8 @@ async function setMode(next: Mode) {
     await loadSettings()
     emit('changed')
   } catch (e) {
+    // The choice did not take. Show what is really in effect.
+    picked.value = before
     if (e instanceof ApiError) modeError.value = e
   } finally {
     modeBusy.value = null

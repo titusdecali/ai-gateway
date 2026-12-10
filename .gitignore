@@ -17,3 +17,4 @@ __pycache__/
 # Built by `pnpm --filter @ai-gateway/gateway build:vercel`
 deploy/api/
 deploy/dashboard/
+screens/

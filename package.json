@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.1.2",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "test": "pnpm -r test && pnpm test:py",
     "test:py": "cd packages/sdk-py && python3 -m unittest discover -s tests",
@@ -12,5 +14,8 @@
     "dev:dashboard": "pnpm --filter @ai-gateway/dashboard dev",
     "deploy": "wrangler deploy"
   },
-  "devDependencies": { "wrangler": "^4" }
+  "devDependencies": {
+    "playwright": "1.62.0",
+    "wrangler": "^4"
+  }
 }

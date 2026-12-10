@@ -1,0 +1,173 @@
+// Takes screenshots of every dashboard screen, for design review and the README.
+// Part 1 walks the first-run setup on an empty gateway, as a new owner would.
+// Part 2 opens every page of a gateway that has 60 days of sample calls.
+// Both use a local SQLite database and the dev fake provider. Nothing here touches a real provider.
+//
+//   pnpm --filter @ai-gateway/dashboard build
+//   node scripts/screens.mjs [out-dir] [--only=setup|pages]      (default out-dir: ./screens)
+
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { webcrypto } from 'node:crypto'
+import { chromium } from 'playwright'
+
+const ROOT = resolve(import.meta.dirname, '..')
+const GATEWAY = join(ROOT, 'packages/gateway')
+const args = process.argv.slice(2)
+const OUT = resolve(args.find((a) => !a.startsWith('--')) ?? join(ROOT, 'screens'))
+const ONLY = args.find((a) => a.startsWith('--only='))?.slice(7) ?? 'all'
+// 8787 is the default and is often taken on a dev machine. 8799 is the fake provider's fixed port.
+const PORT = 8794
+const BASE = `http://localhost:${PORT}`
+const DESKTOP = { width: 1440, height: 900 }
+const PHONE = { width: 390, height: 844 }
+const THEME = args.includes('--dark') ? 'dark' : 'light'
+const OWNER = { name: 'Mira Okafor', email: 'mira@example.com', password: 'kettle-window-harbor-42' }
+
+const children = []
+function start(args, env) {
+  const child = spawn('pnpm', ['exec', 'tsx', ...args], { cwd: GATEWAY, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const out = { text: '' }
+  child.stdout.on('data', (d) => { out.text += d })
+  child.stderr.on('data', (d) => { out.text += d })
+  children.push(child)
+  return { child, out }
+}
+const run = (args, env) => new Promise((ok, fail) => {
+  const { child, out } = start(args, env)
+  child.on('exit', (code) => (code === 0 ? ok(out.text) : fail(new Error(out.text))))
+})
+async function waitFor(url, tries = 80) {
+  for (let i = 0; i < tries; i++) {
+    try { if ((await fetch(url)).ok) return } catch {}
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  throw new Error(`Nothing answered at ${url}`)
+}
+const stop = (p) => new Promise((ok) => { p.child.on('exit', ok); p.child.kill() })
+process.on('exit', () => { for (const c of children) c.kill() })
+
+const masterKey = Buffer.from(webcrypto.getRandomValues(new Uint8Array(32))).toString('base64')
+const tmp = mkdtempSync(join(tmpdir(), 'gw-screens-'))
+mkdirSync(OUT, { recursive: true })
+const shots = []
+
+await run(['-e', '0'], {}).catch(() => {})
+start(['scripts/fake-provider.ts'], {})
+await waitFor('http://localhost:8799/v1/models')
+const browser = await chromium.launch()
+
+/** Full-page screenshots at desktop and phone width, light theme. */
+async function shoot(page, name, { phone = true } = {}) {
+  await page.waitForLoadState('networkidle')
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: join(OUT, `${name}-desktop.png`), fullPage: true })
+  shots.push(`${name}-desktop.png`)
+  if (phone) {
+    await page.setViewportSize(PHONE)
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: join(OUT, `${name}-phone.png`), fullPage: true })
+    shots.push(`${name}-phone.png`)
+    await page.setViewportSize(DESKTOP)
+  }
+}
+async function gateway(db) {
+  const env = { GW_DEV_FAKE_PROVIDER: '1', DATABASE_URL: `sqlite:${join(tmp, db)}`, GW_MASTER_KEY: masterKey, PORT: String(PORT) }
+  const gw = start(['src/server.ts'], env)
+  await waitFor(`${BASE}/healthz`).catch((e) => { console.error(gw.out.text); throw e })
+  return { gw, env }
+}
+
+// ---- Part 1: first-run setup, as a new owner sees it.
+if (ONLY === 'all' || ONLY === 'setup') {
+  const { gw } = await gateway('setup.db')
+  const ctx = await browser.newContext({ viewport: DESKTOP, colorScheme: THEME })
+  const page = await ctx.newPage()
+  await page.goto(`${BASE}/`)
+  await shoot(page, 'setup-1-claim')
+  await page.getByLabel('Your name').fill(OWNER.name)
+  await page.getByLabel('Your email').fill(OWNER.email)
+  await page.getByRole('button', { name: 'Suggest a strong password' }).click()
+  await shoot(page, 'setup-1-claim-suggested')
+  await page.getByLabel('Password').fill(OWNER.password)
+  await page.getByRole('button', { name: 'Claim and sign in' }).click()
+  await page.waitForTimeout(1000)
+  await shoot(page, 'setup-2-key')
+  await page.getByRole('combobox').first().click()
+  await page.getByRole('option', { name: /Fake provider/ }).click()
+  await page.getByLabel('Label').fill('Main key')
+  await page.getByLabel('API key').fill('fake-key-0000')
+  await page.getByRole('button', { name: /Save key/ }).click()
+  await page.waitForTimeout(2500)
+  await shoot(page, 'setup-3-models')
+  await page.getByRole('radio', { name: /Choose models/ }).click().catch(() => {})
+  await page.waitForTimeout(800)
+  await shoot(page, 'setup-3-models-choose')
+  await page.getByRole('radio', { name: /Allow all models/ }).click().catch(() => {})
+  await page.waitForTimeout(1500)
+  await shoot(page, 'setup-4-namespace')
+  const ns = page.locator('input.code').first()
+  await ns.fill('support.chat')
+  await ns.press('Enter')
+  await page.waitForTimeout(1500)
+  await shoot(page, 'setup-5-call')
+  await page.getByRole('button', { name: /Make token/ }).click().catch(() => {})
+  await page.waitForTimeout(1500)
+  await shoot(page, 'setup-5-call-token')
+  await page.getByRole('button', { name: /Send a test call/ }).click().catch(() => {})
+  await page.waitForTimeout(2500)
+  await shoot(page, 'setup-6-done')
+  // Sign out, then the sign-in page.
+  await ctx.clearCookies()
+  await page.goto(`${BASE}/admin/signin`)
+  await shoot(page, 'signin')
+  await ctx.close()
+  await stop(gw)
+}
+
+// ---- Part 2: every page, with 60 days of sample calls.
+if (ONLY === 'all' || ONLY === 'pages') {
+  const env = { GW_DEV_FAKE_PROVIDER: '1', DATABASE_URL: `sqlite:${join(tmp, 'demo.db')}`, GW_MASTER_KEY: masterKey }
+  await run(['scripts/dev-seed.ts', '--demo'], env)
+  const { gw } = await gateway('demo.db')
+  const ctx = await browser.newContext({ viewport: DESKTOP, colorScheme: THEME })
+  const page = await ctx.newPage()
+  // Sign in with an email code. Email is not set up here, so the gateway prints the code to its log.
+  await page.goto(`${BASE}/admin/signin`)
+  await page.getByRole('button', { name: /email code instead/ }).click()
+  await page.getByLabel('Email').fill('dev@example.com')
+  await page.getByRole('button', { name: 'Send code' }).click()
+  await page.waitForTimeout(800)
+  const code = gw.out.text.match(/sign-in code for dev@example\.com: ([A-Z0-9-]+)/)?.[1]
+  if (!code) throw new Error(`No sign-in code in the log:\n${gw.out.text}`)
+  await page.getByLabel('Sign-in code').fill(code)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.waitForTimeout(1500)
+
+  const pages = [
+    ['overview', '/admin/overview'], ['logs', '/admin/logs'],
+    ['models-tiers', '/admin/models?tab=tiers'], ['models-catalog', '/admin/models?tab=catalog'], ['models-sync', '/admin/models?tab=sync'],
+    ['access-tokens', '/admin/access?tab=tokens'], ['access-keys', '/admin/access?tab=keys'],
+    ['access-namespaces', '/admin/access?tab=namespaces'], ['access-people', '/admin/access?tab=people'],
+    ['alerts', '/admin/alerts'], ['rules', '/admin/rules'], ['settings', '/admin/settings'],
+  ]
+  for (const [name, path] of pages) {
+    await page.goto(`${BASE}${path}`)
+    await shoot(page, `page-${name}`)
+  }
+  // One log row opened.
+  await page.goto(`${BASE}/admin/logs`)
+  await page.waitForLoadState('networkidle')
+  await page.locator('table tbody tr').first().click().catch(() => {})
+  await page.waitForTimeout(800)
+  await shoot(page, 'page-logs-detail', { phone: false })
+  await ctx.close()
+  await stop(gw)
+}
+
+await browser.close()
+rmSync(tmp, { recursive: true, force: true })
+console.log(`${shots.length} screenshots in ${OUT}`)
+process.exit(0)
