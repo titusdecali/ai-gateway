@@ -325,3 +325,16 @@ test('an entry that starts often leaves a live setup code alone', async () => {
   expect(code).not.toBeNull()
   void advance
 })
+
+test('with no email set up, the log says why no code came, and the caller gets the same answer', async () => {
+  const { deps } = await makeDeps()
+  await seed(deps)
+  const logs: string[] = []
+  vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(' ')) })
+  expect(await (await client(deps).post('/signin/email', { email: 'nobody@example.com' })).json()).toEqual({ ok: true })
+  expect(logs.at(-1)).toContain('none for nobody@example.com, because no active account has that email')
+  for (let i = 0; i < MAX_CODES_PER_HOUR; i++) await client(deps).post('/signin/email', { email: 'ada@example.com' })
+  expect(logs.filter((l) => l.startsWith('AI Gateway sign-in code for ada@example.com'))).toHaveLength(MAX_CODES_PER_HOUR)
+  expect(await (await client(deps).post('/signin/email', { email: 'ada@example.com' })).json()).toEqual({ ok: true })
+  expect(logs.at(-1)).toContain(`because ${MAX_CODES_PER_HOUR} codes were already sent in the last hour`)
+})
