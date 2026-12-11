@@ -178,7 +178,7 @@ onMounted(load)
 
 <style scoped>
 .title-row { margin: 16px 0 24px; }
-.title-row h1 { font-size: var(--fs-title); line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
+.title-row h1 { font-size: var(--fs-title); line-height: 1.15; font-weight: 700; letter-spacing: -0.04em; }
 .title-row .sub { margin-top: 4px; color: var(--muted); }
 .setup { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--gap); align-items: start; }
 .setup.solo { grid-template-columns: minmax(0, 728px); }

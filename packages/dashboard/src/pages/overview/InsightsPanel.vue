@@ -195,7 +195,7 @@ function onClose() {
 .ask-row { display: flex; gap: 8px; }
 .ask-row .input { flex: 1; min-width: 0; }
 .suggest { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { height: 28px; padding: 0 10px; border: 1px solid var(--control); border-radius: 999px; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-small); cursor: pointer; }
+.chip { height: 28px; padding: 0 10px; border: 1px solid var(--control); border-radius: var(--radius-chip); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-small); cursor: pointer; }
 .chip:hover:not(:disabled) { background: var(--raised); }
 .chip:disabled { opacity: 0.6; cursor: not-allowed; }
 </style>

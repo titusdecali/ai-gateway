@@ -260,11 +260,11 @@ function onClosePanel() {
 .more { height: 38px; }
 .end { margin-left: auto; }
 .end :deep(button) { white-space: nowrap; }
-.count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--raised); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-chip); background: var(--raised); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
 .phone-only { display: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips li.in-bar { display: none; }
-.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 10px; border: 1px solid var(--control); border-radius: 999px; background: var(--surface); color: var(--text); font-size: var(--fs-small); cursor: pointer; white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 10px; border: 1px solid var(--control); border-radius: var(--radius-chip); background: var(--surface); color: var(--text); font-size: var(--fs-small); cursor: pointer; white-space: nowrap; }
 .chip:hover { background: var(--raised); }
 .chip svg { width: 12px; height: 12px; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; }
 .dates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

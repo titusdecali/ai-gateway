@@ -24,9 +24,9 @@ export function buildGrantRequest(f: GrantForm): GrantRequest {
   return { ok: true, body: { allowedNamespaces: namespaces, allowedTiers: f.tiers.length > 0 ? f.tiers : null, maxTtlHours: n } }
 }
 
-/** A stable pale tint for a person's initial, from the name. It marks identity. It is not data. */
+/** A stable pale tint for a person's initial, from the name and the palette's eight colours. It marks identity. It is not data. */
 export function personTint(name: string): string {
   let h = 0
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360
-  return `color-mix(in srgb, hsl(${h} 55% 55%) 22%, var(--surface))`
+  return `color-mix(in srgb, var(--cat-${(h % 8) + 1}) 22%, var(--surface))`
 }

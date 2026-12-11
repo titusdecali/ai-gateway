@@ -207,5 +207,5 @@ svg { display: block; width: 100%; overflow: visible; }
 .legend li.chosen { font-weight: 600; }
 .legend .value { color: var(--text); }
 /* a 14px square: large enough to tell two colours apart at a glance */
-.key { width: 14px; height: 14px; flex: none; border-radius: 4px; }
+.key { width: 14px; height: 14px; flex: none; border-radius: var(--radius-chip); }
 </style>

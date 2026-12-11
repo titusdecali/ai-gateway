@@ -186,7 +186,7 @@ async function onTurnOff() {
 .steps li::marker { color: var(--muted); }
 .steps a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 .return { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.return code { font-family: var(--font-mono); font-size: var(--fs-small); padding: 6px 8px; border-radius: var(--radius-control); background: var(--surface-2, var(--bg)); overflow-wrap: anywhere; }
+.return code { font-family: var(--font-mono); font-size: var(--fs-small); padding: 6px 8px; border-radius: var(--radius-control); background: var(--raised); overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .confirm { display: grid; gap: 10px; }
 .form-error { color: var(--negative); }

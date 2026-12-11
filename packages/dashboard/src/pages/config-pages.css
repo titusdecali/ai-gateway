@@ -51,7 +51,7 @@
 @media (max-width: 480px) {
   .cfg .field-pair { grid-template-columns: minmax(0, 1fr); }
   /* a long label and a long value never fit one row here; stack them instead of forcing a ragged wrap */
-  .cfg .kv-row { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .cfg .kv-row { flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 0; min-height: 0; }
   .cfg .kv-row .v { text-align: left; }
 }
 

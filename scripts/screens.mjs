@@ -4,7 +4,8 @@
 // Both use a local SQLite database and the dev fake provider. Nothing here touches a real provider.
 //
 //   pnpm --filter @ai-gateway/dashboard build
-//   node scripts/screens.mjs [out-dir] [--only=setup|pages]      (default out-dir: ./screens)
+//   node scripts/screens.mjs [out-dir] [--only=setup|pages] [--light]      (default out-dir: ./screens)
+//   Dark is the dashboard's default theme. --light takes the same screens in the light theme.
 
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
@@ -23,7 +24,7 @@ const PORT = 8794
 const BASE = `http://localhost:${PORT}`
 const DESKTOP = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
-const THEME = args.includes('--dark') ? 'dark' : 'light'
+const THEME = args.includes('--light') ? 'light' : 'dark'
 const OWNER = { name: 'Mira Okafor', email: 'mira@example.com', password: 'kettle-window-harbor-42' }
 
 const children = []
@@ -59,7 +60,7 @@ start(['scripts/fake-provider.ts'], {})
 await waitFor('http://localhost:8799/v1/models')
 const browser = await chromium.launch()
 
-/** Full-page screenshots at desktop and phone width, in the dashboard's default dark theme. */
+/** Full-page screenshots at desktop and phone width, in the theme picked by --light. */
 async function shoot(page, name, { phone = true } = {}) {
   await page.waitForLoadState('networkidle')
   await page.waitForTimeout(400)
@@ -84,6 +85,7 @@ async function gateway(db) {
 if (ONLY === 'all' || ONLY === 'setup') {
   const { gw } = await gateway('setup.db')
   const ctx = await browser.newContext({ viewport: DESKTOP, colorScheme: THEME })
+  await ctx.addInitScript((t) => { localStorage.setItem('gw-theme', t) }, THEME)
   const page = await ctx.newPage()
   await page.goto(`${BASE}/`)
   await shoot(page, 'setup-1-claim')
@@ -131,6 +133,7 @@ if (ONLY === 'all' || ONLY === 'pages') {
   await run(['scripts/dev-seed.ts', '--demo'], env)
   const { gw } = await gateway('demo.db')
   const ctx = await browser.newContext({ viewport: DESKTOP, colorScheme: THEME })
+  await ctx.addInitScript((t) => { localStorage.setItem('gw-theme', t) }, THEME)
   const page = await ctx.newPage()
   // Sign in with an email code. Email is not set up here, so the gateway prints the code to its log.
   await page.goto(`${BASE}/admin/signin`)

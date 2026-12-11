@@ -234,17 +234,18 @@ onMounted(() => { if (!session.state) void load() })
 
 <style scoped>
 .signin { width: min(400px, 100%); margin: 72px auto 0; }
-h1 { font-size: var(--fs-title); line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
+h1 { font-size: 40px; line-height: 1.1; font-weight: 700; letter-spacing: -0.04em; }
 .sub { margin-top: 4px; color: var(--muted); }
 .notice { display: grid; gap: 12px; margin-top: 24px; padding: 12px 14px; border-radius: var(--radius-control); background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
 .providers { display: grid; gap: 8px; margin-top: 32px; }
 .providers .btn { height: var(--field-height); }
 .or { margin-top: 16px; color: var(--muted); }
-.form { display: grid; gap: 16px; margin-top: 32px; }
+.form { display: grid; gap: 16px; margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--text); }
 .providers + .form { margin-top: 12px; }
 .form > .btn { height: var(--field-height); }
 .sent { display: grid; gap: 8px; }
 .code { font-family: var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.links .btn.ghost { text-decoration: underline 1px var(--accent); text-underline-offset: 3px; }
 .links { display: flex; justify-content: space-between; gap: 8px; margin: -4px -14px 0; }
 @media (max-width: 640px) {
   .links .btn { min-height: 44px; white-space: normal; text-align: left; }

@@ -216,7 +216,7 @@ onMounted(async () => {
 .dot { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--muted); border-radius: 50%; }
 .choice.on .dot { border: 5px solid var(--accent); }
 .choice-text { display: grid; gap: 2px; }
-.tag { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: var(--fs-small); font-weight: 500; background: var(--pill-positive-bg, var(--rule)); color: var(--pill-positive-ink, inherit); }
+.tag { margin-left: 6px; padding: 1px 6px; border-radius: var(--radius-chip); font-size: var(--fs-small); font-weight: 500; background: var(--highlight); color: var(--highlight-ink); }
 .result { color: var(--muted); }
 .list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .search { width: min(240px, 100%); }

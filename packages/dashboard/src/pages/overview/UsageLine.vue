@@ -166,11 +166,12 @@ svg { display: block; width: 100%; overflow: visible; }
 .pulse { fill: var(--data); opacity: 0.25; transform-box: fill-box; transform-origin: center; animation: usage-pulse 2s var(--ease-out) infinite; }
 .cursor { stroke: var(--control); stroke-width: 1; }
 /* a legend at rest, so the dashed "previous range" line reads without pointing at the chart */
-.legend { display: flex; gap: 16px; margin-top: 6px; color: var(--muted); font-size: var(--fs-small); }
+.legend { display: block; margin-top: 6px; color: var(--muted); font-size: var(--fs-small); }
 .readout { display: flex; gap: 16px; min-height: 20px; margin-top: 6px; color: var(--muted); font-size: var(--fs-small); }
 .readout .when { color: var(--text); }
 .key { display: inline-block; width: 12px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 2px solid var(--data); }
 .before-key { border-top: 1.25px dashed var(--muted); }
+.legend .before-key { margin-left: 16px; }
 @keyframes usage-pulse { from { transform: scale(0.5); opacity: 0.45; } to { transform: scale(1.6); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
 </style>

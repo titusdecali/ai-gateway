@@ -799,6 +799,7 @@ function onRetry() {
   .rules-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
+  .judge-kv > * { padding: 8px 0; }
   .panel > header { flex-wrap: wrap; row-gap: 4px; }
   .panel > header h2 { white-space: nowrap; }
   .grip { display: none; }
