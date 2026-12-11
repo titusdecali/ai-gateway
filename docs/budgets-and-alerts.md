@@ -77,7 +77,7 @@ A cap rule with a threshold of 0 or less, or with no scope value where one is ne
 - A `*` rule sends at most 10 single emails per run, then one summary email.
 - A failed breach email is tried again on every run (every 5 minutes). A failed "Cleared" or unusual-usage email is not tried again. The history row records the failure.
 - Money shows two decimals, or enough decimals to read an amount under one cent.
-- The email links to the Logs page, filtered to the window and the scope.
+- The email links to the Calls page, filtered to the window and the scope.
 
 Alert checks run every 5 minutes. They need an email sender. See "Environment variables" in [configuration.md](configuration.md). With no sender, the history still records each breach, with `emailed: false`.
 

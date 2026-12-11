@@ -146,6 +146,8 @@ function onRetry() {
 <style scoped>
 .state.error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-control); }
 .state.error .fix { color: var(--muted); }
+/* A heading with a hint is underlined, so people know it has one. */
+th[title] { text-decoration: underline dotted var(--muted); text-underline-offset: 3px; cursor: help; }
 .mark { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--negative); vertical-align: 1px; }
 .dash { color: var(--muted); }
 .skeleton.bar { display: inline-block; width: 72%; height: 12px; vertical-align: middle; }

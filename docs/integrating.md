@@ -103,7 +103,7 @@ An app needs three changes: the address, the token, and a namespace on every cal
 
 [envelope.md](envelope.md) has the full format, streaming, and the error codes.
 
-Move one app first. Run it, then open **Logs** and check that the row shows the right namespace, caller, model, and cost. Then move the next app.
+Move one app first. Run it, then open **Calls** and check that the row shows the right namespace, caller, model, and cost. Then move the next app.
 
 A tool that cannot use a custom base URL cannot use the gateway. Do not give that tool the provider key. Use a tool that accepts a base URL.
 
@@ -120,7 +120,7 @@ When every app calls through the gateway, make a new key at each provider, put i
 ### 10. Read the dashboard
 
 - **Overview** shows spend, calls, and errors for a range, the change against the range before it, and spend per namespace. See [dashboard.md](dashboard.md).
-- **Logs** shows every call and every model a call tried.
+- **Calls** shows every call and every model a call tried.
 - Engineers who use local coding agents can report that usage with `gw usage import`. See [local-usage.md](local-usage.md).
 
 ## Before you rely on it

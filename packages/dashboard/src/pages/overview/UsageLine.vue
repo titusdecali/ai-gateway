@@ -143,6 +143,7 @@ const summary = computed(() => {
       </g>
       <line v-if="hovered" class="cursor" :x1="hovered.x" :x2="hovered.x" :y1="PAD_TOP" :y2="HEIGHT - PAD_BOTTOM" />
     </svg>
+    <p v-if="compare" class="legend" aria-hidden="true"><span class="key now-key" />{{ t('This range') }}<span class="key before-key" />{{ t('Previous range') }}</p>
     <p class="readout num" aria-hidden="true">
       <template v-if="hovered">
         <span class="when">{{ hovered.when }}</span>
@@ -164,6 +165,8 @@ svg { display: block; width: 100%; overflow: visible; }
 .dot { fill: var(--data); stroke: var(--surface); stroke-width: 1.5; }
 .pulse { fill: var(--data); opacity: 0.25; transform-box: fill-box; transform-origin: center; animation: usage-pulse 2s var(--ease-out) infinite; }
 .cursor { stroke: var(--control); stroke-width: 1; }
+/* a legend at rest, so the dashed "previous range" line reads without pointing at the chart */
+.legend { display: flex; gap: 16px; margin-top: 6px; color: var(--muted); font-size: var(--fs-small); }
 .readout { display: flex; gap: 16px; min-height: 20px; margin-top: 6px; color: var(--muted); font-size: var(--fs-small); }
 .readout .when { color: var(--text); }
 .key { display: inline-block; width: 12px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 2px solid var(--data); }

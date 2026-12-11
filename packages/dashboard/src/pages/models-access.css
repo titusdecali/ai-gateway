@@ -28,6 +28,7 @@
 
 /* tiers: the tier name with its purpose under it, and the chain of models */
 .ma .tier-name { display: block; font-weight: 600; }
+.ma .tier-name .pill { margin-left: 8px; }
 .ma .tier-note { display: block; color: var(--muted); font-size: var(--fs-small); }
 .ma .chain { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .ma .chain .mono { overflow-wrap: anywhere; }
@@ -56,14 +57,18 @@
 .ma .block:first-of-type { padding-top: 0; }
 .ma .block h3 { font-size: var(--fs-section); font-weight: 600; }
 
-/* sync */
-.ma .sync-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-bottom: 16px; }
+/* sync: the Model list tab's own update, at its top. A failure can add a second or third line on
+   the left, so the button aligns to the top rather than the middle of that block. */
+.ma .sync-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 16px; margin-bottom: 16px; }
 .ma .block-title { font-size: var(--fs-section); font-weight: 600; }
 .ma .section-gap { margin-top: 32px; margin-bottom: 12px; }
 .ma .foot-note { margin-top: 12px; max-width: 72ch; }
 .ma .check-line { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
 .ma .check-line .switch { flex: none; margin: 0; }
-.ma .failed { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* each failed provider gets its own line under the sync status */
+.ma .failed { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-top: 8px; }
+/* one line per provider's auto-approve state, shown when no provider is filtered, same layout as .failed */
+.ma .auto-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-top: 8px; }
 .ma .feed { display: grid; gap: 8px; align-content: start; }
 .ma .panel .block-text { margin-top: 8px; max-width: 64ch; }
 .ma .pair-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin-top: 24px; }

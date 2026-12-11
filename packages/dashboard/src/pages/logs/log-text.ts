@@ -33,19 +33,26 @@ export function callSummary(c: CallFacts): string {
     if (failed === 0) return t('Answered by {model}.', { model })
     return failed === 1 ? t('Answered by {model} after 1 failed try.', { model }) : t('Answered by {model} after {n} failed tries.', { model, n: failed })
   }
-  if (c.status === 'aborted') return c.model ? t('Aborted: the caller left before the answer ended ({model}).', { model: c.model }) : t('Aborted: the caller left before the answer ended.')
-  if (c.status === 'rejected') return t('Blocked before any model was asked: {reason}.', { reason: reason ?? t('the gateway refused it') })
+  if (c.status === 'aborted') return c.model ? t('{model} was still answering when the caller left.', { model: c.model }) : t('The caller left before the answer ended.')
+  if (c.status === 'rejected') return t('This call was blocked before it reached a model, because {reason}.', { reason: reason ?? t('the gateway refused it') })
   if (c.status === 'failed') {
-    if (c.error_code === 'provider_error' && c.attempts.length > 0) return c.attempts.length === 1 ? t('Failed: the one model it tried failed.') : t('Failed: all {n} models it tried failed.', { n: c.attempts.length })
-    return t('Failed: {reason}.', { reason: reason ?? t('the gateway could not finish it') })
+    if (c.error_code === 'provider_error' && c.attempts.length > 0) return c.attempts.length === 1 ? t('The one model it tried failed.') : t('All {n} models it tried failed.', { n: c.attempts.length })
+    return t('This call failed because {reason}.', { reason: reason ?? t('the gateway could not finish it') })
   }
   return c.status
 }
 
-/** The one status mark of a table row. A plain answered call has none. */
-export function statusMark(r: { status: string; rule_hits: unknown[] | null; attempt_count: number }): { text: string; tone: 'neg' | 'warn' | 'neutral' | 'none' } {
+/**
+ * The one status mark of a table row. A plain answered call has none.
+ * A blocked row names why, so a person does not need to open it to tell a spending limit from a rule.
+ */
+export function statusMark(r: { status: string; rule_hits: unknown[] | null; attempt_count: number; error_code?: string | null }): { text: string; tone: 'neg' | 'warn' | 'neutral' | 'none' } {
   if (r.status === 'failed') return { text: 'failed', tone: 'neg' }
-  if (r.status === 'rejected') return { text: 'blocked', tone: 'warn' }
+  if (r.status === 'rejected') {
+    if (r.error_code === 'budget_exceeded') return { text: t('blocked: spending limit'), tone: 'warn' }
+    if (r.error_code === 'rule_blocked') return { text: t('blocked: rule'), tone: 'warn' }
+    return { text: 'blocked', tone: 'warn' }
+  }
   if (r.status === 'aborted') return { text: 'aborted', tone: 'neutral' }
   if (r.rule_hits && r.rule_hits.length > 0) return { text: t('flagged'), tone: 'warn' }
   if (r.attempt_count > 1) return { text: t('backup'), tone: 'neutral' }

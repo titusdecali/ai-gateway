@@ -6,18 +6,21 @@ export interface TabDef { id: string; label: string; roles: Role[] }
 const ADMIN: Role[] = ['admin']
 const STAFF: Role[] = ['admin', 'engineer']
 
+// Order matches what setup teaches first: apps, then the keys that call them, who may sign in, then
+// the provider keys behind it all. An engineer's one tab (Access keys) is unaffected by this order.
 const ACCESS_TABS: TabDef[] = [
-  { id: 'tokens', label: 'Access keys', roles: STAFF },
-  { id: 'keys', label: 'Provider keys', roles: ADMIN },
   { id: 'namespaces', label: 'Apps', roles: ADMIN },
+  { id: 'tokens', label: 'Access keys', roles: STAFF },
   { id: 'people', label: 'People', roles: ADMIN },
+  { id: 'keys', label: 'Provider keys', roles: ADMIN },
 ]
 
-// An engineer reads all three tabs. Only an admin changes anything on them.
+// An engineer reads both tabs. Only an admin changes anything on them.
+// There used to be a third "Updates" tab for the catalog sync job; it covered nothing a person
+// visited on its own, so its status and controls now live on the Model list tab instead.
 const MODELS_TABS: TabDef[] = [
   { id: 'tiers', label: 'Model choice', roles: STAFF },
   { id: 'catalog', label: 'Model list', roles: STAFF },
-  { id: 'sync', label: 'Updates', roles: STAFF },
 ]
 
 export const accessTabsFor = (role: Role): TabDef[] => ACCESS_TABS.filter((t) => t.roles.includes(role))

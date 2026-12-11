@@ -28,9 +28,10 @@ const columns = computed<GwColumn<ProviderKey>[]>(() => [
   { key: 'created_at', label: t('Added'), format: (k) => shortTime(k.created_at) },
 ])
 
+// Same wording as the opened key's own panel (KeyPanel.vue), so the list and the detail never disagree.
 function stateText(k: ProviderKey): string {
-  if (k.status === 'draining') return k.drain_until ? t('Draining until {time}', { time: shortTime(k.drain_until) }) : t('Draining')
-  return k.status === 'active' ? t('Active') : t('Retired')
+  if (k.status === 'draining') return k.drain_until ? t('Stops at {time}', { time: shortTime(k.drain_until) }) : t('Draining')
+  return k.status === 'active' ? t('Active') : t('Stopped')
 }
 
 const adding = ref(false)
@@ -65,7 +66,6 @@ const current = computed(() => (open.value ? rows.value.find((k) => k.id === ope
       <GwButton variant="primary" @click="onAdd">{{ t('Add key') }}</GwButton>
     </div>
 
-    <div class="with-aside">
     <GwTable
       :columns="columns" :rows="rows" :loading="keys.loading.value && !keys.data.value" :error="keys.error.value" :caption="t('Provider keys')" selectable
       :empty-text="t('No provider key yet. Add one so the gateway can call a provider.')" :loading-rows="3"
@@ -76,15 +76,14 @@ const current = computed(() => (open.value ? rows.value.find((k) => k.id === ope
       </template>
       <template #cell-last4="{ row }"><span class="mono">{{ row.last4 ? `…${row.last4}` : DASH }}</span></template>
     </GwTable>
-    <aside class="panel aside">
-      <h2 class="block-title">{{ t('Changing a key without a gap') }}</h2>
+    <details class="replace-note">
+      <summary>{{ t('How to replace a key') }}</summary>
       <ol class="steps">
         <li>{{ t('Add the new key.') }}</li>
-        <li>{{ t('Open the old key and drain it for 24 hours. Calls prefer the new key, and the old one still works.') }}</li>
-        <li>{{ t('When the hours end, retire the old key. Then delete it.') }}</li>
+        <li>{{ t('Open the old key and set it to stop in 24 hours. Calls use the new key first, and the old one still works.') }}</li>
+        <li>{{ t('After 24 hours, delete the old key.') }}</li>
       </ol>
-    </aside>
-    </div>
+    </details>
 
     <GwPanel :open="adding" :title="t('Add a provider key')" :description="t('The key is stored encrypted. You will not see it again.')" @close="onAddClose">
       <KeyAddForm ref="form" :providers="providers.data.value?.providers ?? []" @saved="onSaved" />
@@ -92,3 +91,10 @@ const current = computed(() => (open.value ? rows.value.find((k) => k.id === ope
     <KeyPanel :provider-key="current" @close="onKeyClose" @changed="onChanged" />
   </section>
 </template>
+
+<style scoped>
+/* a closed disclosure reads as a quiet link; the steps only show once an admin asks for them */
+.replace-note { max-width: 760px; margin-top: 24px; }
+.replace-note summary { cursor: pointer; color: var(--muted); }
+.replace-note[open] summary { margin-bottom: 12px; }
+</style>

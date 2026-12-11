@@ -6,11 +6,11 @@ import GwAttemptTrail from '../components/GwAttemptTrail.vue'
 import GwFilters from '../components/GwFilters.vue'
 import GwProviderIcon from '../components/GwProviderIcon.vue'
 import GwShell from '../components/GwShell.vue'
-import { delta, errorRate as rateOfErrors, fallbackRate as rateOfFallbacks, highlights, linePoints, spanText, type Delta } from '../compare'
+import { delta, fallbackRate as rateOfFallbacks, highlights, linePoints, spanText, type Delta } from '../compare'
 import { apiQuery, fromQuery, rangeText, toQuery } from '../filters'
 import { count, DASH, money, plural, shortTime } from '../format'
 import { t } from '../i18n'
-import { actorName, loadAgentOwners, LOCAL_USAGE_LINES, loadPeople, shownError, type LogDetail, type Person, type LogPage, type Overview } from '../reports'
+import { actorName, appLabel, INSIGHTS_NAMESPACE, loadAgentOwners, LOCAL_USAGE_LINES, loadPeople, matchedCalls, shownError, type LogDetail, type Person, type LogPage, type Overview } from '../reports'
 import { session } from '../session'
 import InsightsPanel from './overview/InsightsPanel.vue'
 import RankList, { type RankRow } from './overview/RankList.vue'
@@ -18,17 +18,17 @@ import SpendChart from './overview/SpendChart.vue'
 import UsageLine from './overview/UsageLine.vue'
 
 // Overview. The screen's question: "What did we spend, and on what?"
-// The answer is the period's spend, the largest figure on the screen, with calls, the error rate
-// and the fallback rate beside it as type. Then, in reading order:
+// The answer is the period's spend, the largest figure on the screen, with calls and the fallback
+// rate beside it as type. Then, in reading order:
 // - "vs previous" on each figure: the change against the range of the same length just before;
-// - what to notice: up to four facts with their numbers (compare.ts), the largest change first;
+// - what to notice: up to four facts with their numbers (compare.ts), the largest change first.
+//   Spend and blocked calls are not among them: the headline above already carries both;
 // - usage over time as a line, with the previous range dashed behind it. When the range ends now,
 //   the page asks the gateway again every REFRESH_MS and the line's last point is marked live.
 //   The same panel can show spend stacked by app instead, the chosen app in the data hue;
-// - errors and fallbacks by provider, beside the chart: is a provider letting calls down?
 // - the top apps, callers and models, by spend or by calls: who spent it?
-// - agent spend by owner: which person answers for which agents?
-// - the recent failed calls with their attempt trail, each one a link into Logs.
+// - the recent failed calls, errors and fallbacks by provider, and agent spend by owner: hidden
+//   when there is nothing to show, and folded into one <details> below 861px (council round 10).
 // The face: the gate mark and host in the shell; money is the only bold figure.
 // The signature element: the attempt trail on each failed call.
 //
@@ -62,6 +62,16 @@ const namespaceShape = ref<'lines' | 'bars'>('lines')
 /** The range has no fixed end, so new calls keep arriving in it. */
 const live = computed(() => filters.value.range !== 'custom')
 let timer: number | undefined
+/** Below this width, failures, providers and owners fold into one details element (finding r10-opus 7). */
+const WIDE_QUERY = '(min-width: 861px)'
+const wideScreen = ref(matchMedia(WIDE_QUERY).matches)
+/** Whether the fold is open. Forced open above 860px; below it, the person's own click decides, and
+ * the button's text follows it, so "Show" and "Hide" always match what is on screen (r11-opus 4). */
+const moreOpen = ref(wideScreen.value)
+watch(wideScreen, (w) => { moreOpen.value = w })
+function onMoreToggle(e: Event) {
+  moreOpen.value = (e.currentTarget as HTMLDetailsElement).open
+}
 
 /** Failed calls shown at the foot of the screen. Each needs its own request for the attempts. */
 const FAILED_SHOWN = 4
@@ -121,6 +131,13 @@ function onTick() {
 onMounted(() => { timer = window.setInterval(onTick, REFRESH_MS) })
 onBeforeUnmount(() => window.clearInterval(timer))
 
+onMounted(() => {
+  const mq = matchMedia(WIDE_QUERY)
+  const onWidthChange = () => { wideScreen.value = mq.matches }
+  mq.addEventListener('change', onWidthChange)
+  onBeforeUnmount(() => mq.removeEventListener('change', onWidthChange))
+})
+
 function onReport() {
   reportFilter.value = apiQuery(filters.value, Date.now())
   reportOpen.value = true
@@ -150,9 +167,13 @@ function onRetry() {
 const totals = computed(() => data.value?.totals ?? null)
 /** Every call the filter matched: counted calls plus rejected ones. Rejected calls never reach a model. */
 const attempted = computed(() => (totals.value ? totals.value.calls + totals.value.rejected : 0))
-const errorRate = computed(() => (totals.value && attempted.value ? totals.value.errors / attempted.value : null))
 const fallbackRate = computed(() => (totals.value && totals.value.calls ? totals.value.fallbacks / totals.value.calls : null))
-const failedCount = computed(() => (totals.value ? totals.value.errors - totals.value.rejected : 0))
+/**
+ * The Calls figure, counted the way "View these calls" counts them on Logs: this range's calls plus
+ * the rejected ones, minus the rule-check calls (the rule-check spend is already named under Spend).
+ * Without this, the two pages showed different numbers for the same range (r11-opus 3).
+ */
+const matchedCallsCount = computed(() => (data.value ? matchedCalls(data.value, filters.value.namespace ?? filters.value.namespaceExact) : null))
 
 function pct(v: number | null): string {
   if (v === null) return DASH
@@ -171,18 +192,18 @@ function change(now: number, was: number, riseIsBad: boolean): Change {
   const d = delta(now, was)
   return { ...d, tone: d.dir === 'flat' || !riseIsBad ? 'plain' : d.dir === 'up' ? 'rise' : 'fall' }
 }
+// No "vs previous" for Calls: the gateway does not send the previous range's rule-check count, so a
+// delta on the matched-calls figure could not compare the same thing on both sides (r11-opus 3).
 const changes = computed(() => {
   const a = totals.value, b = before.value
   if (!a || !b) return null
   return {
     spend: change(a.spend, b.spend, true),
-    calls: change(a.calls, b.calls, false),
-    errors: change(rateOfErrors(a), rateOfErrors(b), true),
     fallbacks: change(rateOfFallbacks(a), rateOfFallbacks(b), true),
   }
 })
 const ARROW = { up: '▲', down: '▼', flat: '' } as const
-const notes = computed(() => (data.value && attempted.value > 0 ? highlights(data.value, spanMs.value) : []))
+const notes = computed(() => (data.value && attempted.value > 0 ? highlights(data.value) : []))
 const empty = computed(() => data.value !== null && attempted.value === 0)
 
 const hourly = computed(() => spanMs.value <= 2 * 86_400_000)
@@ -208,10 +229,14 @@ const moreNamespaces = computed(() => Math.max(0, namespaceOrder.value.length - 
 
 // ---- the lists ----
 const namespaceRows = computed<RankRow[]>(() => (data.value?.topNamespaces ?? []).map((r, i) => ({
-  key: r.namespace, label: r.namespace, spend: r.spend, calls: r.calls,
+  key: r.namespace, label: appLabel(r.namespace), spend: r.spend, calls: r.calls,
   // The same colour as in the chart by namespace; past the 8 named ones, the chart's "more" grey.
   colour: i < SERIES_NAMESPACES ? `var(--cat-${i + 1})` : 'var(--chart-2)',
 })))
+// The gateway's report calls are not an app anyone made, so the list says what they are.
+const reportsNote = computed(() => (namespaceRows.value.some((r) => r.key === INSIGHTS_NAMESPACE)
+  ? t('Reports written by a model come from the "Generate report" button on this page. Each report is a paid call, so it is counted here like an app.')
+  : undefined))
 const actorRows = computed<RankRow[]>(() => (data.value?.topActors ?? []).map((r) => ({ key: r.actor, label: actorName(r.actor, people.value) ?? r.actor, spend: r.spend, calls: r.calls })))
 const modelRows = computed<RankRow[]>(() => (data.value?.topModels ?? []).map((r) => ({ key: r.model, label: r.model, spend: r.spend, calls: r.calls })))
 
@@ -291,12 +316,7 @@ const now = Date.now()
       </div>
     </div>
 
-    <GwFilters>
-      <div class="segmented" role="group" :aria-label="t('Rank the lists by')">
-        <button type="button" value="spend" :aria-pressed="by === 'spend'" @click="onBy">{{ t('By spend') }}</button>
-        <button type="button" value="calls" :aria-pressed="by === 'calls'" @click="onBy">{{ t('By calls') }}</button>
-      </div>
-    </GwFilters>
+    <GwFilters />
 
     <p v-if="error && data" class="stale" role="alert">
       <span class="mark" aria-hidden="true" />{{ t('Could not refresh: {message} The numbers below are from {time}.', { message: error.message, time: shortTime(loadedAt, now) }) }}
@@ -332,22 +352,14 @@ const now = Date.now()
           <div class="figs">
             <div class="fig">
               <span class="label">{{ t('Calls') }}</span>
-              <span v-if="totals" class="value num">{{ count(totals.calls) }}</span><span v-else class="skeleton value-bar" />
-              <span v-if="changes" class="change small" :class="changes.calls.tone"><span aria-hidden="true">{{ ARROW[changes.calls.dir] }}</span> {{ changeText(changes.calls) }}</span>
+              <span v-if="matchedCallsCount !== null" class="value num">{{ count(matchedCallsCount) }}</span><span v-else class="skeleton value-bar" />
               <span v-if="totals" class="note">{{ t('{n} blocked', { n: count(totals.rejected) }) }}</span>
-            </div>
-            <div class="fig">
-              <span class="label">{{ t('Error rate') }}</span>
-              <span v-if="totals" class="value num">{{ pct(errorRate) }}</span><span v-else class="skeleton value-bar" />
-              <span v-if="changes" class="change small" :class="changes.errors.tone"><span aria-hidden="true">{{ ARROW[changes.errors.dir] }}</span> {{ changeText(changes.errors) }}</span>
-              <span v-if="totals" class="note">{{ t('{n} failed', { n: count(failedCount) }) }}</span>
             </div>
             <div class="fig">
               <span class="label">{{ t('Backup rate') }}</span>
               <span v-if="totals" class="value num">{{ pct(fallbackRate) }}</span><span v-else class="skeleton value-bar" />
               <span v-if="changes" class="change small" :class="changes.fallbacks.tone"><span aria-hidden="true">{{ ARROW[changes.fallbacks.dir] }}</span> {{ changeText(changes.fallbacks) }}</span>
-              <span v-if="totals" class="note">{{ t('{n} switched to a backup', { n: count(totals.fallbacks) }) }}</span>
-              <span v-if="totals" class="note">{{ t('A backup is a call that moved to a backup model after the first one failed.') }}</span>
+              <span v-if="totals" class="note">{{ t('{n} switched to a backup model', { n: count(totals.fallbacks) }) }}</span>
             </div>
           </div>
         </section>
@@ -361,6 +373,10 @@ const now = Date.now()
               <div v-else class="segmented" role="group" :aria-label="t('Draw as')">
                 <button type="button" value="lines" :aria-pressed="namespaceShape === 'lines'" @click="onShape">{{ t('Lines') }}</button>
                 <button type="button" value="bars" :aria-pressed="namespaceShape === 'bars'" @click="onShape">{{ t('Bars') }}</button>
+              </div>
+              <div class="segmented" role="group" :aria-label="t('Rank the lists by')">
+                <button type="button" value="spend" :aria-pressed="by === 'spend'" @click="onBy">{{ t('By spend') }}</button>
+                <button type="button" value="calls" :aria-pressed="by === 'calls'" @click="onBy">{{ t('By calls') }}</button>
               </div>
               <div class="segmented" role="group" :aria-label="t('Chart')">
                 <button type="button" value="line" :aria-pressed="chartKind === 'line'" @click="onChartKind">{{ t('Over time') }}</button>
@@ -376,120 +392,121 @@ const now = Date.now()
 
       <h2 class="visually-hidden">{{ t('Who spent it') }}</h2>
       <div class="grid lists">
-        <RankList :title="t('Apps')" :rows="namespaceRows" :by="by" :loading="loading && !data" selectable :selected="chosen" @select="onChoose" />
+        <RankList :title="t('Apps')" :note="reportsNote" :rows="namespaceRows" :by="by" :loading="loading && !data" selectable :selected="chosen" @select="onChoose" />
         <RankList :title="t('Who called')" :title-hint="t('A person or an app\'s access key.')" :rows="actorRows" :by="by" :loading="loading && !data" />
         <RankList :title="t('Models')" :rows="modelRows" :by="by" :loading="loading && !data" icons />
       </div>
 
-      <div class="grid third">
-        <section class="panel failed">
-          <header>
-            <h2>{{ t('Recent failed calls') }}</h2>
-            <RouterLink v-if="failures && failures.length" class="card-link" :to="allFailedLink">{{ t('View all') }}</RouterLink>
-          </header>
-          <div v-if="failuresError" class="inline-error" role="alert">
-            <p>{{ failuresError.message }}</p>
-            <button type="button" class="card-link" @click="onRetry">{{ t('Retry') }}</button>
-          </div>
-          <div v-else-if="failures === null" class="rows"><div v-for="i in 3" :key="i" class="row"><span class="skeleton name-bar" /></div></div>
-          <p v-else-if="failures.length === 0" class="empty">{{ failuresEmpty }}</p>
-          <ol v-else class="fail-list">
-            <li v-for="f in failures" :key="f.id">
-              <RouterLink class="fail" :to="failedLink(f)">
-                <span class="line1"><span class="ns">{{ f.namespace ?? DASH }}</span><span class="when num">{{ shortTime(f.time, now) }}</span></span>
-                <GwAttemptTrail :attempts="f.attempts" compact />
-              </RouterLink>
-            </li>
-          </ol>
-        </section>
+      <details class="more-panels" :open="moreOpen" @toggle="onMoreToggle">
+        <summary>{{ moreOpen ? t('Hide failures, providers and agents') : t('Show failures, providers and agents') }}</summary>
 
-        <section class="panel providers">
-          <header><h2>{{ t('Errors and backups by provider') }}</h2></header>
-          <div v-if="loading && !data" class="rows">
-            <div v-for="i in 2" :key="i" class="row"><span class="skeleton name-bar" /></div>
-          </div>
-          <p v-else-if="!data || data.providers.length === 0" class="empty">{{ t('No provider was called in this range.') }}</p>
-          <table v-else>
-            <caption class="visually-hidden">{{ t('Errors and backups by provider') }}</caption>
-            <thead>
-              <tr><th scope="col">{{ t('Provider') }}</th><th scope="col" class="n">{{ t('Calls') }}</th><th scope="col" class="n">{{ t('Failed tries') }}</th><th scope="col" class="n">{{ t('Backups') }}</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="p in data.providers" :key="p.provider">
-                <td><RouterLink class="plain-link with-icon" :to="providerLink(p.provider)"><GwProviderIcon :name="p.provider" />{{ p.provider }}</RouterLink></td>
-                <td class="n num">{{ count(p.calls) }}<span class="sub">{{ t('{rate} errors', { rate: pct(p.errorRate) }) }}</span></td>
-                <td class="n num">{{ count(p.failedAttempts) }}<span class="sub">{{ pct(p.attemptFailureRate) }}</span></td>
-                <td class="n num">{{ count(p.fallbacks) }}<span class="sub">{{ pct(p.fallbackRate) }}</span></td>
-              </tr>
-            </tbody>
-            <tfoot v-if="data.providers.length > 1">
-              <tr>
-                <th scope="row">{{ t('All') }}</th>
-                <td class="n num">{{ count(providerTotals.calls) }}</td>
-                <td class="n num">{{ count(providerTotals.failedAttempts) }}</td>
-                <td class="n num">{{ count(providerTotals.fallbacks) }}</td>
-              </tr>
-            </tfoot>
-          </table>
-          <p v-if="data && data.providers.length" class="meta note-under">
-            {{ t('A failed try is a model that answered with an error or not at all.') }}
-            <template v-if="data?.attemptsSampled">{{ t('Counted over the newest 50,000 calls.') }}</template>
-          </p>
-        </section>
+        <div class="grid third">
+          <section class="panel failed">
+            <header>
+              <h2>{{ t('Recent failed calls') }}</h2>
+              <RouterLink v-if="failures && failures.length" class="card-link" :to="allFailedLink">{{ t('View all') }}</RouterLink>
+            </header>
+            <div v-if="failuresError" class="inline-error" role="alert">
+              <p>{{ failuresError.message }}</p>
+              <button type="button" class="card-link" @click="onRetry">{{ t('Retry') }}</button>
+            </div>
+            <div v-else-if="failures === null" class="rows"><div v-for="i in 3" :key="i" class="row"><span class="skeleton name-bar" /></div></div>
+            <p v-else-if="failures.length === 0" class="empty">{{ failuresEmpty }}</p>
+            <ol v-else class="fail-list">
+              <li v-for="f in failures" :key="f.id">
+                <RouterLink class="fail" :to="failedLink(f)">
+                  <span class="line1"><span class="ns">{{ f.namespace === null ? DASH : appLabel(f.namespace) }}</span><span class="when num">{{ shortTime(f.time, now) }}</span></span>
+                  <GwAttemptTrail :attempts="f.attempts" compact />
+                </RouterLink>
+              </li>
+            </ol>
+          </section>
 
-        <section class="panel owners">
-          <header><h2>{{ t('Agent spend by owner') }}</h2></header>
-          <div v-if="loading && !data" class="rows"><div v-for="i in 2" :key="i" class="row"><span class="skeleton name-bar" /></div></div>
-          <p v-else-if="ownerLines.length === 0" class="empty">{{ t('No agent made a call in this range.') }}</p>
-          <table v-else>
-            <caption class="visually-hidden">{{ t('Agent spend by owner: each owner, their agents, and their own calls') }}</caption>
-            <thead><tr><th scope="col">{{ t('Owner and agents') }}</th><th scope="col" class="n">{{ t('Spend') }}</th></tr></thead>
-            <tbody>
-              <tr v-for="l in ownerLines" :key="l.key" :class="l.kind">
-                <th v-if="l.kind === 'owner'" scope="row">{{ l.label }}</th>
-                <td v-else class="child">{{ l.label }}</td>
-                <td class="n num">{{ money(l.spend) }}<span class="calls">{{ plural(l.calls, 'call') }}</span></td>
-              </tr>
-            </tbody>
-          </table>
-          <p v-if="ownerLines.length" class="meta note-under">{{ t('People with no agents are not listed, so these rows will not add up to the total spend above.') }}</p>
-        </section>
-      </div>
+          <!-- Trivial with fewer than 2 providers called: a single row has nothing to compare (r10-opus 5). -->
+          <section v-if="data && data.providers.length >= 2" class="panel providers">
+            <header><h2>{{ t('Errors and backups by provider') }}</h2></header>
+            <table>
+              <caption class="visually-hidden">{{ t('Errors and backups by provider') }}</caption>
+              <thead>
+                <tr><th scope="col">{{ t('Provider') }}</th><th scope="col" class="n">{{ t('Calls') }}</th><th scope="col" class="n">{{ t('Failed tries') }}</th><th scope="col" class="n">{{ t('Backups') }}</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in data.providers" :key="p.provider">
+                  <td><RouterLink class="plain-link with-icon" :to="providerLink(p.provider)"><GwProviderIcon :name="p.provider" />{{ p.provider }}</RouterLink></td>
+                  <td class="n num">{{ count(p.calls) }}<span class="sub">{{ t('{rate} errors', { rate: pct(p.errorRate) }) }}</span></td>
+                  <td class="n num">{{ count(p.failedAttempts) }}<span class="sub">{{ pct(p.attemptFailureRate) }}</span></td>
+                  <td class="n num">{{ count(p.fallbacks) }}<span class="sub">{{ pct(p.fallbackRate) }}</span></td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row">{{ t('All') }}</th>
+                  <td class="n num">{{ count(providerTotals.calls) }}</td>
+                  <td class="n num">{{ count(providerTotals.failedAttempts) }}</td>
+                  <td class="n num">{{ count(providerTotals.fallbacks) }}</td>
+                </tr>
+              </tfoot>
+            </table>
+            <p class="meta note-under">
+              {{ t('A failed try is a model that answered with an error or not at all.') }}
+              <template v-if="data?.attemptsSampled">{{ t('Counted over the newest 50,000 calls.') }}</template>
+            </p>
+          </section>
 
-      <div class="grid local">
-        <section class="panel local-panel">
-          <header>
-            <h2>{{ t('Local agent use') }}</h2>
-            <span class="meta">{{ t('Reported by each machine') }}</span>
-          </header>
-          <div v-if="loading && !data" class="rows"><div v-for="i in 3" :key="i" class="row"><span class="skeleton name-bar" /></div></div>
-          <p v-else-if="localLines.length === 0" class="empty">{{ t('No machine reported local agent use in this range.') }}</p>
-          <table v-else>
-            <caption class="visually-hidden">{{ t('Local agent use by person, tool and model, as reported by each machine') }}</caption>
-            <thead>
-              <tr><th scope="col">{{ t('Person') }}</th><th scope="col" class="wide">{{ t('Tool') }}</th><th scope="col" class="wide">{{ t('Model') }}</th><th scope="col" class="n wide" :title="t('Tokens: units of text a model reads and writes. Not the access keys on the Access page.')">{{ t('Tokens in / out') }}</th><th scope="col" class="n">{{ t('Reported cost') }}</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="l in localLines" :key="l.key">
-                <td>{{ l.person }}<span class="sub phone">{{ l.tool }} · {{ l.model }}</span></td>
-                <td class="wide">{{ l.tool }}</td>
-                <td class="wide muted">{{ l.model }}</td>
-                <td class="n num wide">{{ count(l.inputTokens) }} / {{ count(l.outputTokens) }}</td>
-                <td class="n num">{{ money(l.costUsd) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-        <aside class="local-note" :aria-label="t('About local agent use')">
-          <p class="local-figure" v-if="localLines.length">
-            <span class="label">{{ localAll ? t('Reported in this range') : t('Top {n} lines', { n: LOCAL_USAGE_LINES }) }}</span>
-            <span class="value num">{{ money(localTotal) }}</span>
-          </p>
-          <p>{{ t('Reported by each machine. Not measured by the gateway. Not counted in spend, spending limits, or alerts.') }}</p>
-          <p>{{ t('Tokens: units of text a model reads and writes. Not the access keys on the Access page.') }}</p>
-          <p class="muted">{{ localHelp[0] }}<code>gw usage import</code>{{ localHelp[1] }}</p>
-        </aside>
-      </div>
+          <!-- Hidden with no owner lines: nothing for one person with no agents to read here (r10-opus 5). -->
+          <section v-if="ownerLines.length > 0" class="panel owners">
+            <header><h2>{{ t('Agent spend by owner') }}</h2></header>
+            <table>
+              <caption class="visually-hidden">{{ t('Agent spend by owner: each owner, their agents, and their own calls') }}</caption>
+              <thead><tr><th scope="col">{{ t('Owner and agents') }}</th><th scope="col" class="n">{{ t('Spend') }}</th></tr></thead>
+              <tbody>
+                <tr v-for="l in ownerLines" :key="l.key" :class="l.kind">
+                  <th v-if="l.kind === 'owner'" scope="row">{{ l.label }}</th>
+                  <td v-else class="child">{{ l.label }}</td>
+                  <td class="n num">{{ money(l.spend) }}<span class="calls">{{ plural(l.calls, 'call') }}</span></td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="meta note-under">{{ t('People with no agents are not listed, so these rows will not add up to the total spend above.') }}</p>
+          </section>
+        </div>
+
+        <div v-if="localLines.length > 0" class="grid local">
+          <section class="panel local-panel">
+            <!-- No "Reported by each machine" caption here: the aside beside the table says it in full (r11-opus 8). -->
+            <header>
+              <h2>{{ t('Coding tools on team laptops') }}</h2>
+            </header>
+            <table>
+              <caption class="visually-hidden">{{ t('Local agent use by person, tool and model, as reported by each machine') }}</caption>
+              <thead>
+                <tr><th scope="col">{{ t('Person') }}</th><th scope="col" class="wide">{{ t('Tool') }}</th><th scope="col" class="wide">{{ t('Model') }}</th><th scope="col" class="n wide" :title="t('Tokens are units of text a model reads and writes. They are not the access keys on the Access page.')">{{ t('Tokens in / out') }}</th><th scope="col" class="n">{{ t('Reported cost') }}</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="l in localLines" :key="l.key">
+                  <td>{{ l.person }}<span class="sub phone">{{ l.tool }} · {{ l.model }}</span></td>
+                  <td class="wide">{{ l.tool }}</td>
+                  <td class="wide muted">{{ l.model }}</td>
+                  <td class="n num wide">{{ count(l.inputTokens) }} / {{ count(l.outputTokens) }}</td>
+                  <td class="n num">{{ money(l.costUsd) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+          <aside class="local-note" :aria-label="t('About coding tools on team laptops')">
+            <p class="local-figure">
+              <span class="label">{{ localAll ? t('Not part of the spend above') : t('Top {n} lines', { n: LOCAL_USAGE_LINES }) }}</span>
+              <span class="value num">{{ money(localTotal) }}</span>
+            </p>
+            <p>{{ t('Reported by each machine. Not measured by the gateway. Not counted in spend, spending limits, or alerts.') }}</p>
+            <!-- The engineer paragraph moves out of a finance manager's way, behind a disclosure (r11-opus 8). -->
+            <details class="local-help">
+              <summary>{{ t('For engineers: how laptops report') }}</summary>
+              <p class="muted">{{ localHelp[0] }}<code>gw usage import</code>{{ localHelp[1] }}</p>
+            </details>
+          </aside>
+        </div>
+      </details>
     </template>
     <InsightsPanel :open="reportOpen" :filter="reportFilter" :range-text="rangeText(filters)" :is-admin="isAdmin" @close="onReportClose" />
   </GwShell>
@@ -505,9 +522,9 @@ const now = Date.now()
 
 /* first row: the totals (4 columns, on the ground, as type) beside the chart (8 columns) */
 .grid.first { margin-top: 20px; }
-.headline { grid-column: span 4; display: flex; flex-direction: column; justify-content: space-between; gap: 24px; padding: 8px 12px 8px 0; }
+.headline { grid-column: span 4; display: flex; flex-direction: column; justify-content: flex-start; gap: 24px; padding: 8px 12px 8px 0; }
 .lead, .fig { display: grid; gap: 2px; align-content: start; }
-.figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.figs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .label { color: var(--muted); }
 .money { font-family: var(--font-mono); font-size: 40px; line-height: 46px; font-weight: 500; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .value { font-size: 20px; line-height: 28px; }
@@ -543,6 +560,9 @@ const now = Date.now()
 .chart-panel h2 { white-space: nowrap; }
 .chart-bar { height: 200px; }
 
+/* "More: failures, providers, agents" only exists below 860px (see the media query); above it the
+   details element stays open and invisible, so its grids sit exactly where they used to. */
+.more-panels > summary { display: none; }
 .grid.lists, .grid.third { margin-top: var(--gap); }
 .grid.local { margin-top: 32px; align-items: start; }
 .local-panel { grid-column: span 8; }
@@ -550,6 +570,8 @@ const now = Date.now()
 .local-note { grid-column: span 4; display: grid; gap: 12px; padding: 8px 0 0 12px; }
 .local-figure { display: grid; gap: 2px; }
 .local-note code { font-family: var(--font-mono); font-size: 13px; }
+.local-help summary { cursor: pointer; color: var(--muted); }
+.local-help[open] summary { margin-bottom: 8px; }
 .local-panel .sub.phone { display: none; }
 @media (max-width: 640px) {
   /* a phone keeps the person and the cost; the tool and model move under the person */
@@ -557,6 +579,8 @@ const now = Date.now()
   .local-panel .sub.phone { display: block; }
 }
 .grid.lists > *, .grid.third > * { grid-column: span 4; }
+/* a hidden provider or owner panel (r10-opus 5) can leave "Recent failed calls" alone in the row */
+.grid.third > *:only-child { grid-column: 1 / -1; }
 .providers, .owners, .failed { display: flex; flex-direction: column; }
 .note-under { padding-top: 12px; }
 tfoot th, tfoot td { padding-top: 10px; padding-bottom: 0; border-top: 1px solid var(--border); border-bottom: 0; font-weight: 500; }
@@ -589,6 +613,22 @@ td { vertical-align: top; padding-top: 8px; padding-bottom: 8px; }
   .headline { flex-direction: row; flex-wrap: wrap; align-items: flex-end; padding: 0 0 8px; }
   .grid.lists > *, .grid.third > *, .local-panel, .local-note { grid-column: 1 / -1; }
   .local-note { padding-left: 0; }
+}
+@media (max-width: 860px) {
+  /* folded by default (r10-opus 7); :open is forced above 860px from script, not by this rule.
+     A full-width outline button with a chevron, not grey footnote text easy to miss (r11-opus 4). */
+  .more-panels > summary {
+    display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+    height: var(--control-height); margin: 8px 0; padding: 0 14px; border: 1px solid var(--control);
+    border-radius: var(--radius-control); background: var(--surface); color: var(--text); font-weight: 500; cursor: pointer;
+  }
+  .more-panels > summary::after {
+    content: ""; width: 12px; height: 12px; flex: none; background: currentColor;
+    -webkit-mask: var(--chevron) center / 12px no-repeat; mask: var(--chevron) center / 12px no-repeat;
+    transform: rotate(90deg); transition: transform var(--t-ui) var(--ease-out);
+  }
+  .more-panels[open] > summary { margin-bottom: 4px; }
+  .more-panels[open] > summary::after { transform: rotate(-90deg); }
 }
 @media (max-width: 480px) {
   .headline { flex-direction: column; align-items: stretch; gap: 16px; }

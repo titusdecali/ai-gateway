@@ -15,6 +15,8 @@ const props = withDefaults(defineProps<{
   title: string
   /** A first-use explanation shown as a native tooltip on the title, for a word this list does not define elsewhere. */
   titleHint?: string
+  /** One short line under the list, for a row that needs explaining. */
+  note?: string
   rows: RankRow[]
   by: 'spend' | 'calls'
   loading?: boolean
@@ -23,7 +25,7 @@ const props = withDefaults(defineProps<{
   selectable?: boolean
   /** Set for the model list: each row starts with its provider's mark. */
   icons?: boolean
-}>(), { titleHint: undefined, loading: false, selected: null, selectable: false, icons: false })
+}>(), { titleHint: undefined, note: undefined, loading: false, selected: null, selectable: false, icons: false })
 
 const emit = defineEmits<{ select: [key: string] }>()
 
@@ -91,11 +93,13 @@ function onToggle() {
         </component>
       </li>
     </ol>
+    <p v-if="note && !loading" class="note">{{ note }}</p>
   </section>
 </template>
 
 <style scoped>
 .rank { display: flex; flex-direction: column; }
+.note { padding-top: 12px; color: var(--muted); font-size: var(--fs-small); }
 .rows { display: grid; }
 li + li .item { border-top: 1px solid var(--rule); }
 .item { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 48px; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }

@@ -200,8 +200,8 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
       <h2 class="block-title">{{ t('What each role can do') }}</h2>
       <dl class="roles">
         <dt>{{ t('Admin') }}</dt><dd>{{ t('Changes everything: keys, models, people, rules.') }}</dd>
-        <dt>{{ t('Engineer') }}</dt><dd>{{ t('Makes their own access keys, inside the grant you set. Reads the Models page.') }}</dd>
-        <dt>{{ t('Viewer') }}</dt><dd>{{ t('Reads the Overview and the Logs. Changes nothing.') }}</dd>
+        <dt>{{ t('Engineer') }}</dt><dd>{{ t('Makes their own access keys, only for the apps you allow. Reads the Models and Alerts pages.') }}</dd>
+        <dt>{{ t('Viewer') }}</dt><dd>{{ t('Reads the Overview, Calls and Alerts. Changes nothing.') }}</dd>
       </dl>
     </aside>
     </div>
@@ -214,7 +214,7 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
         <GwField v-slot="{ id, describedBy }" :label="t('Name')" :error="inviteErrors.name">
           <input :id="id" v-model="invite.name" class="input" autocomplete="off" maxlength="100" :aria-describedby="describedBy">
         </GwField>
-        <GwField v-slot="{ id }" :label="t('Role')" :hint="t('An engineer also needs an access key grant, which you set after adding them.')">
+        <GwField v-slot="{ id }" :label="t('Role')" :hint="t('An engineer also needs this set before making access keys.')">
           <GwSelect :id="id" :model-value="invite.role" :options="ROLE_OPTIONS" @update:model-value="onInviteRole" />
         </GwField>
         <p v-if="inviteError" class="form-error" role="alert">{{ inviteError.message }} <span class="fix">{{ inviteError.fix }}</span></p>
@@ -243,11 +243,11 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
         </section>
 
         <section class="block" aria-labelledby="p-grant">
-          <h3 id="p-grant">{{ t('Access key grant') }}</h3>
-          <p class="muted">{{ t('What this person\'s own access keys may reach. Without a grant, an engineer cannot make an access key. Saving replaces the old grant.') }}</p>
+          <h3 id="p-grant">{{ t('What their access keys may use') }}</h3>
+          <p class="muted">{{ t('What this person\'s own access keys may reach. Without this set, an engineer cannot make an access key. Saving replaces what was set before.') }}</p>
           <form class="panel-form" novalidate @submit.prevent="onSaveGrant">
-            <p v-if="grantLoading" class="muted" role="status">{{ t('Loading the grant.') }}</p>
-            <p v-else-if="!hasGrant" class="notice" role="status">{{ t('No grant yet. Set one so this person can make access keys.') }}</p>
+            <p v-if="grantLoading" class="muted" role="status">{{ t('Loading.') }}</p>
+            <p v-else-if="!hasGrant" class="notice" role="status">{{ t('Not set yet. Set it so this person can make access keys.') }}</p>
             <GwField v-slot="{ id, describedBy }" :label="t('Apps')" :hint="t('Separate with commas. * allows every app.')" :error="grantErrors.namespaces">
               <input :id="id" v-model="grant.namespaces" class="input" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" placeholder="billing.*, support.chat">
             </GwField>
@@ -263,7 +263,7 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
             </GwField>
             <p v-if="grantError" class="form-error" role="alert">{{ grantError.message }} <span class="fix">{{ grantError.fix }}</span></p>
             <p class="saved" role="status" aria-live="polite">{{ grantMsg }}</p>
-            <div class="form-actions"><GwButton variant="outline" type="submit" :busy="grantBusy">{{ t('Save grant') }}</GwButton></div>
+            <div class="form-actions"><GwButton variant="outline" type="submit" :busy="grantBusy">{{ t('Save') }}</GwButton></div>
           </form>
         </section>
       </template>

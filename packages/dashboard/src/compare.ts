@@ -1,8 +1,8 @@
 // "Vs previous": this range against the range of the same length just before it.
 // Pure functions, so the figures on the Overview page can be tested without a browser.
-import { money, plural } from './format'
+import { plural } from './format'
 import { t } from './i18n'
-import type { Overview } from './reports'
+import { appLabel, type Overview } from './reports'
 
 export interface Delta {
   /** Change as a share of the previous value. null when the previous value is 0, so there is no ratio. */
@@ -24,8 +24,11 @@ export function delta(now: number, before: number): Delta {
 }
 
 type Totals = Overview['totals']
-/** Failed and rejected calls over every call the filter matched. The Overview page's own formula. */
-export const errorRate = (x: Totals): number => (x.calls + x.rejected ? x.errors / (x.calls + x.rejected) : 0)
+/**
+ * Failed calls over the calls that reached a provider. The gateway's `errors` also holds blocked
+ * calls; a spending limit doing its job is not an outage, so they stay out (as in the provider table).
+ */
+export const errorRate = (x: Totals): number => (x.calls ? (x.errors - x.rejected) / x.calls : 0)
 export const fallbackRate = (x: Totals): number => (x.calls ? x.fallbacks / x.calls : 0)
 
 /** "30 days", "7 days", "24 hours": the length of a range, for "vs the previous 30 days". */
@@ -49,27 +52,20 @@ const whole = (n: number) => n.toLocaleString('en-US')
 
 /**
  * The few things a person should notice first, most important first, at most four.
- * Every card is a fact from the report, with its numbers.
+ * Every card is a fact from the report, with its numbers. Spend and blocked calls are not here:
+ * the headline above already shows both, so a card would only repeat it (council round 10).
  */
-export function highlights(o: Overview, spanMs: number): Highlight[] {
+export function highlights(o: Overview): Highlight[] {
   const out: Highlight[] = []
-  const span = spanText(spanMs)
   const cur = o.totals, p = o.previous.totals
+  // Shared with the failed-tries card below, so both read the same rate to one decimal place.
+  const pct = (v: number) => `${(v * 100).toFixed(1)}%`
 
-  const spend = delta(cur.spend, p.spend)
-  const against = t('{now} against {before}', { now: money(cur.spend), before: money(p.spend) })
-  if (spend.ratio === null) out.push({ tone: 'info', figure: money(cur.spend), label: t('Spend, new'), detail: t('Nothing was spent in the previous {span}.', { span }) })
-  else if (spend.ratio >= NOTABLE_RISE) out.push({ tone: 'warn', figure: spend.text, label: t('Spend above the previous {span}', { span }), detail: against })
-  else if (spend.ratio <= -NOTABLE_RISE) out.push({ tone: 'good', figure: spend.text, label: t('Spend below the previous {span}', { span }), detail: against })
-
-  const enough = cur.calls + cur.rejected >= MIN_CALLS_FOR_RATE && p.calls + p.rejected >= MIN_CALLS_FOR_RATE
+  const enough = cur.calls >= MIN_CALLS_FOR_RATE && p.calls >= MIN_CALLS_FOR_RATE
   if (enough) {
     const er = delta(errorRate(cur), errorRate(p))
-    const pct = (v: number) => `${(v * 100).toFixed(1)}%`
     if (er.ratio !== null && er.ratio >= NOTABLE_RISE) out.push({ tone: 'bad', figure: pct(errorRate(cur)), label: t('Error rate, up'), detail: t('Was {rate} before.', { rate: pct(errorRate(p)) }) })
   }
-
-  if (cur.rejected > 0) out.push({ tone: 'warn', figure: whole(cur.rejected), label: cur.rejected === 1 ? t('Call blocked') : t('Calls blocked'), detail: t('By a spending limit or a rule.') })
 
   const base = cur.spendWithoutRuleChecks
   const share = (v: number) => `${Math.round((v / base) * 100)}%`
@@ -79,13 +75,15 @@ export function highlights(o: Overview, spanMs: number): Highlight[] {
   }
   const topNs = o.topNamespaces[0]
   if (base > 0 && topNs && topNs.spend / base >= NOTABLE_SHARE) {
-    out.push({ tone: 'info', figure: share(topNs.spend), label: t('Of spend in one app'), detail: topNs.namespace })
+    out.push({ tone: 'info', figure: share(topNs.spend), label: t('Of spend in one app'), detail: appLabel(topNs.namespace) })
   }
 
   const worst = [...o.providers].sort((a, b) => b.failedAttempts - a.failedAttempts)[0]
   if (worst && worst.failedAttempts > 0) {
     const label = worst.failedAttempts === 1 ? t('Failed try at {provider}', { provider: worst.provider }) : t('Failed tries at {provider}', { provider: worst.provider })
-    const detail = cur.fallbacks === 1 ? t('{n} call switched to a backup model.', { n: whole(cur.fallbacks) }) : t('{n} calls switched to a backup model.', { n: whole(cur.fallbacks) })
+    // Not "N calls switched to a backup model": the Backup rate figure right above already says that
+    // (council round 11, finding 5). This detail is its own fact, not shown above the fold elsewhere.
+    const detail = t('{rate} of tries at {provider} failed.', { rate: pct(worst.attemptFailureRate), provider: worst.provider })
     out.push({ tone: 'info', figure: whole(worst.failedAttempts), label, detail })
   }
   return out.slice(0, 4)

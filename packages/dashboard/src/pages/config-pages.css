@@ -50,6 +50,9 @@
 }
 @media (max-width: 480px) {
   .cfg .field-pair { grid-template-columns: minmax(0, 1fr); }
+  /* a long label and a long value never fit one row here; stack them instead of forcing a ragged wrap */
+  .cfg .kv-row { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .cfg .kv-row .v { text-align: left; }
 }
 
 /* a switch in a table cell sits on the text line beside it */

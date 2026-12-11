@@ -137,6 +137,22 @@ export default {
   'Use the quality score feed': '품질 점수 피드 사용',
   'Take quality scores from a public benchmark': '공개 벤치마크에서 품질 점수 가져오기',
   'Without it, scores are estimated from the price. An OpenRouter key is needed. Scores you set by hand are never replaced.': '사용하지 않으면 점수는 가격으로 추정합니다. OpenRouter 키가 필요합니다. 직접 설정한 점수는 바뀌지 않습니다.',
+  // round 11: status, scores and feed/sync text matched to VOCABULARY.md ("allowed", "benchmark",
+  // "model list update"), and sync failures became one sentence with no colon
+  'Allowed': '허용됨',
+  ' (benchmark)': ' (벤치마크)',
+  'Quality and speed are scored 0 to 100. (benchmark) means a public benchmark scored it, (you) means you typed the number by hand, no mark means the gateway estimated it from the price.': '품질과 속도는 0에서 100으로 채점됩니다. (벤치마크)는 공개 벤치마크에서 채점한 점수, (직접 설정)은 직접 입력한 점수, 표시가 없으면 게이트웨이가 가격으로 추정한 점수입니다.',
+  'On. The next model list update takes quality scores from the benchmark.': '켜짐. 다음 모델 목록 업데이트부터 벤치마크에서 품질 점수를 가져옵니다.',
+  'Off. Quality scores go back to estimates at the next model list update.': '꺼짐. 다음 모델 목록 업데이트부터 품질 점수가 다시 추정값으로 돌아갑니다.',
+  '{provider} failed.': '{provider}이(가) 실패했습니다.',
+  '{provider} rejected the key.': '{provider}이(가) 키를 거부했습니다.',
+  '{provider} is too busy. Try again soon.': '{provider}에 요청이 많습니다. 잠시 후 다시 시도하세요.',
+  'No answer from {provider}.': '{provider}에서 응답이 없습니다.',
+  // round 11: a provider's auto-approve state, shown when no provider is filtered
+  'New {provider} models are allowed automatically.': '{provider}의 새 모델은 자동으로 허용됩니다.',
+  'New {provider} models wait for you to allow them.': '{provider}의 새 모델은 허용을 기다립니다.',
+  // round 11, from r11-pages.md finding 3: no colon joining two halves of a sentence
+  'This model is free. Both prices are 0, so its calls are not charged.': '무료 모델입니다. 두 가격이 모두 0이라 호출에 비용이 청구되지 않습니다.',
   // thresholds panel
   'Saved. Fast and cheap needs speed {cheapSpeed}. Fast and smart needs speed {smartSpeed} and quality {smartQuality}.': '저장했습니다. Fast and cheap은 속도 {cheapSpeed} 이상이 필요합니다. Fast and smart는 속도 {smartSpeed} 이상, 품질 {smartQuality} 이상이 필요합니다.',
   'Model choice thresholds': '모델 선택 기준값',
@@ -209,4 +225,18 @@ export default {
   'Updates': '업데이트',
   '{added} added, {updated} updated, {retired} retired': '{added}개 추가, {updated}개 업데이트, {retired}개 종료',
   'Reads up to {n} tokens': '최대 {n} 토큰 읽기',
+  // page finding, no tier alarm repeat (the Tiers tab banner and pill already cover it)
+  '{n} model choices. Each one picks from your allowed models.': '모델 선택은 {n}개입니다. 각각 허용된 모델 중에서 고릅니다.',
+  // the old Updates tab, folded into the Model list tab
+  'Loading the last update.': '마지막 업데이트를 불러오는 중입니다.',
+  'The model list has not been updated yet. It updates every 6 hours by itself, or press Update now.': '모델 목록이 아직 업데이트되지 않았습니다. 6시간마다 자동으로 업데이트되며, 지금 업데이트를 눌러 바로 실행할 수도 있습니다.',
+  'List updated {time} from {providers}. It updates every 6 hours.': '{time}에 {providers}에서 모델 목록을 업데이트했습니다. 6시간마다 자동으로 업데이트됩니다.',
+  'Allow new models from {provider} automatically': '{provider}의 새 모델을 자동으로 허용',
+  // tiers tab: the thresholds link, and the hand-set tag in place of the old "Set by" column
+  'How Fast and cheap and Fast and smart pick a model': 'Fast and cheap과 Fast and smart가 모델을 선택하는 방법',
+  'Set by hand': '직접 설정함',
+  // thresholds panel: read-only view for a non-admin, and the quality score feed moved in from Sync
+  'Only an admin can change these numbers.': '관리자만 이 숫자를 변경할 수 있습니다.',
+  'No OpenRouter key yet.': '아직 OpenRouter 키가 없습니다.',
+  "Change for {provider}": "{provider} 설정 바꾸기",
 } satisfies Record<string, string>

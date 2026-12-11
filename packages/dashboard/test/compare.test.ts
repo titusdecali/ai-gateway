@@ -39,39 +39,29 @@ describe('spanText', () => {
 })
 
 describe('highlights', () => {
-  it('calls out a spend rise with both numbers', () => {
-    const h = highlights(overview({ totals: totals({ spend: 13, spendWithoutRuleChecks: 13 }), previous: { from: 0, to: 0, totals: totals({ spend: 10 }), series: [] } }), 30 * DAY)
-    expect(h[0]).toEqual({ tone: 'warn', figure: '+30%', label: 'Spend above the previous 30 days', detail: '$13.00 against $10.00' })
-  })
+  // Spend and blocked calls no longer get a card: the headline above already shows both.
   it('says nothing about a small move', () => {
-    const h = highlights(overview({ totals: totals({ spend: 10.5 }), previous: { from: 0, to: 0, totals: totals({ spend: 10 }), series: [] } }), 30 * DAY)
+    const h = highlights(overview({ totals: totals({ spend: 10.5 }), previous: { from: 0, to: 0, totals: totals({ spend: 10 }), series: [] } }))
     expect(h).toEqual([])
-  })
-  it('calls out a spend fall as good', () => {
-    const h = highlights(overview({ totals: totals({ spend: 5 }), previous: { from: 0, to: 0, totals: totals({ spend: 10 }), series: [] } }), 7 * DAY)
-    expect(h[0]).toEqual({ tone: 'good', figure: '-50%', label: 'Spend below the previous 7 days', detail: '$5.00 against $10.00' })
-  })
-  it('says spend is new when the previous range had none', () => {
-    const h = highlights(overview({ totals: totals({ spend: 5 }) }), 7 * DAY)
-    expect(h[0]).toEqual({ tone: 'info', figure: '$5.00', label: 'Spend, new', detail: 'Nothing was spent in the previous 7 days.' })
   })
   it('compares error rates only with enough calls', () => {
     const prev = { from: 0, to: 0, series: [], totals: totals({ calls: 100, errors: 1 }) }
-    expect(highlights(overview({ totals: totals({ calls: 100, errors: 5 }), previous: prev }), DAY))
+    expect(highlights(overview({ totals: totals({ calls: 100, errors: 5 }), previous: prev })))
       .toContainEqual({ tone: 'bad', figure: '5.0%', label: 'Error rate, up', detail: 'Was 1.0% before.' })
-    expect(highlights(overview({ totals: totals({ calls: 10, errors: 5 }), previous: prev }), DAY)).toEqual([])
+    expect(highlights(overview({ totals: totals({ calls: 10, errors: 5 }), previous: prev }))).toEqual([])
   })
-  it('names rejected calls and a model with most of the spend, and keeps at most four cards', () => {
+  it('names a model and an app with most of the spend, and a provider with failed tries', () => {
     const h = highlights(overview({
       totals: totals({ spend: 20, spendWithoutRuleChecks: 20, calls: 200, errors: 9, rejected: 1, fallbacks: 3 }),
       topModels: [{ model: 'anthropic/claude-sonnet-4-5', spend: 15, calls: 10 }],
       topNamespaces: [{ namespace: 'eng', spend: 18, calls: 10 }],
-      providers: [{ provider: 'anthropic', calls: 1, errors: 0, fallbacks: 0, errorRate: 0, fallbackRate: 0, failedAttempts: 2, attemptFailureRate: 0 }],
+      providers: [{ provider: 'anthropic', calls: 1, errors: 0, fallbacks: 0, errorRate: 0, fallbackRate: 0, failedAttempts: 2, attemptFailureRate: 0.021 }],
       previous: { from: 0, to: 0, totals: totals({ spend: 10, calls: 200, errors: 2 }), series: [] },
-    }), 30 * DAY)
+    }))
     expect(h).toHaveLength(4)
-    expect(h).toContainEqual({ tone: 'warn', figure: '1', label: 'Call blocked', detail: 'By a spending limit or a rule.' })
     expect(h).toContainEqual({ tone: 'info', figure: '75%', label: 'Of spend on one model', detail: 'anthropic/claude-sonnet-4-5' })
+    expect(h).toContainEqual({ tone: 'info', figure: '90%', label: 'Of spend in one app', detail: 'eng' })
+    expect(h).toContainEqual({ tone: 'info', figure: '2', label: 'Failed tries at anthropic', detail: '2.1% of tries at anthropic failed.' })
   })
 })
 

@@ -120,6 +120,7 @@ const metadata = computed(() => {
     </div>
     <template v-else-if="row">
       <p class="summary" :class="row.status">{{ summary }}</p>
+      <RouterLink v-if="row.error_code === 'budget_exceeded'" class="card-link" to="/alerts">{{ t('See spending limits') }}</RouterLink>
 
       <section aria-labelledby="attempts-title">
         <h3 id="attempts-title">{{ t('Tries') }}</h3>
@@ -144,11 +145,14 @@ const metadata = computed(() => {
       </section>
 
       <section aria-labelledby="fields-title">
-        <h3 id="fields-title">{{ t('Fields') }}</h3>
+        <h3 id="fields-title">{{ t('Details') }}</h3>
         <dl class="kv">
           <template v-for="[k, v] in fields" :key="k">
             <dt>{{ k }}</dt><dd :class="{ dash: v === DASH }">{{ v }}</dd>
           </template>
+        </dl>
+        <h4 class="sub-heading">{{ t('For support') }}</h4>
+        <dl class="kv">
           <dt>{{ t('Request id') }}</dt>
           <dd class="with-copy">
             <span v-if="row.request_id" class="mono">{{ row.request_id }}</span><span v-else class="dash">{{ DASH }}</span>
@@ -175,6 +179,7 @@ const metadata = computed(() => {
 <style scoped>
 section { display: grid; gap: 10px; }
 h3 { font-size: var(--fs-body); font-weight: 600; }
+.sub-heading { color: var(--muted); font-size: var(--fs-small); font-weight: 600; }
 .summary { font-size: var(--fs-section); line-height: 24px; }
 .attempt-errors { display: grid; gap: 6px; color: var(--muted); font-size: var(--fs-small); line-height: 18px; }
 .attempt-errors li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; }

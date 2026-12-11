@@ -138,4 +138,19 @@ export default {
   '{n} tries': '시도 {n}회',
   '{n} call': '호출 {n}건',
   '{n} calls': '호출 {n}건',
+  // status marks: blocked now names the reason
+  'blocked: spending limit': '차단됨: 지출 한도',
+  'blocked: rule': '차단됨: 규칙',
+  // detail panel: "Fields" renamed to "Details"; the two ids moved under "For support"
+  'Details': '세부 정보',
+  'For support': '고객 지원용',
+  // call sentences, reworded to drop the mid-sentence colon
+  '{model} was still answering when the caller left.': '응답이 끝나기 전에 호출자가 연결을 끊었습니다 ({model}).',
+  'The caller left before the answer ended.': '응답이 끝나기 전에 호출자가 연결을 끊었습니다.',
+  'This call was blocked before it reached a model, because {reason}.': '이 호출은 {reason} 때문에 모델에 요청하기 전에 차단되었습니다.',
+  'The one model it tried failed.': '시도한 모델 1개가 실패했습니다.',
+  'All {n} models it tried failed.': '시도한 모델 {n}개가 모두 실패했습니다.',
+  'This call failed because {reason}.': '이 호출은 {reason} 때문에 실패했습니다.',
+  "Tokens are units of text a model reads and writes. They are not the access keys on the Access page.": "토큰은 모델이 읽고 쓰는 텍스트 단위입니다. 접근 페이지의 액세스 키와는 다릅니다.",
+  "See spending limits": "지출 한도 보기",
 } satisfies Record<string, string>

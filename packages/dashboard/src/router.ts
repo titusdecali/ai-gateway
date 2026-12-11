@@ -18,18 +18,20 @@ declare module 'vue-router' {
 export const routes: RouteRecordRaw[] = [
   { path: '/signin', name: 'signin', component: () => import('./pages/SignIn.vue'), meta: { title: 'Sign in', public: true } },
   { path: '/setup', name: 'setup', component: () => import('./pages/Setup.vue'), meta: { title: 'Set up', public: true } },
-  // Overview and logs. First in the list, so an admin or a viewer lands on the overview.
-  { path: '/overview', name: 'overview', component: () => import('./pages/Overview.vue'), meta: { title: 'Overview', nav: { label: 'Overview', icon: 'M3 13.5h10M4.5 11V8M8 11V3.5M11.5 11V6', roles: ['admin', 'viewer'] } } },
-  { path: '/logs', name: 'logs', component: () => import('./pages/Logs.vue'), meta: { title: 'Logs', nav: { label: 'Logs', icon: 'M3 4h10M3 8h10M3 12h6', roles: ['admin', 'viewer'] } } },
+  // Overview and calls. First in the list, so an admin or a viewer lands on the overview.
+  // Grouped in the sidebar: "Watch" for the daily screens, "Set up" for the ones a person visits rarely.
+  { path: '/overview', name: 'overview', component: () => import('./pages/Overview.vue'), meta: { title: 'Overview', nav: { label: 'Overview', icon: 'M3 13.5h10M4.5 11V8M8 11V3.5M11.5 11V6', group: 'Watch', roles: ['admin', 'viewer'] } } },
+  // The path stays /logs (bookmarks and alert email links keep working); only the name on screen changed to "Calls".
+  { path: '/logs', name: 'logs', component: () => import('./pages/Logs.vue'), meta: { title: 'Calls', nav: { label: 'Calls', icon: 'M3 4h10M3 8h10M3 12h6', group: 'Watch', roles: ['admin', 'viewer'] } } },
   // The page `gw login` opens. Signed in, any role; not in the sidebar.
   { path: '/cli', name: 'cli', component: () => import('./pages/CliApprove.vue'), meta: { title: 'Approve a terminal sign-in' } },
   // Models and access. An engineer sees both pages and can change nothing on Models. Only Tokens is theirs on Access.
-  { path: '/models', name: 'models', component: () => import('./pages/Models.vue'), meta: { title: 'Models', nav: { label: 'Models', icon: 'M8 1.8l5.2 3v6.4L8 14.2l-5.2-3V4.8zM8 8L2.9 4.9M8 8l5.1-3.1M8 8v6.1', roles: ['admin', 'engineer'] } } },
-  { path: '/access', name: 'access', component: () => import('./pages/Access.vue'), meta: { title: 'Access', nav: { label: 'Access', icon: 'M10.5 6a2.5 2.5 0 1 1-2.2-2.5A2.5 2.5 0 0 1 10.5 6zM2.5 13.5c.4-2.2 2.2-3.5 4.7-3.5h1.1c2.5 0 4.3 1.3 4.7 3.5M13 4.5v3M14.5 6h-3', roles: ['admin', 'engineer'] } } },
+  { path: '/models', name: 'models', component: () => import('./pages/Models.vue'), meta: { title: 'Models', nav: { label: 'Models', icon: 'M8 1.8l5.2 3v6.4L8 14.2l-5.2-3V4.8zM8 8L2.9 4.9M8 8l5.1-3.1M8 8v6.1', group: 'Set up', roles: ['admin', 'engineer'] } } },
+  { path: '/access', name: 'access', component: () => import('./pages/Access.vue'), meta: { title: 'Access', nav: { label: 'Access', icon: 'M10.5 6a2.5 2.5 0 1 1-2.2-2.5A2.5 2.5 0 0 1 10.5 6zM2.5 13.5c.4-2.2 2.2-3.5 4.7-3.5h1.1c2.5 0 4.3 1.3 4.7 3.5M13 4.5v3M14.5 6h-3', group: 'Set up', roles: ['admin', 'engineer'] } } },
   // Alerts, rules, settings.
-  { path: '/alerts', name: 'alerts', component: () => import('./pages/Alerts.vue'), meta: { title: 'Alerts', nav: { label: 'Alerts', icon: 'M8 2.5A3.5 3.5 0 0 0 4.5 6v2.5L3 11h10l-1.5-2.5V6A3.5 3.5 0 0 0 8 2.5zM6.5 13a1.5 1.5 0 0 0 3 0', roles: ['admin'] } } },
-  { path: '/rules', name: 'rules', component: () => import('./pages/Rules.vue'), meta: { title: 'Rules', nav: { label: 'Rules', icon: 'M8 2l5 2v4c0 3-2.2 5.2-5 6-2.8-.8-5-3-5-6V4z', roles: ['admin'] } } },
-  { path: '/settings', name: 'settings', component: () => import('./pages/Settings.vue'), meta: { title: 'Settings', nav: { label: 'Settings', icon: 'M3 4h6M12 4h1M3 8h1M7 8h6M3 12h7M10.5 2.5v3M5.5 6.5v3M11.5 10.5v3' } } },
+  { path: '/alerts', name: 'alerts', component: () => import('./pages/Alerts.vue'), meta: { title: 'Alerts', nav: { label: 'Alerts', icon: 'M8 2.5A3.5 3.5 0 0 0 4.5 6v2.5L3 11h10l-1.5-2.5V6A3.5 3.5 0 0 0 8 2.5zM6.5 13a1.5 1.5 0 0 0 3 0', group: 'Watch', roles: ['admin', 'viewer', 'engineer'] } } },
+  { path: '/rules', name: 'rules', component: () => import('./pages/Rules.vue'), meta: { title: 'Rules', nav: { label: 'Rules', icon: 'M8 2l5 2v4c0 3-2.2 5.2-5 6-2.8-.8-5-3-5-6V4z', group: 'Set up', roles: ['admin'] } } },
+  { path: '/settings', name: 'settings', component: () => import('./pages/Settings.vue'), meta: { title: 'Settings', nav: { label: 'Settings', icon: 'M3 4h6M12 4h1M3 8h1M7 8h6M3 12h7M10.5 2.5v3M5.5 6.5v3M11.5 10.5v3', group: 'Set up' } } },
   { path: '/', name: 'home', component: { render: () => null } },
   { path: '/:rest(.*)*', redirect: '/' },
 ]

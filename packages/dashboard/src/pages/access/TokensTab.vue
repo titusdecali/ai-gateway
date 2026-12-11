@@ -6,6 +6,7 @@ import GwButton from '../../components/GwButton.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
 import { DASH, money, shortTime } from '../../format'
 import { tierName } from '../../models-logic'
+import { limitText, type AlertRule } from '../../alert-text'
 import { namespaceListText } from '../../token-form'
 import { useLoad } from '../../use-load'
 import TokenDetail from './TokenDetail.vue'
@@ -23,6 +24,11 @@ const tokens = useLoad(() => api<Page<GatewayToken>>('/tokens', { query: { limit
 const users = useLoad(() => (isAdmin.value ? api<Page<User>>('/users', { query: { limit: 200 } }) : Promise.resolve({ items: [], nextCursor: null } as Page<User>)))
 const namespaces = useLoad(() => (isAdmin.value ? api<Page<Namespace>>('/namespaces', { query: { limit: 200 } }) : Promise.resolve({ items: [], nextCursor: null } as Page<Namespace>)))
 const me = useLoad(() => (isAdmin.value ? Promise.resolve(null) : api<{ grant: Grant | null }>('/me')))
+// Spending limits also live on the Alerts page as rules. The column shows those too, so the two pages
+// agree. Every role tries to load them; a role the gateway still refuses gets an empty list here
+// (useLoad keeps an ApiError quiet in error.value, not thrown), and the column falls back to the
+// key's own daily/monthly fields.
+const rules = useLoad(() => api<{ rules: AlertRule[] }>('/alert-rules'))
 
 const nameOf = computed(() => new Map((users.data.value?.items ?? []).map((u) => [u.id, u.name])))
 const now = Date.now()
@@ -39,8 +45,21 @@ function who(tok: GatewayToken): string {
   return t('{agent}, owned by {owner}', { agent: tok.actor_id, owner })
 }
 
+/** Spending-limit rules from the Alerts page that cover every call this key makes. A rule on one app is left out. */
+function ruleCaps(tok: GatewayToken): AlertRule[] {
+  return (rules.data.value?.rules ?? []).filter((r) => r.enabled && r.kind === 'cap' && (
+    r.scopeType === 'all'
+    || (r.scopeType === 'actor' && (r.scopeValue === '*' || r.scopeValue === tok.actor_id))
+    || (r.scopeType === 'owner' && tok.owner_id !== null && (r.scopeValue === '*' || r.scopeValue === tok.owner_id))
+    || (r.scopeType === 'namespace' && r.scopeValue === '*')))
+}
+
 function caps(tok: GatewayToken): string {
-  const parts = [tok.daily_cap_usd !== null ? t('{amount} a day', { amount: money(tok.daily_cap_usd) }) : '', tok.monthly_cap_usd !== null ? t('{amount} a month', { amount: money(tok.monthly_cap_usd) }) : ''].filter(Boolean)
+  const parts = [
+    tok.daily_cap_usd !== null ? t('{amount} a day', { amount: money(tok.daily_cap_usd) }) : '',
+    tok.monthly_cap_usd !== null ? t('{amount} a month', { amount: money(tok.monthly_cap_usd) }) : '',
+    ...ruleCaps(tok).map((r) => limitText(r.metric, r.threshold, r.window)),
+  ].filter(Boolean)
   return parts.length ? parts.join(', ') : t('No spending limit')
 }
 
@@ -89,14 +108,16 @@ const anyNoLimit = computed(() => rows.value.some((r) => r.state === 'Active' &&
       </p>
       <GwButton variant="primary" :disabled="!canMake" @click="onNew">{{ t('New access key') }}</GwButton>
     </div>
-    <p class="muted intro">{{ t('Each app or person that calls the gateway needs one of these. Set a spending limit on each one to limit what it can cost.') }}</p>
-    <p v-if="anyNoLimit" class="notice" role="status">{{ t('No app has a spending limit. Any of them can spend without limit.') }}</p>
+    <p v-if="anyNoLimit" class="notice" role="status">
+      {{ t('Some access keys have no spending limit, so they can spend without limit.') }}
+      <RouterLink v-if="isAdmin" class="card-link" to="/alerts">{{ t('Set a spending limit') }}</RouterLink>
+    </p>
     <p v-if="!isAdmin && me.data.value?.grant" class="panel grant-panel">
-      <strong>{{ t('Your grant.') }}</strong>
+      <strong>{{ t('What your access keys may use.') }}</strong>
       {{ t('Your own access keys may use {namespaces}, {tiers}, and last up to {hours} hours.', { namespaces: namespaceListText(me.data.value.grant.allowedNamespaces), tiers: me.data.value.grant.allowedTiers ? t('the model choices {tiers}', { tiers: me.data.value.grant.allowedTiers.map(tierName).join(', ') }) : t('every model choice'), hours: me.data.value.grant.maxTtlHours }) }}
     </p>
     <p v-if="!isAdmin && !me.loading.value && !canMake" class="notice" role="status">
-      {{ t('You have no access key grant yet, so you cannot make an access key. Ask an admin to set which apps you may use.') }}
+      {{ t('You cannot make an access key yet. Ask an admin to set which apps you may use.') }}
     </p>
 
     <GwTable
@@ -116,18 +137,24 @@ const anyNoLimit = computed(() => rows.value.some((r) => r.state === 'Active' &&
       </template>
     </GwTable>
 
-    <div class="cli-note">
-      <h2>{{ t('Prefer the terminal?') }}</h2>
+    <details class="cli-note">
+      <summary>{{ t('For engineers: make keys from the terminal') }}</summary>
       <p class="muted">{{ gwNote[0] }}<span class="mono">gw</span>{{ gwNote[1] }}</p>
       <pre class="code-block" tabindex="0" :aria-label="t('Three gw commands')">gw login --url {{ origin }}
 gw token --namespace 'billing.*' --ttl 8h
 gw models</pre>
-    </div>
+    </details>
 
     <TokenPanel
       :open="creating" :ctx="ctx" :users="users.data.value?.items ?? []" :known-namespaces="(namespaces.data.value?.items ?? []).map((n) => n.name)"
       :grant="me.data.value?.grant ?? null" @close="onNewClose" @created="onCreated"
     />
-    <TokenDetail :token="open" :who="open ? who(open) : ''" @close="onDetailClose" @revoked="onRevoked" />
+    <TokenDetail :token="open" :who="open ? who(open) : ''" :caps-text="open ? caps(open) : ''" @close="onDetailClose" @revoked="onRevoked" />
   </section>
 </template>
+
+<style scoped>
+/* a closed disclosure reads as a quiet link, open ones give the code room to breathe */
+.cli-note summary { cursor: pointer; color: var(--muted); }
+.cli-note[open] summary { margin-bottom: 8px; }
+</style>

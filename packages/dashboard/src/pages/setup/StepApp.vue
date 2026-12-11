@@ -2,7 +2,7 @@
 import { t } from '../../i18n'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, ApiError, runCall, type GatewayToken, type Namespace, type NewGatewayToken, type RunAnswer, type User } from '../../api'
+import { api, ApiError, runCall, type GatewayToken, type Namespace, type NewGatewayToken, type RunAnswer, type User, TIERS } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwCopy from '../../components/GwCopy.vue'
 import GwField from '../../components/GwField.vue'
@@ -19,6 +19,8 @@ const router = useRouter()
 
 // The cheapest model that works is enough to prove the setup. The developer picks later.
 const TEST_TIER = 'cheapest'
+/** The default name is there to replace, so focusing the field selects it. */
+function onNameFocus(e: FocusEvent) { (e.target as HTMLInputElement).select() }
 // Namespace names allow lowercase letters, digits and dashes. Longer names are cut here.
 const MAX_SLUG = 60
 
@@ -140,10 +142,10 @@ onBeforeUnmount(() => { token.value = null })
   <div class="step-form wide app-step">
     <template v-if="!token">
       <p v-if="resumed" class="lead">{{ t('You started the app {app} earlier. Its access key was shown only once, so this makes a new one.', { app: resumedName ?? '' }) }}</p>
-      <p v-else class="lead">{{ t('An app is anything that will use AI through this gateway, such as a chat on your website or a script. Each app gets its own access key, so you can see what each one costs.') }}</p>
+      <p v-else class="lead">{{ t('An app is anything that will use AI through this gateway, such as a chat on your website or a script. The gateway counts the calls and cost of each app apart.') }}</p>
       <form class="step-form" novalidate @submit.prevent="onCreate">
         <GwField v-if="!resumed" v-slot="{ id, describedBy, invalid }" :label="t('App name')" :hint="t('You can add more apps later.')" :error="createError">
-          <input :id="id" v-model="appName" class="input" type="text" autocomplete="off" maxlength="100" required :aria-describedby="describedBy" :aria-invalid="invalid">
+          <input :id="id" v-model="appName" class="input" type="text" autocomplete="off" maxlength="100" required :aria-describedby="describedBy" :aria-invalid="invalid" @focus="onNameFocus">
         </GwField>
         <div class="actions">
           <GwButton variant="primary" type="submit" :busy="creating">{{ resumed ? t('Make a new access key') : t('Create app') }}</GwButton>
@@ -188,6 +190,7 @@ onBeforeUnmount(() => { token.value = null })
             <GwCopy :text="code" :label="t('Copy code')" />
           </div>
           <pre><code>{{ code }}</code></pre>
+          <p class="muted note">{{ t('The {tier} value is the model choice. It can be {list}. The Models page shows the model each one uses.', { tier: 'tier', list: TIERS.join(', ') }) }}</p>
           <p v-if="lang !== 'curl'" class="muted note">{{ t('Set GW_TOKEN to the access key above. Any OpenAI-compatible client works. The gateway reads the app name and the model choice from the headers.') }}</p>
         </div>
       </details>

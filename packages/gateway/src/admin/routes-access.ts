@@ -4,7 +4,7 @@ import { TIERS } from '../catalog/tiers'
 import type { Deps } from '../pipeline'
 import {
   createAdminToken, createKey, createNamespace, createOwnToken, createUser, deleteKey, deleteNamespace, drainKey, getGrant, listKeys, listNamespaces,
-  listTokens, listUsers, MAX_TOKEN_HOURS, readPage, retireKey, revokeToken, setGrant, updateNamespace, updateUser,
+  listTokens, listUsers, MAX_TOKEN_HOURS, readNamespacesFrom, readPage, retireKey, revokeToken, setGrant, updateNamespace, updateUser,
 } from './access'
 import type { AdminApp } from './app'
 import { normalizeEmail, readBody, requireRole } from './session'
@@ -63,7 +63,10 @@ export const accessRoutes = (deps: Deps) => (app: AdminApp): void => {
   })
 
   // ---- namespaces
-  app.get('/namespaces', admin, async (c) => c.json(await listNamespaces(deps.db, deps.now(), page(c))))
+  app.get('/namespaces', admin, async (c) => {
+    const now = deps.now()
+    return c.json(await listNamespaces(deps.db, now, { ...page(c), from: readNamespacesFrom(c.req.query('from'), now) }))
+  })
   app.post('/namespaces', admin, async (c) => {
     const body = await readBody(c, z.strictObject({ name: z.string().max(200) }))
     return c.json(await createNamespace(deps.db, body.name, deps.now()), 201)

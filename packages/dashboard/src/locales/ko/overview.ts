@@ -148,4 +148,21 @@ export default {
 
   // counted words not in shell.ts
   '{n} rule check': '규칙 검사 {n}건',
+  "About coding tools on team laptops": "팀 노트북의 코딩 도구 정보",
+  "Coding tools on team laptops": "팀 노트북의 코딩 도구",
+  "Not part of the spend above": "위 지출에 포함되지 않음",
+
+  // council round 10
+  '{n} switched to a backup model': '백업 모델로 전환 {n}건',
+  'More: failures, providers, agents': '더보기: 실패, 제공업체, 에이전트',
+  'Tokens are units of text a model reads and writes. They are not the access keys on the Access page.': '토큰은 모델이 읽고 쓰는 텍스트 단위입니다. 접근 키 페이지의 접근 키와는 다릅니다.',
+  'This range': '이 기간',
+  'Previous range': '직전 기간',
+
+  // council round 11
+  'Show failures, providers and agents': '실패, 제공업체, 에이전트 보기',
+  'Hide failures, providers and agents': '실패, 제공업체, 에이전트 숨기기',
+  '{rate} of tries at {provider} failed.': '{provider} 시도 중 {rate}가 실패했습니다.',
+  'For engineers: how laptops report': '엔지니어용: 노트북이 보고하는 방법',
+  "Reports written by a model come from the \"Generate report\" button on this page. Each report is a paid call, so it is counted here like an app.": "모델이 작성하는 리포트는 이 페이지의 \"리포트 생성\" 버튼에서 나옵니다. 리포트마다 비용이 드는 호출이라 앱처럼 여기에 집계됩니다.",
 } satisfies Record<string, string>

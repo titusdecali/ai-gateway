@@ -20,7 +20,7 @@ const PRICE_SOURCE_TEXT: Record<string, string> = { admin: 'Set by you', provide
 const sourceText = (s: string) => t(SOURCE_TEXT[s] ?? s)
 const priceSourceText = (s: string) => t(PRICE_SOURCE_TEXT[s] ?? s)
 
-const STATUS_LABEL: Record<string, string> = { active: 'Active', pending: 'Not allowed', retired: 'Retired' }
+const STATUS_LABEL: Record<string, string> = { active: 'Allowed', pending: 'Not allowed', retired: 'Retired' }
 const statusLabel = (s: string) => t(STATUS_LABEL[s] ?? s)
 
 const quality = ref('')
@@ -163,7 +163,7 @@ function onClose() { emit('close') }
           <div class="form-actions"><GwButton variant="outline" type="submit" :busy="busy === 'price'">{{ t('Save price') }}</GwButton></div>
         </form>
         <p v-else class="num">{{ t('{input} in, {output} out, cached {cached}.', { input: perMillion(model.inputPrice), output: perMillion(model.outputPrice), cached: model.cachedInputPrice === null ? DASH : perMillion(model.cachedInputPrice) }) }}</p>
-        <p v-if="model.isFree && !priceWarning" class="muted">{{ t('This model is free: both prices are 0, and its calls are not charged.') }}</p>
+        <p v-if="model.isFree && !priceWarning" class="muted">{{ t('This model is free. Both prices are 0, so its calls are not charged.') }}</p>
       </section>
     </template>
   </GwPanel>

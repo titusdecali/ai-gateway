@@ -99,6 +99,7 @@ function pageOf(c: Context): { limit: number; cursor: { time: number; id: string
  * `sources` replaces the real provider model lists. Tests pass fake ones.
  */
 export function configRoutes(deps: Deps, sources?: Record<string, CatalogSource>) {
+  const viewer = requireRole(deps, 'viewer')
   const engineer = requireRole(deps, 'engineer')
   const admin = requireRole(deps, 'admin')
 
@@ -206,8 +207,10 @@ export function configRoutes(deps: Deps, sources?: Record<string, CatalogSource>
       return c.json({ ok: true, feed: body.feed, attribution })
     })
 
-    // Alerts
-    app.get('/alert-rules', admin, async (c) => {
+    // Alerts. Reading is open to viewer and engineer, so a finance manager or an engineer can see
+    // what will email or block them; only admin may write. Neither route's fields hold a secret or
+    // a token, so nothing needs to be stripped for the lower roles.
+    app.get('/alert-rules', viewer, async (c) => {
       const rows = await deps.db.selectFrom('alert_rules').selectAll().orderBy('created_at').orderBy('id').execute()
       return c.json({ rules: rows.map(alertRuleOut) })
     })
@@ -228,7 +231,7 @@ export function configRoutes(deps: Deps, sources?: Record<string, CatalogSource>
       return c.json({ ok: true })
     })
 
-    app.get('/alert-events', admin, async (c) => {
+    app.get('/alert-events', viewer, async (c) => {
       const { limit, cursor } = pageOf(c)
       let q = deps.db.selectFrom('alert_events').selectAll()
       if (cursor) q = q.where((eb) => eb.or([eb('time', '<', cursor.time), eb.and([eb('time', '=', cursor.time), eb('id', '<', cursor.id)])]))

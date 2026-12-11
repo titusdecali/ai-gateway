@@ -8,6 +8,7 @@ import { NAMESPACE_PATTERN } from '../envelope'
 import { fail } from '../errors'
 import type { Deps } from '../pipeline'
 import { isReservedNamespace } from '../rules/admin'
+import { COUNTED_STATUSES, windowStart } from '../spend'
 import { createToken, isValidNamespacePattern, namespaceAllowed, type NewToken } from '../tokens'
 import { encryptSecret, type MasterKey } from '../vault'
 import { safeList } from './app'
@@ -130,18 +131,48 @@ const publicNamespace = (n: { name: string; created_at: number; log_text: number
   name: n.name, created_at: n.created_at, log_text: n.log_text === 1, text_retention_days: n.text_retention_days,
 })
 
-/** Namespaces by name, each with its calls and spend over the last 30 days. */
-export async function listNamespaces(db: Db, now: number, p: { limit: number; cursor?: string }): Promise<Page<NamespaceOut & { calls: number; spend_usd: number }> > {
+// A `from` older than this is refused (round 12 finding 2). This stands in for the gateway's log
+// retention, which is a per-gateway setting (logs.retention_days, up to 3650): reading it here would
+// add a query to every /namespaces call just to re-derive a bound this flat cap already gives.
+const MAX_FROM_AGE_MS = 400 * DAY_MS
+
+/**
+ * The optional `?from=` query value, in ms. Undefined when not sent, so the caller falls back to
+ * the default 30-day window. Throws on a value that is not a whole number of ms, is in the future,
+ * or reaches back further than MAX_FROM_AGE_MS: the same choice reports.ts's timeParam makes for
+ * "from" and "to" on the Overview and Logs pages, so a bad value is a clear error rather than a
+ * silently different window than the one the caller asked for.
+ */
+export function readNamespacesFrom(raw: string | undefined, now: number): number | undefined {
+  if (raw === undefined || raw === '') return undefined
+  if (!/^\d{1,16}$/.test(raw)) throw new AdminInputError('"from" must be a time in milliseconds.')
+  const from = Number(raw)
+  if (!Number.isFinite(from)) throw new AdminInputError('"from" must be a time in milliseconds.')
+  if (from > now) throw new AdminInputError('"from" must not be in the future.')
+  if (from < now - MAX_FROM_AGE_MS) throw new AdminInputError(`"from" must be within the last ${MAX_FROM_AGE_MS / DAY_MS} days.`)
+  return from
+}
+
+/**
+ * Namespaces by name, each with its calls and spend from `p.from` through now, counting only
+ * COUNTED_STATUSES (a rejected call never reached a provider, so it is not a call or spend, same
+ * as Overview's totals). When `p.from` is left out, the window is the last 30 days: the start of
+ * today (UTC) minus 29 days, through now, the same window Overview's "Last 30 days" preset uses by
+ * default, not a rolling 30 * 24 hours, so the two pages agree.
+ */
+export async function listNamespaces(db: Db, now: number, p: { limit: number; cursor?: string; from?: number }): Promise<Page<NamespaceOut & { calls: number; spend_usd: number }> > {
   let q = db.selectFrom('namespaces').selectAll()
   if (p.cursor) q = q.where('name', '>', p.cursor)
   const rows = await q.orderBy('name').limit(p.limit + 1).execute()
   const shown = rows.slice(0, p.limit)
   const stats = new Map<string, { calls: number; spend: number }>()
+  const from = p.from ?? windowStart(now, 'day') - (NAMESPACE_STATS_DAYS - 1) * DAY_MS
   // D1 binds at most 100 values per statement, so the names go in chunks.
   for (const names of inChunks(shown.map((n) => n.name))) {
     const sums = await db.selectFrom('call_logs')
       .select(['namespace', sql<number>`COUNT(*)`.as('calls'), sql<number>`COALESCE(SUM(cost_usd), 0)`.as('spend')])
-      .where('namespace', 'in', names).where('time', '>=', now - NAMESPACE_STATS_DAYS * DAY_MS)
+      .where('namespace', 'in', names).where('time', '>=', from)
+      .where('status', 'in', COUNTED_STATUSES as ('ok' | 'failed' | 'aborted')[])
       .groupBy('namespace').execute()
     for (const s of sums) if (s.namespace !== null) stats.set(s.namespace, { calls: Number(s.calls), spend: Number(s.spend) })
   }

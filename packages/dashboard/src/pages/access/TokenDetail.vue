@@ -4,13 +4,15 @@ import { ref, watch } from 'vue'
 import { api, ApiError, type GatewayToken } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwPanel from '../../components/GwPanel.vue'
-import { money, shortTime } from '../../format'
+import { shortTime } from '../../format'
 import { tierName } from '../../models-logic'
 import { namespaceListText } from '../../token-form'
 
 // One access key: what it may do, and the way to revoke it. The key value is not here: the gateway
 // shows it once, when it is made, and keeps only a hash.
-const props = defineProps<{ token: GatewayToken | null; who: string }>()
+// capsText comes from the tab's own caps(tok), so this panel never disagrees with the list row for
+// the same key (it used to read only daily_cap_usd/monthly_cap_usd and miss any Alerts-page rule).
+const props = defineProps<{ token: GatewayToken | null; who: string; capsText: string }>()
 const emit = defineEmits<{ close: []; revoked: [] }>()
 
 const confirming = ref(false)
@@ -51,8 +53,15 @@ function onClose() { emit('close') }
         <div><dt>{{ t('Apps') }}</dt><dd>{{ namespaceListText(token.allowed_namespaces) }}</dd></div>
         <div><dt>{{ t('Model choices') }}</dt><dd>{{ token.allowed_tiers ? token.allowed_tiers.map(tierName).join(', ') : t('All model choices') }}</dd></div>
         <div><dt>{{ t('Models') }}</dt><dd>{{ token.allowed_models ? token.allowed_models.join(', ') : t('Any the model choices use') }}</dd></div>
-        <div><dt>{{ t('Daily spending limit') }}</dt><dd class="num">{{ token.daily_cap_usd === null ? t('None') : money(token.daily_cap_usd) }}</dd></div>
-        <div><dt>{{ t('Monthly spending limit') }}</dt><dd class="num">{{ token.monthly_cap_usd === null ? t('None') : money(token.monthly_cap_usd) }}</dd></div>
+        <div>
+          <dt>{{ t('Spending limit') }}</dt>
+          <dd class="num">
+            {{ capsText }}
+            <span class="muted block-text">
+              <RouterLink class="card-link" to="/alerts">{{ t('Spending limits by caller, app or owner also live on the Alerts page.') }}</RouterLink>
+            </span>
+          </dd>
+        </div>
         <div><dt>{{ t('Made') }}</dt><dd class="num">{{ shortTime(token.created_at) }}</dd></div>
         <div><dt>{{ t('Expires') }}</dt><dd class="num">{{ token.expires_at === null ? t('Never') : shortTime(token.expires_at) }}</dd></div>
         <div v-if="token.revoked_at !== null"><dt>{{ t('Revoked') }}</dt><dd class="num">{{ shortTime(token.revoked_at) }}</dd></div>

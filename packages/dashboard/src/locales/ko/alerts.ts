@@ -199,4 +199,45 @@ export default {
   'the owner': '소유자',
   "the agent's owner": '에이전트의 소유자',
   'no one yet': '아직 정하지 않은 받는 사람',
+  "Alerts and spending limits": "알림과 지출 한도",
+  "Alerts, spending limits, and the emails they sent.": "알림, 지출 한도, 그리고 보낸 이메일.",
+  "Edit alert or limit": "알림 또는 한도 편집",
+  "Email is not set up, so this shows only on this page.": "이메일이 설정되지 않아 이 페이지에만 표시됩니다.",
+  "New alert or limit": "새 알림 또는 한도",
+  "No alerts or spending limits yet": "알림이나 지출 한도 없음",
+  "No alerts or spending limits yet. Add one to get an email when spend or calls pass an amount.": "알림이나 지출 한도가 아직 없습니다. 지출이나 호출이 정한 양을 넘을 때 이메일을 받으려면 하나 추가하세요.",
+  "Set up email": "이메일 설정",
+  "The alerts did not load.": "알림을 불러오지 못했습니다.",
+  "Alerts and limits": "알림과 한도",
+  "{n} alert": "알림 {n}개",
+  "{n} alerts": "알림 {n}개",
+
+  // owner scope placeholder, so it matches the other four ("User id" above is no longer used)
+  'owner name': '소유자 이름',
+
+  // "How limits count", plainer wording
+  'Spend is counted from recorded calls. A day runs from 00:00 to 24:00 UTC.': '지출은 기록된 호출을 기준으로 계산합니다. 하루는 UTC 00:00부터 24:00까지입니다.',
+  'Each app or caller gets at most one email an hour.': '앱 또는 호출자별로 이메일은 1시간에 최대 1통까지 보냅니다.',
+
+  // the "Last alerts" breach sentence (alert-text.ts breachText): the window as one word, the time a block lifts, and one whole sentence per kind/metric/scope
+  'hourly': '시간당',
+  'daily': '하루',
+  'monthly': '한 달',
+  '{time} UTC': 'UTC {time}',
+  '{day} {time} UTC': 'UTC {day} {time}',
+  '{name} spent {value}, over its {limit} {windowAdj} limit. Its calls are blocked until {end}.': '{name}의 지출이 {value}로 {windowAdj} 한도 {limit}를 넘었습니다. {end}까지 호출이 차단됩니다.',
+  'Spend reached {value}, over the {limit} {windowAdj} limit. Calls are blocked until {end}.': '지출이 {value}에 달해 {windowAdj} 한도 {limit}를 넘었습니다. {end}까지 호출이 차단됩니다.',
+  '{name} made {value}, over its {limit} {windowAdj} limit. Its calls are blocked until {end}.': '{name}의 호출이 {value}로 {windowAdj} 한도 {limit}를 넘었습니다. {end}까지 호출이 차단됩니다.',
+  'Calls reached {value}, over the {limit} {windowAdj} limit. Calls are blocked until {end}.': '호출이 {value}로 {windowAdj} 한도 {limit}를 넘었습니다. {end}까지 호출이 차단됩니다.',
+  '{name} spent {value}, over its {limit} {windowAdj} alert. Calls go on.': '{name}의 지출이 {value}로 {windowAdj} 알림 기준 {limit}를 넘었습니다. 호출은 계속됩니다.',
+  'Spend reached {value}, over the {limit} {windowAdj} alert. Calls go on.': '지출이 {value}에 달해 {windowAdj} 알림 기준 {limit}를 넘었습니다. 호출은 계속됩니다.',
+  '{name} made {value}, over its {limit} {windowAdj} alert. Calls go on.': '{name}의 호출이 {value}로 {windowAdj} 알림 기준 {limit}를 넘었습니다. 호출은 계속됩니다.',
+  'Calls reached {value}, over the {limit} {windowAdj} alert. Calls go on.': '호출이 {value}로 {windowAdj} 알림 기준 {limit}를 넘었습니다. 호출은 계속됩니다.',
+
+  // r11: viewer and engineer get a read-only page
+  'Only an admin can change these.': '관리자만 이 항목을 변경할 수 있습니다.',
+  'Only an admin can see this.': '관리자만 볼 수 있습니다.',
+  'No alerts or spending limits yet.': '알림이나 지출 한도가 아직 없습니다.',
+  "{on}. The last alert, {time}, was not emailed, because {reason}.": "{on}. 마지막 알림({time})은 이메일로 보내지 않았습니다({reason}).",
+  "A day, an hour or a month runs on the UTC clock.": "하루, 한 시간, 한 달은 UTC 시계를 기준으로 합니다.",
 } satisfies Record<string, string>

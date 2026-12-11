@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError } from '../api'
 import {
-  alertSentence, eventLogsQuery, eventScopeText, limitText,
+  alertSentence, breachText, eventLogsQuery, eventScopeText, limitText,
   type AlertEvent, type AlertKind, type AlertRule, type Metric, type ScopeType, type TimeWindow, type UnusualSettings,
 } from '../alert-text'
 import GwButton from '../components/GwButton.vue'
@@ -14,6 +14,8 @@ import GwShell from '../components/GwShell.vue'
 import GwTable, { type GwColumn } from '../components/GwTable.vue'
 import { count, DASH, money, plural, shortTime } from '../format'
 import { t } from '../i18n'
+import { actorName, loadPeople, type Person } from '../reports'
+import { session } from '../session'
 import { toast } from '../toast'
 import './config-pages.css'
 
@@ -27,7 +29,7 @@ import './config-pages.css'
 
 type Tab = 'rules' | 'unusual' | 'history'
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'rules', label: 'Rules' },
+  { id: 'rules', label: 'Alerts and limits' },
   { id: 'unusual', label: 'Unusual usage' },
   { id: 'history', label: 'History' },
 ]
@@ -38,7 +40,11 @@ const MAX_RECIPIENTS = 20
 
 const route = useRoute()
 const router = useRouter()
-const tab = computed<Tab>(() => (TABS.some((x) => x.id === route.query.tab) ? (route.query.tab as Tab) : 'rules'))
+// A viewer or an engineer may read this page; only an admin may change anything on it.
+const isAdmin = computed(() => session.state?.user?.role === 'admin')
+// Unusual usage is settings only, and only an admin may read them, so others do not get the tab.
+const tabs = computed(() => (isAdmin.value ? TABS : TABS.filter((x) => x.id !== 'unusual')))
+const tab = computed<Tab>(() => (tabs.value.some((x) => x.id === route.query.tab) ? (route.query.tab as Tab) : 'rules'))
 
 // ---- data
 const rules = ref<AlertRule[]>([])
@@ -56,6 +62,14 @@ const unusualError = ref<ApiError | null>(null)
 
 const suggestions = ref<Record<string, string[]>>({})
 
+// People by id, so a caller or owner reads as a name everywhere a rule names one: the datalist, the
+// live sentence, the rules table and the history. Reused from Overview and Logs (reports.ts).
+const people = ref<Map<string, Person>>(new Map())
+/** A caller or owner id shown as the person's name; the other scope types already show a name. */
+function scopeName(type: Exclude<ScopeType, 'all'>, value: string): string {
+  return type === 'actor' || type === 'owner' ? (actorName(value, people.value) ?? value) : value
+}
+
 // `message` is the whole English sentence, so Korean has one key for each.
 const asError = (e: unknown, message: string) => (e instanceof ApiError ? e : new ApiError(0, 'unknown', t(message), t('Try again.')))
 
@@ -65,7 +79,7 @@ async function loadRules() {
   try {
     rules.value = (await api<{ rules: AlertRule[] }>('/alert-rules')).rules
   } catch (e) {
-    rulesError.value = asError(e, 'The alert rules did not load.')
+    rulesError.value = asError(e, 'The alerts did not load.')
   } finally {
     rulesLoading.value = false
   }
@@ -90,6 +104,9 @@ async function loadEvents(more = false) {
 }
 
 async function loadUnusual() {
+  // Reading this needs admin (the gateway's /unusual is admin only), so a viewer or an engineer
+  // never calls it and never sees a load error for a page they cannot see anyway.
+  if (!isAdmin.value) return
   unusualError.value = null
   try {
     unusual.value = await api<UnusualSettings>('/unusual')
@@ -107,27 +124,39 @@ async function loadSuggestions() {
   } catch { /* the field still takes any name */ }
 }
 
+// Whether alert emails can go out. null until known, so nothing flashes while it loads.
+const emailWorks = ref<boolean | null>(null)
+async function loadEmail() {
+  try {
+    emailWorks.value = (await api<{ email: { works: boolean } }>('/settings')).email.works
+  } catch {
+    emailWorks.value = null
+  }
+}
+
 onMounted(() => {
+  void loadEmail()
   void loadRules()
   void loadEvents()
   void loadUnusual()
   void loadSuggestions()
+  void loadPeople().then((p) => { people.value = p })
 })
 
 // ---- title row
 const ruleById = computed(() => new Map(rules.value.map((r) => [r.id, r])))
 const onCount = computed(() => rules.value.filter((r) => r.enabled))
 const finding = computed(() => {
-  if (rulesLoading.value) return t('Alert rules, spending limits, and the emails they sent.')
-  if (rulesError.value) return t('The alert rules did not load.')
+  if (rulesLoading.value) return t('Alerts, spending limits, and the emails they sent.')
+  if (rulesError.value) return t('The alerts did not load.')
   const alerts = onCount.value.filter((r) => r.kind === 'alert').length
   const caps = onCount.value.length - alerts
   const on = rules.value.length === 0
-    ? t('No alert rules yet')
-    : t('{alerts} and {caps} on', { alerts: plural(alerts, 'alert rule'), caps: plural(caps, 'spending limit') })
+    ? t('No alerts or spending limits yet')
+    : t('{alerts} and {caps} on', { alerts: plural(alerts, 'alert'), caps: plural(caps, 'spending limit') })
   const last = events.value[0]
   if (!last) return t('{on}. Nothing has fired yet.', { on })
-  if (!last.emailed) return t('{on}. The last alert, {time}, was not emailed: {reason}.', { on, time: shortTime(last.time), reason: last.emailError ?? t('no reason recorded') })
+  if (!last.emailed) return t('{on}. The last alert, {time}, was not emailed, because {reason}.', { on, time: shortTime(last.time), reason: last.emailError ?? t('no reason recorded') })
   return t('{on}. The last alert email went out {time}.', { on, time: shortTime(last.time) })
 })
 
@@ -136,22 +165,26 @@ function onTab(id: Tab) {
 }
 
 function onTabKey(e: KeyboardEvent) {
-  const i = TABS.findIndex((x) => x.id === tab.value)
+  const i = tabs.value.findIndex((x) => x.id === tab.value)
   const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
   if (!step) return
   e.preventDefault()
-  const next = TABS[(i + step + TABS.length) % TABS.length]!
+  const next = tabs.value[(i + step + tabs.value.length) % tabs.value.length]!
   onTab(next.id)
   document.getElementById(`tab-${next.id}`)?.focus()
 }
 
 // ---- rules table
 const columns = computed<GwColumn<AlertRule>[]>(() => [
-  { key: 'name', label: t('Rule'), phone: 'main', width: '52%' },
+  { key: 'name', label: t('Name'), phone: 'main', width: '52%' },
   { key: 'kind', label: t('Kind'), format: (r) => (r.kind === 'cap' ? t('Spending limit') : t('Alert')) },
   { key: 'threshold', label: t('Limit'), numeric: true, format: (r) => limitText(r.metric, r.threshold, r.window) },
   { key: 'enabled', label: t('Status'), format: (r) => (r.enabled ? t('On') : t('Off')) },
 ])
+// A non-admin gets no "add one" invitation, since they cannot add one.
+const rulesEmptyText = computed(() => (isAdmin.value
+  ? t('No alerts or spending limits yet. Add one to get an email when spend or calls pass an amount.')
+  : t('No alerts or spending limits yet.')))
 
 /** The phone's second line: the limit first, then kind and status, with no labels. */
 function ruleSub(r: AlertRule): string[] {
@@ -195,7 +228,8 @@ const deleting = ref(false)
 
 const openId = computed(() => (typeof route.query.rule === 'string' ? route.query.rule : null))
 const editing = computed(() => (openId.value && openId.value !== 'new' ? ruleById.value.get(openId.value) ?? null : null))
-const panelOpen = computed(() => openId.value === 'new' || editing.value !== null)
+// Non-admins never get the edit panel, even from an old link with ?rule= in it.
+const panelOpen = computed(() => isAdmin.value && (openId.value === 'new' || editing.value !== null))
 
 function fillForm() {
   Object.assign(form, blankForm())
@@ -240,7 +274,7 @@ const NAME_MISSING_TEXT: Record<NamedScope, string> = {
   namespace: "the app's name", actor: "the caller's name", owner: "the owner's name", provider: "the provider's name", model: "the model's name",
 }
 const NAME_PLACEHOLDER_TEXT: Record<NamedScope, string> = {
-  namespace: 'app name', actor: 'caller name', owner: 'User id', provider: 'provider name', model: 'model name',
+  namespace: 'app name', actor: 'caller name', owner: 'owner name', provider: 'provider name', model: 'model name',
 }
 const CAP_WHY_TEXT: Record<TimeWindow, string> = {
   hour: 'Calls in this scope are blocked from the moment the spending limit is reached until the hour ends or an admin raises the spending limit.',
@@ -264,7 +298,7 @@ const scopeValueOut = computed(() => (form.scopeType === 'all' ? null : form.eac
 const sentence = computed(() => alertSentence({
   kind: form.kind, scopeType: form.scopeType, scopeValue: scopeValueOut.value, metric: form.metric, window: form.window,
   threshold: thresholdNumber.value, recipients: recipientList.value, notifyOwner: form.notifyOwner && ownerScope.value,
-}))
+}, scopeName))
 
 function setKind(k: AlertKind) { form.kind = k }
 function setMetric(m: Metric) { form.metric = m }
@@ -382,6 +416,18 @@ const historyColumns = computed<GwColumn<AlertEvent>[]>(() => [
   { key: 'link', label: '', format: () => '' },
 ])
 
+/**
+ * The phone's second line: the event kind, then whether it emailed. "Not sent" and the reason are
+ * their own parts, the same way the desktop cell-emailed cell shows them, so the line never joins
+ * them with the raw "Not sent: {reason}" colon.
+ */
+function historySub(e: AlertEvent): string[] {
+  const parts = [t(EVENT_TEXT[e.kind])]
+  if (e.emailed) parts.push(t('Sent'))
+  else parts.push(t('Not sent'), e.emailError ?? t('no reason recorded'))
+  return parts
+}
+
 function ruleOf(e: AlertEvent): AlertRule | null {
   return e.ruleId ? ruleById.value.get(e.ruleId) ?? null : null
 }
@@ -396,8 +442,12 @@ function valueText(e: AlertEvent, n: number): string {
   return Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : DASH
 }
 function recentText(e: AlertEvent): string {
+  // A breach with its rule still around gets the fuller sentence (what happens next, and whether
+  // calls are blocked). A deleted rule has no metric, window or kind to build that from.
+  const rule = ruleOf(e)
+  if (e.kind === 'breach' && rule) return breachText(e, rule, scopeName)
   return t('{scope} · {event} at {value}, limit {limit}', {
-    scope: eventScopeText(e.scope), event: t(EVENT_LOWER_TEXT[e.kind]), value: valueText(e, e.value), limit: valueText(e, e.threshold),
+    scope: eventScopeText(e.scope, scopeName), event: t(EVENT_LOWER_TEXT[e.kind]), value: valueText(e, e.value), limit: valueText(e, e.threshold),
   })
 }
 function limitOf(e: AlertEvent): string {
@@ -421,14 +471,18 @@ function onRetryUnusual() { void loadUnusual() }
       <header class="title-row">
         <div>
           <h1>{{ t('Alerts') }}</h1>
-          <p class="sub">{{ finding }}</p>
+          <p class="sub">
+            {{ finding }}
+            <template v-if="!isAdmin">{{ ' ' }}{{ t('Only an admin can change these.') }}</template>
+            <RouterLink v-if="emailWorks === false" class="card-link" to="/settings">{{ t('Set up email') }}</RouterLink>
+          </p>
         </div>
-        <GwButton variant="primary" @click="onNew">{{ t('New alert rule') }}</GwButton>
+        <GwButton v-if="isAdmin" variant="primary" @click="onNew">{{ t('New alert or limit') }}</GwButton>
       </header>
 
       <div class="tabs" role="tablist" :aria-label="t('Alerts')" @keydown="onTabKey">
         <button
-          v-for="item in TABS" :id="`tab-${item.id}`" :key="item.id" type="button" role="tab"
+          v-for="item in tabs" :id="`tab-${item.id}`" :key="item.id" type="button" role="tab"
           :aria-selected="tab === item.id" :aria-controls="`pane-${item.id}`" :tabindex="tab === item.id ? 0 : -1" @click="onTab(item.id)"
         >
           {{ t(item.label) }}<span v-if="item.id === 'rules' && !rulesLoading && !rulesError" class="count">{{ count(rules.length) }}</span><span v-if="item.id === 'unusual' && unusual" class="count">{{ unusual.enabled ? t('On') : t('Off') }}</span>
@@ -440,12 +494,12 @@ function onRetryUnusual() { void loadUnusual() }
         <div class="panel table-panel">
           <GwTable
             :columns="columns" :rows="rules" :loading="rulesLoading" :error="rulesError" :loading-rows="4"
-            :caption="t('Alert rules and spending limits')" :empty-text="t('No alert rules yet. Add one to get an email when spend or calls pass a limit.')"
-            :phone-sub="ruleSub" selectable :selected-key="openId" @select="onSelect" @retry="onRetryRules"
+            :caption="t('Alerts and spending limits')" :empty-text="rulesEmptyText"
+            :phone-sub="ruleSub" :selectable="isAdmin" :selected-key="openId" @select="onSelect" @retry="onRetryRules"
           >
             <template #cell-name="{ row }">
               <span class="rule-name">{{ row.name }}</span>
-              <span class="sub sentence-sub">{{ alertSentence(row) }}</span>
+              <span class="sub sentence-sub">{{ alertSentence(row, scopeName) }}</span>
             </template>
             <template #cell-kind="{ row }">
               <span class="pill">{{ row.kind === 'cap' ? t('Spending limit') : t('Alert') }}</span>
@@ -455,12 +509,14 @@ function onRetryUnusual() { void loadUnusual() }
             </template>
             <template #cell-enabled="{ row }">
               <input
+                v-if="isAdmin"
                 type="checkbox" role="switch" class="switch" :checked="row.enabled" :disabled="toggling === row.id"
                 :aria-label="ruleStateText(row.name, row.enabled)" @click.stop="onToggle(row)" @keydown.stop
               />
+              <span v-else>{{ row.enabled ? t('On') : t('Off') }}</span>
             </template>
-            <template #empty>
-              <GwButton variant="outline" @click="onNew">{{ t('New alert rule') }}</GwButton>
+            <template v-if="isAdmin" #empty>
+              <GwButton variant="outline" @click="onNew">{{ t('New alert or limit') }}</GwButton>
             </template>
           </GwTable>
         </div>
@@ -494,10 +550,10 @@ function onRetryUnusual() { void loadUnusual() }
           <aside class="explain" aria-labelledby="count-title">
             <h2 id="count-title">{{ t('How limits count') }}</h2>
             <ul>
-              <li>{{ t('Spend is counted from recorded calls, in calendar windows in UTC. A day starts at 00:00 UTC.') }}</li>
+              <li>{{ t('Spend is counted from recorded calls. A day runs from 00:00 to 24:00 UTC.') }}</li>
               <li>{{ t('Calls already running when a spending limit is reached still finish, so spend can pass a spending limit by their cost.') }}</li>
               <li>{{ t('A failed try that a provider may have billed is not counted.') }}</li>
-              <li>{{ t('Each scope gets at most one email an hour.') }}</li>
+              <li>{{ t('Each app or caller gets at most one email an hour.') }}</li>
             </ul>
           </aside>
         </div>
@@ -560,11 +616,11 @@ function onRetryUnusual() { void loadUnusual() }
           <GwTable
             :columns="historyColumns" :rows="events" :loading="eventsLoading" :error="eventsError" :loading-rows="6"
             :caption="t('Alert history')" :empty-text="t('No alerts have fired yet. Rules, spending limits, and unusual usage write here when they do.')"
-            @retry="onRetryEvents"
+            :phone-sub="historySub" @retry="onRetryEvents"
           >
             <template #cell-ruleId="{ row }">
               <span class="rule-name">{{ ruleName(row) }}</span>
-              <span class="sub">{{ eventScopeText(row.scope) }}</span>
+              <span class="sub">{{ eventScopeText(row.scope, scopeName) }}</span>
             </template>
             <template #cell-kind="{ row }">
               <span class="pill" :class="{ neg: row.kind === 'breach' && ruleOf(row)?.kind === 'cap' }">{{ t(EVENT_TEXT[row.kind]) }}</span>
@@ -587,8 +643,12 @@ function onRetryUnusual() { void loadUnusual() }
         </div>
       </section>
 
-      <GwPanel :open="panelOpen" :title="editing ? t('Edit alert rule') : t('New alert rule')" @close="onClosePanel">
+      <GwPanel :open="panelOpen" :title="editing ? t('Edit alert or limit') : t('New alert or limit')" @close="onClosePanel">
         <form id="alert-form" class="rule-form" novalidate @submit.prevent="onSave">
+          <p v-if="emailWorks === false" class="notice" role="status">
+            {{ t('Email is not set up, so this shows only on this page.') }}
+            <RouterLink class="card-link" to="/settings">{{ t('Set up email') }}</RouterLink>
+          </p>
           <p class="sentence" aria-live="polite">
             {{ sentence }}
             <span v-if="form.kind === 'cap'" class="why">{{ capWhy }}</span>
@@ -627,7 +687,7 @@ function onRetryUnusual() { void loadUnusual() }
                 :aria-label="nameLabel" :placeholder="namePlaceholder"
               />
               <datalist :id="`suggest-${form.scopeType}`">
-                <option v-for="s in suggestions[form.scopeType] ?? []" :key="s" :value="s" />
+                <option v-for="s in suggestions[form.scopeType] ?? []" :key="s" :value="s" :label="scopeKey ? scopeName(scopeKey, s) : s" />
               </datalist>
             </template>
           </div>
@@ -650,7 +710,7 @@ function onRetryUnusual() { void loadUnusual() }
             </div>
           </div>
 
-          <GwField :label="form.metric === 'spend' ? t('Amount') : t('Number of calls')" :hint="t('Windows are calendar windows in UTC.')">
+          <GwField :label="form.metric === 'spend' ? t('Amount') : t('Number of calls')" :hint="t('A day, an hour or a month runs on the UTC clock.')">
             <template #default="{ id, describedBy }">
               <div class="with-prefix">
                 <span v-if="form.metric === 'spend'" class="prefix" aria-hidden="true">$</span>

@@ -3,7 +3,7 @@ import { accessTabsFor, modelsTabsFor, pickTab } from '../src/tabs'
 
 describe('accessTabsFor', () => {
   it('shows an admin all four tabs, in the order of the job', () => {
-    expect(accessTabsFor('admin').map((t) => t.id)).toEqual(['tokens', 'keys', 'namespaces', 'people'])
+    expect(accessTabsFor('admin').map((t) => t.id)).toEqual(['namespaces', 'tokens', 'people', 'keys'])
   })
   it('shows an engineer the Tokens tab only', () => {
     expect(accessTabsFor('engineer').map((t) => t.id)).toEqual(['tokens'])
@@ -14,9 +14,9 @@ describe('accessTabsFor', () => {
 })
 
 describe('modelsTabsFor', () => {
-  it('shows an admin and an engineer the same three tabs', () => {
-    expect(modelsTabsFor('admin').map((t) => t.id)).toEqual(['tiers', 'catalog', 'sync'])
-    expect(modelsTabsFor('engineer').map((t) => t.id)).toEqual(['tiers', 'catalog', 'sync'])
+  it('shows an admin and an engineer the same two tabs', () => {
+    expect(modelsTabsFor('admin').map((t) => t.id)).toEqual(['tiers', 'catalog'])
+    expect(modelsTabsFor('engineer').map((t) => t.id)).toEqual(['tiers', 'catalog'])
   })
 })
 
@@ -24,8 +24,8 @@ describe('pickTab', () => {
   const tabs = accessTabsFor('admin')
   it('keeps a tab the role may see', () => expect(pickTab(tabs, 'keys')).toBe('keys'))
   it('falls back to the first tab for an unknown one or one the role may not see', () => {
-    expect(pickTab(tabs, 'nope')).toBe('tokens')
+    expect(pickTab(tabs, 'nope')).toBe('namespaces')
     expect(pickTab(accessTabsFor('engineer'), 'keys')).toBe('tokens')
-    expect(pickTab(tabs, undefined)).toBe('tokens')
+    expect(pickTab(tabs, undefined)).toBe('namespaces')
   })
 })

@@ -187,6 +187,10 @@ function onClose() {
           <input :id="id" v-model="form.monthlyCap" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
         </GwField>
       </div>
+      <p class="muted hint-line">
+        <RouterLink v-if="isAdmin" class="card-link" to="/alerts">{{ t('Spending limits by caller, app or owner also live on the Alerts page.') }}</RouterLink>
+        <template v-else>{{ t('Spending limits by caller, app or owner also live on the Alerts page.') }}</template>
+      </p>
 
       <GwField v-slot="{ id }" :label="t('Expires')" :error="apiField === 'expiry' ? apiError : null">
         <GwSelect :id="id" v-model="form.expiry" :options="expiry" />

@@ -47,6 +47,10 @@ export interface FilterValues { namespaces: string[]; actors: string[]; owners: 
 
 /** The namespace the gateway logs its own rule checks under. Hidden unless a filter names it. */
 export const RULES_NAMESPACE = 'gateway.rules'
+/** The gateway's own report questions are logged under this app (gateway/src/admin/insights.ts). */
+export const INSIGHTS_NAMESPACE = 'gateway.insights'
+/** An app's name as shown on screen. The gateway's own report calls get a plain name. */
+export const appLabel = (namespace: string): string => (namespace === INSIGHTS_NAMESPACE ? t('Reports written by a model') : namespace)
 
 /** The calls a log list matches. The overview counts the same rows, plus the rule-check rows it adds. */
 export function matchedCalls(o: Overview, namespaceFilter: string | undefined): number {

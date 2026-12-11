@@ -2,13 +2,16 @@
 // The sentence uses the same facts the gateway's alert email uses (src/alerts/message.ts): the scope,
 // the metric, the amount and the calendar window in UTC.
 
-import { count, money, plural } from './format'
+import { count, money, plural, shortDate } from './format'
 import { t } from './i18n'
 
 export type AlertKind = 'alert' | 'cap'
 export type ScopeType = 'all' | 'namespace' | 'actor' | 'owner' | 'provider' | 'model'
 export type Metric = 'spend' | 'calls'
 export type TimeWindow = 'hour' | 'day' | 'month'
+
+/** Turns a caller or owner id into the person's name for display. The other scope types already show a name. */
+export type ScopeNameResolver = (scopeType: Exclude<ScopeType, 'all'>, value: string) => string
 
 /** The answer of GET /alert-rules, one row. */
 export interface AlertRule {
@@ -69,19 +72,22 @@ const UNNAMED_TEXT: Record<Exclude<ScopeType, 'all'>, string> = {
   provider: 'a provider not named yet', model: 'a model not named yet',
 }
 
-/** Who is measured: "the gateway", "any caller", "app billing", "a caller not named yet". */
-export function subjectText(scopeType: ScopeType, scopeValue: string | null): string {
+/**
+ * Who is measured: "the gateway", "any caller", "app billing", "a caller not named yet".
+ * `resolveName` turns a caller or owner id into a person's name; the other scope types already show one.
+ */
+export function subjectText(scopeType: ScopeType, scopeValue: string | null, resolveName?: ScopeNameResolver): string {
   if (scopeType === 'all') return t('the gateway')
   const v = scopeValue?.trim() ?? ''
   if (v === '*') return t(ANY_TEXT[scopeType])
   if (v === '') return t(UNNAMED_TEXT[scopeType])
-  return t(NAMED_TEXT[scopeType], { name: v })
+  return t(NAMED_TEXT[scopeType], { name: resolveName ? resolveName(scopeType, v) : v })
 }
 
 /** An event's scope text ("actor ana", "all usage") in the current language. */
-export function eventScopeText(scope: string): string {
+export function eventScopeText(scope: string, resolveName?: ScopeNameResolver): string {
   const s = parseEventScope(scope)
-  if (s.type !== 'all') return subjectText(s.type, s.value)
+  if (s.type !== 'all') return subjectText(s.type, s.value, resolveName)
   return scope === 'all usage' ? t('all usage') : scope
 }
 
@@ -110,8 +116,8 @@ export function recipientsText(input: Pick<SentenceInput, 'recipients' | 'notify
  *   alert: "Email <address> when any caller passes $50 in a day."
  *   cap:   "Block calls when app billing reaches $200 in a month, and email <address>."
  */
-export function alertSentence(r: SentenceInput): string {
-  const subject = subjectText(r.scopeType, r.scopeValue)
+export function alertSentence(r: SentenceInput, resolveName?: ScopeNameResolver): string {
+  const subject = subjectText(r.scopeType, r.scopeValue, resolveName)
   const amount = amountText(r.metric, r.threshold)
   const when = t(WINDOW_TEXT[r.window])
   const to = recipientsText(r)
@@ -139,6 +145,73 @@ export function windowStart(time: number, window: TimeWindow): number {
   if (window === 'hour') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours())
   if (window === 'day') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)
+}
+
+/** End of the calendar window (UTC) that holds `time`: the start of the next one. A cap's block lifts here. */
+export function windowEnd(time: number, window: TimeWindow): number {
+  const d = new Date(windowStart(time, window))
+  if (window === 'hour') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours() + 1)
+  if (window === 'day') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1)
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)
+}
+
+/** A window's end as a person reads it: "00:00 UTC", or with the date when that is more than a day off. */
+function windowEndText(time: number, window: TimeWindow): string {
+  const end = windowEnd(time, window)
+  const d = new Date(end)
+  const clock = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
+  if (window === 'month') return t('{day} {time} UTC', { day: shortDate(end, { utc: true }), time: clock })
+  return t('{time} UTC', { time: clock })
+}
+
+// "daily"/"hourly"/"monthly" as one word, dropped into the breach sentences below. Word order inside
+// those sentences stays the same across windows in both languages, so one word per window is enough
+// here; it does not need a whole sentence per window the way CAP_WHY_TEXT above does.
+const WINDOW_ADJ_TEXT: Record<TimeWindow, string> = { hour: 'hourly', day: 'daily', month: 'monthly' }
+
+// The "Last alerts" row sentence for a breach, one whole sentence per kind, metric and named/gateway-wide
+// scope, so Korean can order each freely. A spending limit blocks calls until the window ends; an alert
+// only emails and calls go on.
+const BREACH_TEXT: Record<AlertKind, Record<Metric, { named: string; all: string }>> = {
+  cap: {
+    spend: {
+      named: '{name} spent {value}, over its {limit} {windowAdj} limit. Its calls are blocked until {end}.',
+      all: 'Spend reached {value}, over the {limit} {windowAdj} limit. Calls are blocked until {end}.',
+    },
+    calls: {
+      named: '{name} made {value}, over its {limit} {windowAdj} limit. Its calls are blocked until {end}.',
+      all: 'Calls reached {value}, over the {limit} {windowAdj} limit. Calls are blocked until {end}.',
+    },
+  },
+  alert: {
+    spend: {
+      named: '{name} spent {value}, over its {limit} {windowAdj} alert. Calls go on.',
+      all: 'Spend reached {value}, over the {limit} {windowAdj} alert. Calls go on.',
+    },
+    calls: {
+      named: '{name} made {value}, over its {limit} {windowAdj} alert. Calls go on.',
+      all: 'Calls reached {value}, over the {limit} {windowAdj} alert. Calls go on.',
+    },
+  },
+}
+
+/**
+ * The "Last alerts" row sentence for a breach event: who passed the limit, by how much, and what
+ * happens next. Call only when the rule that fired it still exists; a deleted rule's metric, window
+ * and kind are unknown, so the caller falls back to the plain scope/value/limit line for those.
+ */
+export function breachText(e: AlertEvent, rule: AlertRule, resolveName?: ScopeNameResolver): string {
+  const s = parseEventScope(e.scope)
+  const name = s.type !== 'all' && s.value ? (resolveName ? resolveName(s.type, s.value) : s.value) : null
+  const value = amountText(rule.metric, e.value)
+  const limit = amountText(rule.metric, e.threshold)
+  const windowAdj = t(WINDOW_ADJ_TEXT[rule.window])
+  const variant = BREACH_TEXT[rule.kind][rule.metric]
+  if (rule.kind === 'cap') {
+    const end = windowEndText(e.time, rule.window)
+    return t(name ? variant.named : variant.all, { name: name ?? '', value, limit, windowAdj, end })
+  }
+  return t(name ? variant.named : variant.all, { name: name ?? '', value, limit, windowAdj })
 }
 
 /**

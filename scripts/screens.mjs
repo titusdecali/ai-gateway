@@ -59,7 +59,7 @@ start(['scripts/fake-provider.ts'], {})
 await waitFor('http://localhost:8799/v1/models')
 const browser = await chromium.launch()
 
-/** Full-page screenshots at desktop and phone width, light theme. */
+/** Full-page screenshots at desktop and phone width, in the dashboard's default dark theme. */
 async function shoot(page, name, { phone = true } = {}) {
   await page.waitForLoadState('networkidle')
   await page.waitForTimeout(400)
@@ -92,7 +92,7 @@ if (ONLY === 'all' || ONLY === 'setup') {
   await page.getByRole('button', { name: 'Suggest a strong password' }).click()
   await shoot(page, 'setup-1-claim-suggested')
   await page.getByLabel('Password').fill(OWNER.password)
-  await page.getByRole('button', { name: 'Claim and sign in' }).click()
+  await page.getByRole('button', { name: 'Create account' }).click()
   await page.waitForTimeout(1000)
   await shoot(page, 'setup-2-key')
   await page.getByRole('combobox').first().click()
@@ -102,10 +102,10 @@ if (ONLY === 'all' || ONLY === 'setup') {
   await page.getByRole('button', { name: /Save key/ }).click()
   await page.waitForTimeout(2500)
   await shoot(page, 'setup-3-models')
-  await page.getByRole('radio', { name: /Choose models/ }).click()
+  await page.locator('label.choice', { hasText: 'Choose models' }).click()
   await page.waitForTimeout(800)
   await shoot(page, 'setup-3-models-choose')
-  await page.getByRole('radio', { name: /Allow all models/ }).click()
+  await page.locator('label.choice', { hasText: 'Allow all models' }).click()
   await page.waitForTimeout(1500)
   await shoot(page, 'setup-4-app')
   await page.getByRole('button', { name: 'Create app' }).click()
@@ -146,7 +146,7 @@ if (ONLY === 'all' || ONLY === 'pages') {
 
   const pages = [
     ['overview', '/admin/overview'], ['logs', '/admin/logs'],
-    ['models-tiers', '/admin/models?tab=tiers'], ['models-catalog', '/admin/models?tab=catalog'], ['models-sync', '/admin/models?tab=sync'],
+    ['models-tiers', '/admin/models?tab=tiers'], ['models-catalog', '/admin/models?tab=catalog'],
     ['access-tokens', '/admin/access?tab=tokens'], ['access-keys', '/admin/access?tab=keys'],
     ['access-namespaces', '/admin/access?tab=namespaces'], ['access-people', '/admin/access?tab=people'],
     ['alerts', '/admin/alerts'], ['rules', '/admin/rules'], ['settings', '/admin/settings'],

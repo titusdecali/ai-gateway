@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { money, shortDate } from '../../format'
 import { t } from '../../i18n'
-import type { Overview } from '../../reports'
+import { appLabel, type Overview } from '../../reports'
 
 // Spend over time by app: one line per app, all from the same zero line, so two
 // apps can be compared on any day and a rising one stands out. (Stacked bars made every part
@@ -74,7 +74,7 @@ const lines = computed<Line[]>(() => {
     by.set(p.namespace, m)
   }
   const line = (key: string, name: string, colour: string): Line => ({ key, name, colour, values: buckets.value.map((b) => by.get(key)?.get(b) ?? 0) })
-  const out = props.order.filter((n) => by.has(n)).slice(0, COLOURS).map((n) => line(n, n, `var(--cat-${props.order.indexOf(n) % COLOURS + 1})`))
+  const out = props.order.filter((n) => by.has(n)).slice(0, COLOURS).map((n) => line(n, appLabel(n), `var(--cat-${props.order.indexOf(n) % COLOURS + 1})`))
   if (by.has('other')) out.push(line('other', props.moreCount === 1 ? t('{n} more app', { n: props.moreCount }) : t('{n} more apps', { n: props.moreCount }), 'var(--chart-2)'))
   if (by.has(NO_NAMESPACE)) out.push(line(NO_NAMESPACE, t('No app'), 'var(--chart-muted)'))
   return out

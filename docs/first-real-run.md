@@ -30,7 +30,7 @@ Do this for each provider you will use: OpenRouter, OpenAI, Anthropic, Google, Z
 
    Pass: status 200, `output.text` has words, `usage.input_tokens` and `usage.output_tokens` are above 0, and `usage.cost_usd` is above 0.
 5. Call it again with `"input":{"messages":[...],"stream":true}` and `curl -N`. Pass: `data:` lines arrive one after another, then a line with `usage`, then `data: [DONE]`. This is also the check of each provider's real stream shape, and of ZenMux's streamed usage.
-6. On the **Logs** page, open the row. Pass: status `ok`, the right provider and model, token counts, and a cost.
+6. On the **Calls** page, open the row. Pass: status `ok`, the right provider and model, token counts, and a cost.
 
 **Done for OpenRouter (2026-12-11), free models only.** `scripts/real-run.mjs` runs steps 1 to 6 against a local gateway: the model list updated (448 models), a plain call and a streamed call to the free tier were answered, both log rows show token counts with `cost_source` `provider_reported`, and the key never appeared in the gateway log. A paid model's cost above 0 is still to be checked. Run it with your own key: `OPENROUTER_API_KEY=... node scripts/real-run.mjs`.
 

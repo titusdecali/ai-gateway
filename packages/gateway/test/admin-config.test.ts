@@ -30,12 +30,14 @@ const call = (c: Client, method: string, path: string, body?: unknown) =>
   method === 'GET' ? c.get(path) : method === 'DELETE' ? c.del(path) : method === 'POST' ? c.post(path, body) : method === 'PUT' ? c.put(path, body ?? {}) : c.patch(path, body ?? {})
 
 // [method, path, lowest role]
-const ROUTES: [string, string, 'engineer' | 'admin'][] = [
+const RANK = { viewer: 1, engineer: 2, admin: 3 } as const
+const ROUTES: [string, string, 'viewer' | 'engineer' | 'admin'][] = [
   ['GET', '/models', 'engineer'], ['POST', '/models/x/status', 'admin'], ['POST', '/models/x/scores', 'admin'], ['POST', '/models/x/price', 'admin'],
   ['GET', '/tiers', 'engineer'], ['PUT', '/tiers/thresholds', 'admin'], ['PUT', '/tiers/setting', 'admin'],
   ['GET', '/sync', 'engineer'], ['POST', '/sync', 'admin'], ['PUT', '/sync/auto-approve', 'admin'], ['PUT', '/scores/feed', 'admin'],
-  ['GET', '/alert-rules', 'admin'], ['POST', '/alert-rules', 'admin'], ['PATCH', '/alert-rules/x', 'admin'], ['DELETE', '/alert-rules/x', 'admin'],
-  ['GET', '/alert-events', 'admin'], ['GET', '/unusual', 'admin'], ['PUT', '/unusual', 'admin'],
+  // Alert rules and alert events: viewer and engineer may read; only admin may write.
+  ['GET', '/alert-rules', 'viewer'], ['POST', '/alert-rules', 'admin'], ['PATCH', '/alert-rules/x', 'admin'], ['DELETE', '/alert-rules/x', 'admin'],
+  ['GET', '/alert-events', 'viewer'], ['GET', '/unusual', 'admin'], ['PUT', '/unusual', 'admin'],
   ['GET', '/rules', 'admin'], ['POST', '/rules', 'admin'], ['PATCH', '/rules/x', 'admin'], ['DELETE', '/rules/x', 'admin'], ['POST', '/rules/x/move', 'admin'],
   ['GET', '/rules/enabled', 'admin'], ['PUT', '/rules/enabled', 'admin'], ['GET', '/rules/judge', 'admin'], ['PUT', '/rules/judge', 'admin'], ['POST', '/rules/test', 'admin'],
   ['GET', '/settings', 'admin'], ['PUT', '/settings/retention', 'admin'],
@@ -45,9 +47,10 @@ test.each(ROUTES)('%s %s: 401 with no session, 403 below the role, allowed at th
   const { admin, engineer, viewer, anon } = await setup()
   const denied = async (c: Client) => (await call(c, method, path, {})).status
   expect(await denied(anon)).toBe(401)
-  expect(await denied(viewer)).toBe(403)
-  if (min === 'admin') expect(await denied(engineer)).toBe(403)
-  else expect([401, 403]).not.toContain(await denied(engineer))
+  for (const [who, client] of [['viewer', viewer], ['engineer', engineer]] as const) {
+    if (RANK[who] < RANK[min]) expect(await denied(client)).toBe(403)
+    else expect([401, 403]).not.toContain(await denied(client))
+  }
   expect([401, 403]).not.toContain(await denied(admin))
 })
 
@@ -173,6 +176,21 @@ test('alert rules: create, list, patch, delete, and validation', async () => {
   expect((await admin.post('/alert-rules', { ...alertBody, recipients: ['not-an-email'] })).status).toBe(400)
   expect((await admin.del(`/alert-rules/${id}`)).status).toBe(200)
   expect((await admin.del(`/alert-rules/${id}`)).status).toBe(400)
+})
+
+test('a viewer and an engineer read alert rules and alert events, but cannot write them', async () => {
+  const { admin, viewer, engineer, deps } = await setup()
+  const { id } = await (await admin.post('/alert-rules', alertBody)).json() as any
+  await deps.db.insertInto('alert_events').values({
+    id: 'e1', time: deps.now(), state_key: 's', rule_id: id, kind: 'breach', scope: 'all usage', value: 1, threshold: 1, emailed: 1, email_error: null,
+  }).execute()
+  for (const reader of [viewer, engineer]) {
+    expect((await (await reader.get('/alert-rules')).json() as any).rules).toMatchObject([{ id, name: 'big spend' }])
+    expect((await (await reader.get('/alert-events')).json() as any).events).toMatchObject([{ id: 'e1', ruleId: id }])
+    expect((await reader.post('/alert-rules', alertBody)).status).toBe(403)
+    expect((await reader.patch(`/alert-rules/${id}`, { threshold: 1 })).status).toBe(403)
+    expect((await reader.del(`/alert-rules/${id}`)).status).toBe(403)
+  }
 })
 
 test('alert events are paged by limit and cursor', async () => {

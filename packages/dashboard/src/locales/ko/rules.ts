@@ -181,4 +181,6 @@ export default {
   'Multi-line': '여러 줄',
   'Dot matches new lines': '점이 줄바꿈과 일치',
   'Unicode': '유니코드',
+  "Start with flag. An AI check can be wrong, and text in a prompt can try to steer it. Read the flagged calls on the Calls page before you switch to block.": "먼저 표시로 시작하세요. AI 검사는 틀릴 수 있고 프롬프트 속 문장이 검사를 유도할 수도 있습니다. 차단으로 바꾸기 전에 호출 페이지에서 표시된 호출을 확인하세요.",
+  "The AI check model {model} cannot run checks. It is not allowed, or its provider does not speak the chat format. Rules checked by AI fail and follow \"if the check fails\".": "AI 검사 모델 {model}은 검사를 실행할 수 없습니다. 허용되지 않았거나 제공업체가 채팅 형식을 지원하지 않습니다. AI 검사 규칙은 실패하며 \"검사가 실패하면\" 설정을 따릅니다.",
 } satisfies Record<string, string>

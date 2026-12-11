@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
+import { listNamespaces, readNamespacesFrom } from '../src/admin/access'
 import { authenticate, createToken } from '../src/tokens'
 import { decryptSecret } from '../src/vault'
 import { addUser, client, signedIn, type Client } from './admin-helpers'
@@ -145,6 +146,84 @@ test('namespaces list with calls and spend of the last 30 days', async () => {
   const list = (await json(await as.admin.get('/namespaces'))).items
   expect(list.find((n: any) => n.name === 'billing.invoice-summary')).toMatchObject({ calls: 2, spend_usd: 0.75, log_text: false, text_retention_days: null })
   expect(list.find((n: any) => n.name === 'empty-one')).toMatchObject({ calls: 0, spend_usd: 0 })
+})
+
+test('namespaces list counts from the start of today (UTC) minus 29 days, the window Overview uses, not a rolling 720 hours', async () => {
+  const { deps } = await setup()
+  const row = (id: string, time: number) => ({
+    id, time, latency_ms: 1, status: 'ok' as const, request_id: null, namespace: 'billing.invoice-summary', tier: null, purpose: null,
+    actor_type: null, actor_id: null, owner_id: null, token_id: null, provider: null, provider_key_label: null, model: null,
+    attempts: '[]', attempt_count: 0, rule_id: null, rule_hits: null, input_tokens: 0, output_tokens: 0, cached_tokens: 0,
+    cost_usd: 1, cost_source: null, error_code: null, metadata: null,
+  })
+  // now is 30 Jan 2024, 12:00 UTC, so "the start of today minus 29 days" is 1 Jan 2024, 00:00 UTC:
+  // a different moment than a rolling 30 * 24 hours back (31 Dec 2023, 12:00 UTC).
+  const now = Date.UTC(2024, 0, 30, 12, 0, 0)
+  const windowStart = Date.UTC(2024, 0, 1, 0, 0, 0)
+  await deps.db.insertInto('call_logs').values([
+    row('in', windowStart), // the first moment the window counts
+    row('out', windowStart - 1), // one ms earlier, outside the window
+    row('old-rolling', Date.UTC(2023, 11, 31, 18, 0, 0)), // inside a rolling 30 * 24 hours, outside this window
+  ]).execute()
+  const list = await listNamespaces(deps.db, now, { limit: 50 })
+  expect(list.items.find((n) => n.name === 'billing.invoice-summary')).toMatchObject({ calls: 1, spend_usd: 1 })
+})
+
+test('namespaces list does not count a rejected row, in calls or in spend', async () => {
+  const { deps, as } = await setup()
+  const day = 86_400_000
+  const row = (id: string, status: 'ok' | 'rejected', cost: number) => ({
+    id, time: deps.now() - day, latency_ms: 1, status, request_id: null, namespace: 'billing.invoice-summary', tier: null, purpose: null,
+    actor_type: null, actor_id: null, owner_id: null, token_id: null, provider: null, provider_key_label: null, model: null,
+    attempts: '[]', attempt_count: 0, rule_id: null, rule_hits: null, input_tokens: 0, output_tokens: 0, cached_tokens: 0,
+    cost_usd: cost, cost_source: null, error_code: null, metadata: null,
+  })
+  // A rejected call never reached a provider: it counts in neither calls nor spend, same as Overview (spend.ts COUNTED_STATUSES).
+  await deps.db.insertInto('call_logs').values([row('ok1', 'ok', 1), row('blocked', 'rejected', 5)]).execute()
+  const list = (await json(await as.admin.get('/namespaces'))).items
+  expect(list.find((n: any) => n.name === 'billing.invoice-summary')).toMatchObject({ calls: 1, spend_usd: 1 })
+})
+
+test('namespaces list honors an explicit ?from=, instead of the default 30-day window', async () => {
+  const { deps, as } = await setup()
+  const day = 86_400_000
+  const now = deps.now()
+  const row = (id: string, time: number, cost: number) => ({
+    id, time, latency_ms: 1, status: 'ok' as const, request_id: null, namespace: 'billing.invoice-summary', tier: null, purpose: null,
+    actor_type: null, actor_id: null, owner_id: null, token_id: null, provider: null, provider_key_label: null, model: null,
+    attempts: '[]', attempt_count: 0, rule_id: null, rule_hits: null, input_tokens: 0, output_tokens: 0, cached_tokens: 0,
+    cost_usd: cost, cost_source: null, error_code: null, metadata: null,
+  })
+  // Both rows sit inside the default 30-day window. A custom "from" of one day ago should drop the older one.
+  await deps.db.insertInto('call_logs').values([row('old', now - 2 * day, 2), row('new', now - Math.floor(day / 2), 3)]).execute()
+  const customFrom = now - day
+  const withoutFrom = (await json(await as.admin.get('/namespaces'))).items
+  expect(withoutFrom.find((n: any) => n.name === 'billing.invoice-summary')).toMatchObject({ calls: 2, spend_usd: 5 })
+  const withFrom = (await json(await as.admin.get(`/namespaces?from=${customFrom}`))).items
+  expect(withFrom.find((n: any) => n.name === 'billing.invoice-summary')).toMatchObject({ calls: 1, spend_usd: 3 })
+})
+
+test('namespaces list refuses a bad ?from=: not a number, in the future, or too old', async () => {
+  const { deps, as } = await setup()
+  const now = deps.now()
+  // Refused, not silently ignored: a caller that sent a bad "from" by mistake would otherwise see a
+  // window it never asked for, with no sign anything was wrong. See readNamespacesFrom's comment.
+  expect(await code(await as.admin.get('/namespaces?from=not-a-number'))).toBe('invalid_input')
+  expect(await code(await as.admin.get('/namespaces?from=-100'))).toBe('invalid_input')
+  expect(await code(await as.admin.get(`/namespaces?from=${now + 60_000}`))).toBe('invalid_input')
+  expect(await code(await as.admin.get('/namespaces?from=0'))).toBe('invalid_input')
+  // A valid, recent "from" still works.
+  expect((await as.admin.get(`/namespaces?from=${now - 86_400_000}`)).status).toBe(200)
+})
+
+test('readNamespacesFrom: undefined when absent, the value when it is a good ms timestamp', () => {
+  const now = Date.UTC(2024, 0, 30)
+  expect(readNamespacesFrom(undefined, now)).toBeUndefined()
+  expect(readNamespacesFrom('', now)).toBeUndefined()
+  expect(readNamespacesFrom(String(now - 1000), now)).toBe(now - 1000)
+  expect(() => readNamespacesFrom('abc', now)).toThrow('must be a time in milliseconds')
+  expect(() => readNamespacesFrom(String(now + 1), now)).toThrow('must not be in the future')
+  expect(() => readNamespacesFrom(String(now - 401 * 86_400_000), now)).toThrow('must be within the last')
 })
 
 test('namespace create: pattern, reserved names, duplicates', async () => {

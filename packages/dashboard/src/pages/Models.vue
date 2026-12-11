@@ -1,17 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import GwButton from '../components/GwButton.vue'
 import GwShell from '../components/GwShell.vue'
 import { count } from '../format'
 import { t } from '../i18n'
-import { pendingCount, tierName, type CatalogRow } from '../models-logic'
+import { pendingCount, TIER_NAMES, type CatalogRow } from '../models-logic'
 import { session } from '../session'
 import { modelsTabsFor, pickTab } from '../tabs'
 import { useLoad } from '../use-load'
 import CatalogTab from './models/CatalogTab.vue'
-import SyncTab from './models/SyncTab.vue'
 import TiersTab from './models/TiersTab.vue'
 import './models-access.css'
 
@@ -26,16 +25,16 @@ const router = useRouter()
 const role = computed(() => session.state?.user?.role ?? 'viewer')
 const isAdmin = computed(() => role.value === 'admin')
 const tabs = computed(() => modelsTabsFor(role.value))
-const tab = computed(() => pickTab(tabs.value, route.query.tab))
+// The old Updates tab was dropped; a bookmarked or shared ?tab=sync link lands on Model list, where
+// its status line and controls moved to.
+const askedTab = computed(() => (route.query.tab === 'sync' ? 'catalog' : route.query.tab))
+const tab = computed(() => pickTab(tabs.value, askedTab.value))
 
 const models = useLoad(() => api<{ models: CatalogRow[] }>('/models').then((r) => r.models))
 const list = computed(() => models.data.value ?? [])
 const pending = computed(() => pendingCount(list.value))
-const active = computed(() => list.value.filter((m) => m.status === 'active').length)
-
-// The tiers with no model, as the Tiers tab last reported them.
-const emptyTiers = ref<string[]>([])
-function onEmpty(tiers: string[]) { emptyTiers.value = tiers }
+// The count of model choices is fixed by TIER_NAMES, not loaded from an API.
+const tierCount = Object.keys(TIER_NAMES).length
 
 const finding = computed(() => {
   if (models.loading.value && !models.data.value) return ''
@@ -46,15 +45,9 @@ const finding = computed(() => {
       ? t('{n} model is not allowed yet. No call uses it until it is allowed.', { n: count(pending.value) })
       : t('{n} models are not allowed yet. No call uses it until it is allowed.', { n: count(pending.value) })
   }
-  if (emptyTiers.value.length > 0) {
-    const names = emptyTiers.value.map(tierName).join(t(' and '))
-    return emptyTiers.value.length === 1
-      ? t('The {names} model choice has no model to call, so a call to it fails.', { names })
-      : t('The {names} model choices have no model to call, so a call to them fails.', { names })
-  }
-  return active.value === 1
-    ? t('{n} model allowed. Every call goes to one of them.', { n: count(active.value) })
-    : t('{n} models allowed. Every call goes to one of them.', { n: count(active.value) })
+  // A model choice with nothing to call (the Free choice, almost always) already has its own banner
+  // and pill on the Tiers tab, so the subtitle does not repeat that alarm here.
+  return t('{n} model choices. Each one picks from your allowed models.', { n: tierCount })
 })
 
 const q = computed(() => String(route.query.q ?? ''))
@@ -98,12 +91,11 @@ function onRetry() { void models.reload() }
       </div>
 
       <div :id="`panel-${tab}`" role="tabpanel" :aria-labelledby="`tab-${tab}`">
-        <TiersTab v-if="tab === 'tiers'" :models="list" :is-admin="isAdmin" @changed="onChanged" @empty="onEmpty" />
+        <TiersTab v-if="tab === 'tiers'" :models="list" :is-admin="isAdmin" @changed="onChanged" />
         <CatalogTab
           v-else-if="tab === 'catalog'" :models="list" :loading="models.loading.value && !models.data.value" :error="models.error.value"
           :is-admin="isAdmin" :status="status" :provider="provider" :q="q" @filter="onFilter" @changed="onChanged" @retry="onRetry"
         />
-        <SyncTab v-else-if="tab === 'sync'" :is-admin="isAdmin" @changed="onChanged" />
       </div>
     </div>
   </GwShell>

@@ -50,10 +50,6 @@ const matching = computed(() => {
 })
 const visible = computed(() => matching.value.slice(0, shown.value))
 const emptyText = computed(() => t('No model matches "{query}".', { query: query.value.trim() }))
-const lastFetched = computed(() => {
-  const at = settings.value?.lastSync?.time
-  return at ? new Date(at).toLocaleString() : null
-})
 
 async function loadSettings() {
   try {
@@ -143,22 +139,25 @@ onMounted(async () => {
     </p>
 
     <template v-if="listed.length > 0">
-      <div class="choices" role="radiogroup" :aria-label="t('Which models can your team use?')">
-        <button type="button" class="choice" role="radio" :aria-checked="mode === 'all'" :disabled="modeBusy !== null" @click="onPickAll">
+      <fieldset class="choices">
+        <legend class="visually-hidden">{{ t('Which models can your team use?') }}</legend>
+        <label class="choice" :class="{ on: mode === 'all', busy: modeBusy !== null }">
+          <input type="radio" name="model-mode" class="visually-hidden" :checked="mode === 'all'" :disabled="modeBusy !== null" @change="onPickAll">
           <span class="dot" aria-hidden="true" />
           <span class="choice-text">
             <strong>{{ t('Allow all models') }} <span class="tag">{{ t('Recommended') }}</span></strong>
             <span class="muted">{{ t('Your team can use all {n} models from {providers}, and new ones as they come out.', { n: count(priced), providers: providerNames }) }}</span>
           </span>
-        </button>
-        <button type="button" class="choice" role="radio" :aria-checked="mode === 'choose'" :disabled="modeBusy !== null" @click="onPickChoose">
+        </label>
+        <label class="choice" :class="{ on: mode === 'choose', busy: modeBusy !== null }">
+          <input type="radio" name="model-mode" class="visually-hidden" :checked="mode === 'choose'" :disabled="modeBusy !== null" @change="onPickChoose">
           <span class="dot" aria-hidden="true" />
           <span class="choice-text">
             <strong>{{ t('Choose models') }}</strong>
             <span class="muted">{{ t('Only the models you turn on can be used. New models stay off until you turn them on.') }}</span>
           </span>
-        </button>
-      </div>
+        </label>
+      </fieldset>
       <p v-if="modeError" class="form-error" role="alert">{{ modeError.message }} <span>{{ modeError.fix }}</span></p>
       <p v-if="mode === 'all' && modeBusy === null && priced < listed.length" class="result" aria-live="polite">
         {{ t('{allowed} of {total} models are allowed. Models without a known price stay off, so their cost can be counted first.', { allowed: count(allowed), total: count(listed.length) }) }}
@@ -172,12 +171,13 @@ onMounted(async () => {
             <input v-model="query" class="input" type="search" :placeholder="t('Search models')" autocomplete="off" @input="onSearch">
           </label>
         </div>
-        <p class="muted price-note">{{ t('AI is priced by the amount of text sent and received, counted in tokens. One token is about 4 characters.') }}</p>
+        <p v-if="priced < listed.length" class="muted price-note">{{ t('Models without a known price stay off, so their cost can be counted first.') }}</p>
+        <p class="muted price-note">{{ t('AI is priced per million tokens, by the amount of text sent and received. One token is about 4 characters.') }}</p>
         <ul class="models">
           <li v-for="m in visible" :key="m.id" class="model" @click="onRowClick(m, $event)">
             <div class="model-id">
               <span class="mono">{{ m.id }}</span>
-              <span class="price num">{{ m.priceSource === 'none' ? t('No price known yet') : t('{input} in · {output} out, per million tokens', { input: perMillion(m.inputPrice), output: perMillion(m.outputPrice) }) }}</span>
+              <span class="price num">{{ m.priceSource === 'none' ? t('No price known yet') : t('{input} in · {output} out', { input: perMillion(m.inputPrice), output: perMillion(m.outputPrice) }) }}</span>
               <span v-if="rowError?.id === m.id" class="form-error" role="alert">{{ rowError.error.message }}</span>
             </div>
             <label class="switch-label">
@@ -195,11 +195,10 @@ onMounted(async () => {
         </button>
       </template>
 
-      <p class="refresh muted">
-        <span v-if="lastFetched">{{ t('List from {providers}, updated {when}. It updates by itself every 6 hours.', { providers: providerNames, when: lastFetched }) }}</span>
-        <button type="button" class="btn ghost" :disabled="fetching" @click="onRefresh">{{ fetching ? t('Updating…') : t('Update now') }}</button>
-      </p>
     </template>
+    <GwEmpty v-else-if="!fetching && !fetchError" :text="t('No models are listed yet for {providers}.', { providers: providerNames })">
+      <GwButton variant="outline" @click="onRefresh">{{ t('Try again') }}</GwButton>
+    </GwEmpty>
   </div>
 </template>
 
@@ -209,11 +208,13 @@ onMounted(async () => {
   display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 14px 16px; text-align: left; cursor: pointer;
   border: 1px solid var(--rule); border-radius: var(--radius-control); background: transparent; color: inherit; font: inherit;
 }
-.choice:hover:not(:disabled) { border-color: var(--muted); }
-.choice[aria-checked='true'] { border-color: var(--accent); }
-.choice:disabled { cursor: progress; }
+.choices { margin: 0; padding: 0; border: 0; min-width: 0; }
+.choice:hover:not(.busy) { border-color: var(--muted); }
+.choice.on { border-color: var(--accent); }
+.choice.busy { cursor: progress; }
+.choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dot { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--muted); border-radius: 50%; }
-.choice[aria-checked='true'] .dot { border: 5px solid var(--accent); }
+.choice.on .dot { border: 5px solid var(--accent); }
 .choice-text { display: grid; gap: 2px; }
 .tag { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: var(--fs-small); font-weight: 500; background: var(--pill-positive-bg, var(--rule)); color: var(--pill-positive-ink, inherit); }
 .result { color: var(--muted); }
@@ -229,7 +230,6 @@ onMounted(async () => {
 .price { color: var(--muted); font-size: var(--fs-small); }
 .switch-label { flex: none; display: flex; cursor: pointer; }
 .switch-label .switch { margin: 0; }
-.refresh { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: var(--fs-small); }
 @media (max-width: 640px) {
   .model { flex-wrap: wrap; }
   .model-id { flex-basis: calc(100% - 60px); }

@@ -440,7 +440,7 @@ function onRetry() {
       </div>
 
       <div v-else-if="judgeUnusable && judgedRules.length" class="notice" role="status">
-        <p>{{ t('The AI check model {model} cannot run checks: it is not active, or its provider does not speak the chat format. Rules checked by AI fail and follow "if the check fails".', { model: judge?.settings.model ?? '' }) }}</p>
+        <p>{{ t('The AI check model {model} cannot run checks. It is not allowed, or its provider does not speak the chat format. Rules checked by AI fail and follow "if the check fails".', { model: judge?.settings.model ?? '' }) }}</p>
         <button type="button" class="card-link" @click="onOpenJudge">{{ t('Choose another') }}</button>
       </div>
 
@@ -640,7 +640,7 @@ function onRetry() {
               <button type="button" :aria-pressed="form.action === 'flag'" @click="setAction('flag')">{{ t('Flag the call') }}</button>
               <button type="button" :aria-pressed="form.action === 'block'" @click="setAction('block')">{{ t('Block the call') }}</button>
             </div>
-            <p v-if="form.kind === 'judged'" class="hint">{{ t('Start with flag. An AI check can be wrong, and text in a prompt can try to steer it. Read the flagged calls in Logs before you switch to block.') }}</p>
+            <p v-if="form.kind === 'judged'" class="hint">{{ t('Start with flag. An AI check can be wrong, and text in a prompt can try to steer it. Read the flagged calls on the Calls page before you switch to block.') }}</p>
             <p v-else class="hint">{{ form.action === 'block' ? t('The caller gets an error that names this rule.') : t('The call goes on, and its log row is marked flagged.') }}</p>
           </div>
 

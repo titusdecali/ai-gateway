@@ -1,20 +1,19 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, ApiError, type ProviderKey } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwField from '../../components/GwField.vue'
 import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
 import { keySummary, providerName } from '../../setup-state'
 
-// Step 2: the first provider key. The key is sent once, encrypted by the gateway, and never shown
+// Step 2: the first provider key, named after its provider (renaming is on Access, Provider keys). The key is sent once, encrypted by the gateway, and never shown
 // again: after saving, only the label and the last 4 characters show. The secret lives in this
 // component's state only and is cleared after saving and when the step closes.
 const emit = defineEmits<{ done: [] }>()
 
 const providers = ref<string[]>([])
 const provider = ref<string | null>(null)
-const label = ref('')
 const secret = ref('')
 const busy = ref(false)
 const error = ref<ApiError | null>(null)
@@ -33,10 +32,6 @@ const SUGGESTED = 'openrouter'
 
 const options = computed<GwOption[]>(() => providers.value.map((p) => ({ value: p, label: p === SUGGESTED ? t('{provider} (one key for most AI models)', { provider: providerName(p) }) : providerName(p) })))
 const keyPage = computed(() => (provider.value ? KEY_PAGES[provider.value] ?? null : null))
-// The label follows the provider until the person types their own.
-let labelTouched = false
-watch(provider, (p) => { if (p && !labelTouched) label.value = t('{provider} key', { provider: providerName(p) }) })
-function onLabelInput() { labelTouched = true }
 
 async function loadProviders() {
   try {
@@ -47,15 +42,14 @@ async function loadProviders() {
   }
 }
 
-const missing = ref<Record<'provider' | 'label' | 'secret', string | null>>({ provider: null, label: null, secret: null })
+const missing = ref<Record<'provider' | 'secret', string | null>>({ provider: null, secret: null })
 
 function checkFilled(): boolean {
   missing.value = {
     provider: provider.value ? null : t('Choose the provider this key is for.'),
-    label: label.value.trim() ? null : t('Give the key a name.'),
     secret: secret.value.trim() ? null : t('Paste the API key from the provider.'),
   }
-  return !missing.value.provider && !missing.value.label && !missing.value.secret
+  return !missing.value.provider && !missing.value.secret
 }
 
 async function onSave() {
@@ -63,7 +57,7 @@ async function onSave() {
   busy.value = true
   error.value = null
   try {
-    saved.value = await api<ProviderKey>('/keys', { body: { provider: provider.value, label: label.value.trim(), secret: secret.value } })
+    saved.value = await api<ProviderKey>('/keys', { body: { provider: provider.value, label: t('{provider} key', { provider: providerName(provider.value ?? '') }), secret: secret.value } })
     secret.value = ''
     emit('done')
   } catch (e) {
@@ -97,9 +91,6 @@ onBeforeUnmount(() => { secret.value = '' })
       <a :href="keyPage" target="_blank" rel="noopener noreferrer">{{ t('Get a key from {provider}', { provider: providerName(provider ?? '') }) }}</a>
       <span class="muted">{{ t('Opens in a new tab. Create a key there, copy it, and paste it above.') }}</span>
     </p>
-    <GwField v-slot="{ id, describedBy }" :label="t('Name for this key')" :hint="t('Only you see this name. It helps if you add more keys later.')" :error="missing.label">
-      <input :id="id" v-model="label" class="input" type="text" autocomplete="off" maxlength="100" required :aria-describedby="describedBy" @input="onLabelInput">
-    </GwField>
     <div class="actions">
       <GwButton variant="primary" type="submit" :busy="busy">{{ t('Save key') }}</GwButton>
     </div>

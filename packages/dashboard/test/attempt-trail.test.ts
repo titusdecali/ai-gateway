@@ -45,7 +45,7 @@ describe('the attempt trail', () => {
     const steps = trail(threeFailures)
     expect(steps.map((s) => [s.result, s.status])).toEqual([['failed', 'no answer from the provider'], ['failed', 'no answer from the provider'], ['failed', 'no answer']])
     expect(steps[2]!.spoken).toBe(`${MINI} failed, no answer: no answer within 30 s`)
-    expect(callSummary({ status: 'failed', model: MINI, error_code: 'provider_error', attempts: threeFailures })).toBe('Failed: all 3 models it tried failed.')
+    expect(callSummary({ status: 'failed', model: MINI, error_code: 'provider_error', attempts: threeFailures })).toBe('All 3 models it tried failed.')
     expect(statusMark({ status: 'failed', rule_hits: null, attempt_count: 3 })).toEqual({ text: 'failed', tone: 'neg' })
   })
 
@@ -66,6 +66,6 @@ describe('the attempt trail', () => {
   it('says when no provider was called', () => {
     expect(mount(GwAttemptTrail, { props: { attempts: [] } }).text()).toBe('No provider was called.')
     expect(callSummary({ status: 'rejected', model: null, error_code: 'budget_exceeded', attempts: [] }))
-      .toBe('Blocked before any model was asked: a spending limit was reached.')
+      .toBe('This call was blocked before it reached a model, because a spending limit was reached.')
   })
 })

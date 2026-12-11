@@ -22,7 +22,7 @@ You need a free Cloudflare account and a key from your AI provider. If you do no
 
 2. When Cloudflare says your Worker is live, click **Visit**. The setup page opens. Do the next steps within an hour. After that, setup asks for a code from the Worker's log, so a stranger cannot take over your gateway.
 
-3. **Create your account.** Type your name and email. Press **Suggest a strong password** and let your browser save it.
+3. **Create your account.** Type your name and email. Press **Suggest a strong password** and let your browser save it. Then press **Create account**.
 
    ![Step 1: create your account](docs/screenshots/setup-1-claim.jpg)
 
@@ -58,9 +58,9 @@ Want a coding agent to do the setup? Paste [SETUP_PROMPT.md](SETUP_PROMPT.md) in
 
 ## What you can do in the dashboard
 
-**See every call.** The Logs page lists each call: which app made it, the model that answered, how much text it used, and what it cost. Open a call to see the details, including any backup model the gateway switched to.
+**See every call.** The Calls page lists each call: which app made it, the model that answered, how much text it used, and what it cost. Open a call to see the details, including any backup model the gateway switched to.
 
-![The Logs page with one call opened](docs/screenshots/page-logs-detail.jpg)
+![The Calls page with one call opened](docs/screenshots/page-logs-detail.jpg)
 
 **Give each app its own access key, with a spending limit.** The Access page shows every key and warns you about keys that can spend without a limit.
 

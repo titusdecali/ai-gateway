@@ -284,4 +284,50 @@ export default {
   'The code has only letters and digits.': '코드는 영문자와 숫자로만 이루어집니다.',
   'just now': '방금',
   '1 minute ago': '1분 전',
+  "Each app or person that calls the gateway needs one of these.": "게이트웨이를 호출하는 앱이나 사람마다 하나씩 필요합니다.",
+  "Set a spending limit": "지출 한도 설정",
+  "Some access keys have no spending limit, so they can spend without limit.": "지출 한도가 없는 액세스 키가 있어 제한 없이 지출할 수 있습니다.",
+
+  // r10: terminal and key-replacement steps moved behind a details disclosure; People role line without "grant"
+  'For engineers: make keys from the terminal': '엔지니어용: 터미널에서 키 만들기',
+  'How to replace a key': '키를 교체하는 방법',
+  'Open the old key and set it to stop in 24 hours. Calls use the new key first, and the old one still works.': '이전 키를 열고 24시간 후에 멈추도록 설정하세요. 호출은 새 키를 먼저 쓰며, 이전 키도 계속 작동합니다.',
+  'After 24 hours, delete the old key.': '24시간이 지나면 이전 키를 삭제하세요.',
+  'Makes their own access keys, only for the apps you allow. Reads the Models page.': '허용한 앱에서만 자신의 접근 키를 만듭니다. 모델을 볼 수 있습니다.',
+  "Reads the Overview and Calls. Changes nothing.": "개요와 호출 페이지를 읽습니다. 아무것도 바꾸지 않습니다.",
+
+  // r11: Apps tab column headings now say "last 30 days", to match Overview's wording
+  'Calls, last 30 days': '호출, 최근 30일',
+  'Spend, last 30 days': '지출, 최근 30일',
+
+  // r11: the key detail panel shows one "Spending limit" row, the same text as the list, instead of
+  // two raw fields that missed any limit set on the Alerts page; the same note also sits under the
+  // new-key form's limit fields
+  'Spending limits by caller, app or owner also live on the Alerts page.': '호출자, 앱, 소유자별 지출 한도는 알림 페이지에도 있습니다.',
+
+  // r11: People and Access keys drop the word "grant" from on-screen text
+  'What your access keys may use.': '내 접근 키가 쓸 수 있는 범위.',
+  'You cannot make an access key yet. Ask an admin to set which apps you may use.': '아직 접근 키를 만들 수 없습니다. 사용할 수 있는 앱을 정해 달라고 관리자에게 요청하세요.',
+  'An agent access key needs an owner. Choose the person who answers for it.': '에이전트 접근 키에는 소유자가 필요합니다. 책임을 지는 사람을 선택하세요.',
+  'An engineer also needs this set before making access keys.': '엔지니어는 접근 키를 만들기 전에 이 설정도 필요합니다.',
+  'What their access keys may use': '접근 키가 사용할 수 있는 범위',
+  'What this person\'s own access keys may reach. Without this set, an engineer cannot make an access key. Saving replaces what was set before.': '이 사용자의 접근 키가 접근할 수 있는 범위입니다. 설정하지 않으면 엔지니어는 접근 키를 만들 수 없습니다. 저장하면 이전 설정이 바뀝니다.',
+  'Loading.': '불러오는 중입니다.',
+  'Not set yet. Set it so this person can make access keys.': '아직 설정하지 않았습니다. 이 사용자가 접근 키를 만들 수 있도록 설정하세요.',
+
+  // r11: provider key panel renamed so it matches the "set it to stop" steps: drain/retire become
+  // stop later/stop now, consistent in KeyPanel.vue and the KeysTab.vue list
+  'Stop later': '나중에 중지',
+  'The key keeps working for the hours you set. Calls use a newer key first.': '설정한 시간 동안 이 키가 계속 작동합니다. 호출은 더 새로운 키를 먼저 사용합니다.',
+  'Stop after these hours': '이 시간 후 중지',
+  'Stops at {time}': '{time}에 중지',
+  'Stop now': '즉시 중지',
+  'Stop using this key now': '지금 이 키 사용 중지',
+  'Yes, stop "{label}" now': '예, "{label}" 지금 중지',
+  'Stopped': '중지됨',
+  'Only a stopped key can be deleted. Stop it first.': '중지된 키만 삭제할 수 있습니다. 먼저 이 키를 중지하세요.',
+  'Set to stop in {hours}. Calls use a newer key first until then.': '{hours} 후 중지되도록 설정했습니다. 그때까지 호출은 더 새로운 키를 먼저 사용합니다.',
+  'Stopped. Calls no longer use this key.': '중지했습니다. 호출이 더 이상 이 키를 쓰지 않습니다.',
+  "Makes their own access keys, only for the apps you allow. Reads the Models and Alerts pages.": "허용한 앱에 한해 자기 액세스 키를 만듭니다. 모델과 알림 페이지를 읽습니다.",
+  "Reads the Overview, Calls and Alerts. Changes nothing.": "개요, 호출, 알림을 읽습니다. 아무것도 바꾸지 않습니다.",
 } satisfies Record<string, string>

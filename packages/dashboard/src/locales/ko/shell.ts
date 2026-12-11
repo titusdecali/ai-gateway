@@ -41,4 +41,7 @@ export default {
   '{n} days': '{n}일',
   '{n} hour': '{n}시간',
   '{n} hours': '{n}시간',
+  // sidebar: the page name on screen for /logs is now "Calls" (the URL and the "Logs" key above are unchanged); nav groups
+  'Calls': '호출',
+  'Watch': '보기',
 } satisfies Record<string, string>

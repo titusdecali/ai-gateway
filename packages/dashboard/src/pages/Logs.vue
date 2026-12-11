@@ -13,7 +13,7 @@ import { actorName, loadPeople, matchedCalls, shownError, type LogListRow, type 
 import LogDetail from './logs/LogDetail.vue'
 import { logTime, statusMark } from './logs/log-text'
 
-// Logs. The screen's question: "What happened on this call?"
+// Calls (path: /logs, unchanged). The screen's question: "What happened on this call?"
 // The filter bar, a search over request ids, purposes and error codes, a "flagged only" switch,
 // the table newest first, "Load more" at the end, and "Export CSV" for the same rows.
 // A row opens the detail panel (logs/LogDetail.vue), with the attempt trail. The open row's id is
@@ -166,7 +166,7 @@ const columns = computed<GwColumn<LogListRow>[]>(() => [
   { key: 'actor_id', label: 'Who called', format: (r) => actorText(r), hint: "A person or an app's access key." },
   { key: 'model', label: 'Model', format: (r) => r.model ?? DASH },
   { key: 'status', label: 'Status', phone: 'main', format: (r) => statusMark(r).text },
-  { key: 'tokens', label: 'Tokens in / out', numeric: true, format: tokensText, hint: 'Tokens: units of text a model reads and writes. Not the access keys on the Access page.' },
+  { key: 'tokens', label: 'Tokens in / out', numeric: true, format: tokensText, hint: 'Tokens are units of text a model reads and writes. They are not the access keys on the Access page.' },
   { key: 'cost_usd', label: 'Cost', numeric: true, format: (r) => money(r.cost_usd) },
   { key: 'latency_ms', label: 'Response time', numeric: true, format: (r) => duration(r.latency_ms) },
 ])
@@ -176,9 +176,6 @@ function phoneLine(r: LogListRow): string[] {
   const model = r.model ? r.model.slice(r.model.indexOf('/') + 1) : t('no model')
   return [r.namespace ?? DASH, actorText(r), model, money(r.cost_usd), duration(r.latency_ms)]
 }
-
-/** Shown whenever a rejected call is visible, since Logs (unlike Overview) never explains the status on its own. */
-const hasRejected = computed(() => rows.value.some((r) => r.status === 'rejected'))
 
 const countText = computed(() => {
   if (loading.value) return ''
@@ -199,15 +196,13 @@ const emptyText = computed(() => {
   <GwShell>
     <div class="title-row">
       <div>
-        <h1>{{ t('Logs') }}</h1>
+        <h1>{{ t('Calls') }}</h1>
         <p class="sub" aria-live="polite">{{ t('{range}. Open a call to see its tries, rule hits and metadata.', { range: rangeText(filters) }) }}</p>
       </div>
       <a class="btn outline export" :href="exportHref" download>{{ t('Export CSV') }}</a>
     </div>
 
     <GwFilters />
-
-    <p v-if="hasRejected" class="rejected-note">{{ t('Blocked: it never reached a model, stopped by a spending limit or a rule.') }}</p>
 
     <div class="toolbar">
       <label class="search">
@@ -267,7 +262,6 @@ const emptyText = computed(() => {
 <style scoped>
 .title-row { margin-bottom: 16px; }
 .export { flex: none; }
-.rejected-note { margin-top: 12px; color: var(--muted); font-size: var(--fs-small); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 16px 0 8px; }
 .search { position: relative; width: 320px; }
 .search svg { position: absolute; left: 12px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%); fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; }

@@ -139,8 +139,8 @@ async function onClaim() {
       {{ error.message }} <span>{{ error.fix }}</span>
     </p>
     <div class="actions">
-      <GwButton variant="primary" type="submit" :busy="busy">{{ t('Claim and sign in') }}</GwButton>
-      <span class="muted">{{ t('You become the owner and first admin.') }}</span>
+      <GwButton variant="primary" type="submit" :busy="busy">{{ t('Create account') }}</GwButton>
+      <span class="muted">{{ t('You become the owner of this gateway.') }}</span>
     </div>
   </form>
 </template>

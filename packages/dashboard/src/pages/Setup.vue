@@ -4,7 +4,6 @@ import { useRouter } from 'vue-router'
 import { ApiError } from '../api'
 import GwButton from '../components/GwButton.vue'
 import GwShell from '../components/GwShell.vue'
-import { count } from '../format'
 import { t } from '../i18n'
 import { currentState, session } from '../session'
 import { loadSetupInput, setupProgress, type SetupInput, type StepId } from '../setup-state'
@@ -32,7 +31,6 @@ const progress = computed(() => (input.value ? setupProgress(input.value) : null
 const state = computed(() => session.state)
 const isAdmin = computed(() => state.value?.user?.role === 'admin')
 const blockedRole = computed(() => state.value && !state.value.needsSetup && state.value.signedIn && !isAdmin.value)
-const host = typeof location === 'undefined' ? '' : location.host
 
 const LOCKED_TEXT: Record<StepId, string> = {
   claim: '',
@@ -44,14 +42,13 @@ const LOCKED_TEXT: Record<StepId, string> = {
 const finding = computed(() => {
   const p = progress.value
   if (!p) return t('Four steps, from your account to a first working app.')
-  if (p.current === null) return t('Your gateway is ready. Every call your apps make is counted on the dashboard.')
+  if (p.current === null) return t('Every call your apps make is counted on the dashboard.')
   const next = p.steps.find((s) => s.id === p.current)!
   return t('{done} of 4 steps done. Next: {next}.', { done: p.done, next: next.title })
 })
 
-const activeModels = computed(() => input.value?.models.filter((m) => m.status === 'active').length ?? 0)
-const keyCount = computed(() => input.value?.keys.filter((k) => k.status !== 'retired').length ?? 0)
-const listedModels = computed(() => input.value?.models.filter((m) => m.status !== 'retired').length ?? 0)
+// The side panel only helps before the account exists: who may set up, and where the setup code is.
+const showFacts = computed(() => !state.value || state.value.needsSetup)
 
 function isOpen(id: StepId): boolean {
   return progress.value?.current === id || lastDone.value === id
@@ -75,7 +72,7 @@ const stepsEl = ref<HTMLElement | null>(null)
 async function focusCurrent() {
   await nextTick()
   const current = stepsEl.value?.querySelector('[aria-current="step"] .step-body')
-  const target = current?.querySelector<HTMLElement>('input, button, [role="radio"], select, textarea')
+  const target = current?.querySelector<HTMLElement>('input, button, select, textarea')
   target?.focus()
 }
 
@@ -87,7 +84,21 @@ async function onStepDone(id: StepId) {
 
 function onClaimDone() { void onStepDone('claim') }
 function onKeyDone() { void onStepDone('key') }
-function onModelsChanged() { lastDone.value = 'models'; void load().then(focusCurrent) }
+/**
+ * Each model switch reports a change, and the first one finishes the step. Focus moves only when the
+ * current step changes, so turning on a second model does not jump the page down to the next step.
+ */
+async function onModelsChanged() {
+  lastDone.value = 'models'
+  const before = progress.value?.current
+  await load()
+  if (progress.value?.current !== before && !anyModelSwitchFocused()) await focusCurrent()
+}
+/** True while the person is working the model list, so focus is not pulled away from it. */
+function anyModelSwitchFocused(): boolean {
+  return document.activeElement instanceof HTMLInputElement && document.activeElement.classList.contains('switch')
+}
+function onModelsChangedEvent() { void onModelsChanged() }
 function onAppDone() { lastDone.value = 'app'; void load() }
 function onDashboard() { void router.push('/overview') }
 function onRetry() { void load() }
@@ -99,8 +110,9 @@ onMounted(load)
   <GwShell plain>
     <div class="title-row">
       <div>
-        <h1>{{ t('Set up this gateway') }}</h1>
+        <h1>{{ progress?.current === null ? t('Your gateway is ready') : t('Set up this gateway') }}</h1>
         <p class="sub" aria-live="polite">{{ finding }}</p>
+        <p v-if="progress && progress.current !== null && !showFacts" class="sub">{{ t('You can leave and come back. Finished steps stay done.') }}</p>
       </div>
     </div>
 
@@ -108,7 +120,7 @@ onMounted(load)
       <p>{{ t('An admin sets this gateway up. Your role is {role}, so there is nothing to do here.', { role: t(state?.user?.role ?? '') }) }}</p>
     </div>
 
-    <div v-else class="setup">
+    <div v-else class="setup" :class="{ solo: !showFacts }">
       <section class="panel steps-card" :aria-label="t('Setup steps')">
         <div v-if="loadError" class="load-error" role="alert">
           <p>{{ loadError.message }} <span class="muted">{{ loadError.fix }}</span></p>
@@ -129,7 +141,7 @@ onMounted(load)
             <div v-if="isOpen(s.id) && input" class="step-body">
               <StepClaim v-if="s.id === 'claim'" @done="onClaimDone" />
               <StepKey v-else-if="s.id === 'key'" @done="onKeyDone" />
-              <StepModels v-else-if="s.id === 'models'" :keys="input.keys" :models="input.models" @changed="onModelsChanged" />
+              <StepModels v-else-if="s.id === 'models'" :keys="input.keys" :models="input.models" @changed="onModelsChangedEvent" />
               <StepApp v-else-if="s.id === 'app' && state?.user" :namespaces="input.namespaces" :tokens="input.tokens" :user="state.user" :done="s.status === 'done'" @done="onAppDone" />
             </div>
           </li>
@@ -145,32 +157,19 @@ onMounted(load)
         </div>
       </section>
 
-      <aside class="facts">
-        <template v-if="!state || state.needsSetup">
-          <template v-if="state?.setupNeedsCode">
-            <h2>{{ t('Where is the setup code?') }}</h2>
-            <p>{{ t('The gateway prints it in the server log when it starts, on a line that begins with {line}', { line: 'Setup code:' }) }}</p>
-            <p>{{ t('Deployed with the Cloudflare button? Open your Worker in the Cloudflare dashboard, then Logs, and search for {line}', { line: 'Setup code' }) }}</p>
-            <p>{{ t('With Docker, this prints it:') }}</p>
-            <p class="mono cmd">docker compose logs gateway | grep "Setup code"</p>
-            <p class="muted">{{ t('Only a person who can read the server log can claim the gateway. Restarting the gateway prints a new code, and the old one stops working.') }}</p>
-          </template>
-          <template v-else>
-            <h2>{{ t('Who can set this up?') }}</h2>
-            <p>{{ t('For one hour after the gateway first starts, the first person here becomes its owner. That is you, if you just deployed it.') }}</p>
-            <p class="muted">{{ t('After that hour, the setup code from the server log is needed.') }}</p>
-          </template>
+      <aside v-if="showFacts" class="facts">
+        <template v-if="state?.setupNeedsCode">
+          <h2>{{ t('Where is the setup code?') }}</h2>
+          <p>{{ t('The gateway prints it in the server log when it starts, on a line that begins with {line}', { line: 'Setup code:' }) }}</p>
+          <p>{{ t('Deployed with the Cloudflare button? Open your Worker in the Cloudflare dashboard, then Logs, and search for {line}', { line: 'Setup code' }) }}</p>
+          <p>{{ t('With Docker, this prints it:') }}</p>
+          <p class="mono cmd">docker compose logs gateway | grep "Setup code"</p>
+          <p class="muted">{{ t('Only a person who can read the server log can set up the gateway. Restarting the gateway prints a new code, and the old one stops working.') }}</p>
         </template>
         <template v-else>
-          <h2>{{ t('This gateway') }}</h2>
-          <dl class="kv">
-            <div><dt>{{ t('Address') }}</dt><dd>{{ host }}</dd></div>
-            <div><dt>{{ t('Provider keys') }}</dt><dd class="num">{{ count(keyCount) }}</dd></div>
-            <div><dt>{{ t('Models allowed') }}</dt><dd class="num">{{ count(activeModels) }} <span class="muted">{{ t('of {total}', { total: count(listedModels) }) }}</span></dd></div>
-            <div><dt>{{ t('Apps') }}</dt><dd class="num">{{ count(input?.namespaces.length ?? 0) }}</dd></div>
-            <div><dt>{{ t('Test message') }}</dt><dd>{{ input?.answeredCalls.length ? t('Answered') : t('Not yet') }}</dd></div>
-          </dl>
-          <p class="muted">{{ t('Each step reads the gateway itself. Leave at any time and pick up where you stopped.') }}</p>
+          <h2>{{ t('Who can set this up?') }}</h2>
+          <p>{{ t('For one hour after the gateway first starts, the first person here becomes its owner. That is you, if you just deployed it.') }}</p>
+          <p class="muted">{{ t('After that hour, the setup code from the server log is needed.') }}</p>
         </template>
       </aside>
     </div>
@@ -182,6 +181,7 @@ onMounted(load)
 .title-row h1 { font-size: var(--fs-title); line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
 .title-row .sub { margin-top: 4px; color: var(--muted); }
 .setup { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--gap); align-items: start; }
+.setup.solo { grid-template-columns: minmax(0, 728px); }
 .steps-card { padding: 8px var(--card-pad); }
 .steps { margin: 0; padding: 0; list-style: none; }
 .step { padding: 20px 0; }

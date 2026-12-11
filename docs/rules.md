@@ -103,4 +103,4 @@ A direct Anthropic model cannot be the chat judge, because the Anthropic adapter
 
 ## Review the hits
 
-A log row of a flagged or blocked call keeps the rule id, kind, action, and the judge's number. It never keeps the matched text, the pattern, or the judge's rule text. On the Logs page, the "flagged" filter lists calls with hits. A blocked call has status `rejected` and `error_code` `rule_blocked`.
+A log row of a flagged or blocked call keeps the rule id, kind, action, and the judge's number. It never keeps the matched text, the pattern, or the judge's rule text. On the Calls page, the "flagged" filter lists calls with hits. A blocked call has status `rejected` and `error_code` `rule_blocked`.

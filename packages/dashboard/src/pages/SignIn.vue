@@ -7,7 +7,7 @@ import GwField from '../components/GwField.vue'
 import GwShell from '../components/GwShell.vue'
 import { t } from '../i18n'
 import { refreshState, session } from '../session'
-import { providerName } from '../setup-state'
+import { SSO_NAME } from './settings/types'
 
 // Sign-in. The screen's question: "How do I get in?"
 // Password is the default method. A person can switch to email code or OIDC instead.
@@ -49,6 +49,8 @@ const providerError = computed(() => {
   return t(SIGNIN_ERRORS[v] ?? 'The sign-in did not finish. Try again.')
 })
 
+/** The button label for a single sign-on provider. An unknown id shows as itself. */
+const ssoName = (id: string): string => (SSO_NAME as Record<string, string>)[id] ?? id
 const oidcHref = (name: string) => `${API_BASE}/signin/oidc/${encodeURIComponent(name)}`
 
 async function load() {
@@ -169,7 +171,7 @@ onMounted(() => { if (!session.state) void load() })
       <p v-if="providerError" class="notice" role="alert">{{ providerError }}</p>
 
       <div v-if="oidc.length > 0 && stage !== 'code'" class="providers">
-        <a v-for="name in oidc" :key="name" class="btn outline" :href="oidcHref(name)">{{ t('Continue with {provider}', { provider: providerName(name) }) }}</a>
+        <a v-for="name in oidc" :key="name" class="btn outline" :href="oidcHref(name)">{{ t('Continue with {provider}', { provider: ssoName(name) }) }}</a>
         <p class="or">{{ t('or with your email') }}</p>
       </div>
 
