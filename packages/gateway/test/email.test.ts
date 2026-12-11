@@ -195,3 +195,12 @@ describe('readConfig email variables', () => {
     expect(cfg({ RESEND_API_KEY: '', PUBLIC_URL: '', EMAIL_FROM: '' })).toMatchObject({ ok: true, publicUrl: null, emailFrom: null, email: {} })
   })
 })
+
+test('Cloudflare sender: named From, and a binding error becomes a safe EmailError', async () => {
+  const { cloudflareSender, parseFrom } = await import('../src/email/cloudflare')
+  expect(parseFrom('AI Gateway <noreply@example.com>')).toEqual({ name: 'AI Gateway', email: 'noreply@example.com' })
+  expect(parseFrom('noreply@example.com')).toBe('noreply@example.com')
+  expect(parseFrom('<noreply@example.com>')).toBe('noreply@example.com')
+  const failing = cloudflareSender({ send: async () => { throw Object.assign(new Error('secret detail'), { code: 'E_SENDER_DOMAIN_NOT_CONFIGURED' }) } })
+  await expect(failing.send({ from: 'a@example.com', to: ['b@example.com'], subject: 's', text: 't', html: 'h' })).rejects.toThrow('Cloudflare: E_SENDER_DOMAIN_NOT_CONFIGURED')
+})

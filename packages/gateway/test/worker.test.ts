@@ -201,6 +201,22 @@ test('SMTP_URL is ignored with a warning, because Workers cannot open SMTP conne
   expect(warns.join('\n')).not.toContain('pass')
 })
 
+test('the EMAIL send_email binding sends the sign-in code through Cloudflare', async () => {
+  const sent: unknown[] = []
+  const { env } = makeEnv({ EMAIL: { send: async (m: unknown) => { sent.push(m) } }, EMAIL_FROM: 'AI Gateway <noreply@example.com>' })
+  await seedD1(env)
+  const w = createWorker({ fetch: okFetch })
+  const state = await (await call(w, env, makeCtx().ctx, '/admin/api/state')).json() as { signIn: { emailDelivery: boolean } }
+  expect(state.signIn.emailDelivery).toBe(true)
+  const { ctx, settle } = makeCtx()
+  const res = await call(w, env, ctx, '/admin/api/signin/email', { method: 'POST', headers: { 'content-type': 'application/json', 'x-gw-csrf': '1' }, body: JSON.stringify({ email: 'ada@example.com' }) })
+  expect(res.status).toBe(200)
+  await settle()
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toMatchObject({ from: { name: 'AI Gateway', email: 'noreply@example.com' }, to: ['ada@example.com'] })
+  expect((sent[0] as { subject: string }).subject).toMatch(/Your sign-in code/)
+})
+
 test('the Worker bundle holds nothing that only runs on Node', async () => {
   const { build } = await import('esbuild')
   const result = await build({

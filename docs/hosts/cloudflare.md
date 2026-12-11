@@ -88,6 +88,16 @@ Workers cannot open SMTP connections. If `SMTP_URL` is set, the Worker ignores i
 
 The easier way is the Settings page: pick Resend or Postmark, paste the key and the From address, and press "Save and send a test email". The commands below set it on the server instead.
 
+Cloudflare's own email needs no key. Set up the From domain under Email Service > Email Sending in the Cloudflare dashboard (or run `npx wrangler@4 email sending enable example.com`). Then add the binding and the From address to `wrangler.jsonc` and deploy:
+
+```jsonc
+"send_email": [{ "name": "EMAIL" }],
+"vars": { "EMAIL_FROM": "AI Gateway <noreply@example.com>" }
+```
+
+To any address, this needs the Workers Paid plan. On the free plan it sends only to addresses verified in your Cloudflare account. A provider key below wins over the binding.
+
+
 - Resend: `npx wrangler@4 secret put RESEND_API_KEY`
 - Postmark: `npx wrangler@4 secret put POSTMARK_SERVER_TOKEN`
 - Amazon SES: set `SES_REGION` in `vars`, and put `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` as secrets.

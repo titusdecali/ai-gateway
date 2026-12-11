@@ -29,6 +29,9 @@
   // Keeps the Worker log, which is where the first setup code is printed.
   "observability": { "enabled": true },
 
+  // Email through Cloudflare, with no key. Set up the From domain for sending first (docs/hosts/cloudflare.md, Email).
+  // "send_email": [{ "name": "EMAIL" }],
+
   // Settings that are not secrets. Secrets are not written here. Set them with `wrangler secret put <NAME>`:
   // GW_MASTER_KEY (required), RESEND_API_KEY or POSTMARK_SERVER_TOKEN, OIDC_* client secrets, CRON_SECRET.
   "vars": {

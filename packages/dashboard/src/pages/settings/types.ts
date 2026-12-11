@@ -38,5 +38,5 @@ export interface SettingsAnswer {
   sso: SsoInfo[]
 }
 
-export const SENDER_NAME: Record<string, string> = { resend: 'Resend', postmark: 'Postmark', smtp: 'SMTP', ses: 'Amazon SES' }
+export const SENDER_NAME: Record<string, string> = { resend: 'Resend', postmark: 'Postmark', smtp: 'SMTP', ses: 'Amazon SES', cloudflare: 'Cloudflare Email' }
 export const SSO_NAME: Record<SsoProvider, string> = { google: 'Google', microsoft: 'Microsoft', okta: 'Okta' }

@@ -9,6 +9,7 @@ import { readConfig } from './config'
 import { openD1, type D1Like } from './db/d1'
 import { migrateD1 } from './db/migrate-d1'
 import type { Db } from './db/types'
+import { cloudflareSender, isSendEmailBinding } from './email/cloudflare'
 import { pickHttpSender } from './email/index'
 import { ensureInstance } from './instance'
 import { runJobs, type JobDeps } from './jobs'
@@ -26,6 +27,8 @@ export interface WorkerEnv {
   ASSETS: { fetch(request: Request): Promise<Response> }
   /** Optional on Workers. Without it, the gateway makes its own key on the first start and keeps it in D1. */
   GW_MASTER_KEY?: string
+  /** Optional: a `send_email` binding named EMAIL. Sends email through Cloudflare when no email provider key is set. */
+  EMAIL?: unknown
   [setting: string]: unknown
 }
 
@@ -95,9 +98,11 @@ export function createWorker(options: WorkerOptions = {}) {
 
     if (config.email.smtpUrl && !warnedSmtp) {
       warnedSmtp = true
-      console.warn('SMTP_URL is ignored: Workers cannot open SMTP connections. Set RESEND_API_KEY, POSTMARK_SERVER_TOKEN, or SES_REGION with AWS keys.')
+      console.warn('SMTP_URL is ignored: Workers cannot open SMTP connections. Add the EMAIL send_email binding, or set RESEND_API_KEY, POSTMARK_SERVER_TOKEN, or SES_REGION with AWS keys.')
     }
+    // A provider key set on the Worker wins. Otherwise Cloudflare's own email, when the EMAIL binding is there.
     const email = pickHttpSender({ resendApiKey: config.email.resendApiKey, postmarkServerToken: config.email.postmarkServerToken, ses: config.email.ses }, doFetch)
+      ?? (isSendEmailBinding(env.EMAIL) ? cloudflareSender(env.EMAIL) : null)
 
     site ??= siteSource({ publicUrl: config.publicUrl, email, emailFrom: config.emailFrom, oidc: config.oidc })
     const deps: Deps = {
