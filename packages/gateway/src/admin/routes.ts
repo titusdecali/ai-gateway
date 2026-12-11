@@ -4,6 +4,7 @@ import { accessRoutes } from './routes-access'
 import { cliRoutes } from './routes-cli'
 import { configRoutes } from './routes-config'
 import { reportRoutes } from './routes-reports'
+import { siteRoutes } from './routes-site'
 
 /** Admin routes that are always mounted. Each task adds one line. */
 export const defaultAdminRoutes = (deps: Deps): ((app: AdminApp) => void)[] => [
@@ -11,4 +12,5 @@ export const defaultAdminRoutes = (deps: Deps): ((app: AdminApp) => void)[] => [
   accessRoutes(deps),
   configRoutes(deps),
   cliRoutes(deps),
+  siteRoutes(deps),
 ]

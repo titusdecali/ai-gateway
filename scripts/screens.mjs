@@ -155,6 +155,14 @@ if (ONLY === 'all' || ONLY === 'pages') {
     await page.goto(`${BASE}${path}`)
     await shoot(page, `page-${name}`)
   }
+  // Settings: the email form filled in, and the Google sign-in steps open. Nothing is saved: that would call Resend.
+  await page.goto(`${BASE}/admin/settings`)
+  await page.waitForLoadState('networkidle')
+  await page.getByLabel('Key', { exact: true }).fill('re_example_key_0000')
+  await page.getByLabel('From address').fill('alerts@example.com')
+  await page.getByRole('button', { name: 'Set up' }).first().click()
+  await page.waitForTimeout(300)
+  await shoot(page, 'page-settings-forms')
   // One log row opened.
   await page.goto(`${BASE}/admin/logs`)
   await page.waitForLoadState('networkidle')

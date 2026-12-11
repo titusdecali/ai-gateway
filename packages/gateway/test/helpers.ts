@@ -76,7 +76,9 @@ export function withEmail(deps: Deps, publicUrl: string | null = 'https://gw.exa
   const sent: EmailMessage[] = []
   const state: { failWith: Error | null } = { failWith: null }
   deps.email = { name: 'fake', send: async (m) => { if (state.failWith) throw state.failWith; sent.push(m) } }
+  // As if PUBLIC_URL were set on the server.
   deps.publicUrl = publicUrl
+  deps.serverUrl = publicUrl
   return { sent, failWith: (e: Error | null) => { state.failWith = e } }
 }
 

@@ -142,4 +142,12 @@ export const MIGRATIONS: { id: string; statements: string[] }[] = [
       `ALTER TABLE users ADD COLUMN password_hash TEXT`,
     ],
   },
+  {
+    id: '0008_dashboard_settings',
+    statements: [
+      // Secrets an admin saves on the Settings page: the email service key and sign-in client secrets.
+      // Sealed like provider keys. id names the use: "email", "sso.google", "sso.microsoft", "sso.okta".
+      `CREATE TABLE site_secrets (id TEXT PRIMARY KEY, ciphertext TEXT NOT NULL, wrapped_key TEXT NOT NULL, last4 TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
+    ],
+  },
 ]

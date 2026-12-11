@@ -1,6 +1,5 @@
 import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
-import { buildOidcClients } from './admin/oidc'
 import { SOURCES } from './catalog/sources'
 import { parseOpenRouterModels } from './catalog/sources/openrouter'
 import { getJson, type CatalogSource } from './catalog/sources/types'
@@ -17,6 +16,7 @@ import type { Deps } from './pipeline'
 import { PROVIDERS } from './providers'
 import { openAICompatible } from './providers/openai-compatible'
 import { createShutdown, DeferredWork } from './shutdown'
+import { siteSource } from './site'
 import type { MasterKey } from './vault'
 import { masterKeyFromSpec } from './vault-kms'
 
@@ -66,12 +66,15 @@ const deps: Deps = {
   providers,
   email: emailSender,
   publicUrl: config.publicUrl,
+  serverUrl: config.publicUrl,
   emailFrom: config.emailFrom,
-  // readConfig requires PUBLIC_URL whenever a provider is set.
-  oidc: config.publicUrl ? buildOidcClients(config.oidc, config.publicUrl) : {},
+  // The server's settings, then what an admin saved on the Settings page. Filled in just below.
+  site: siteSource({ publicUrl: config.publicUrl, email: emailSender, emailFrom: config.emailFrom, oidc: config.oidc }),
   ...(devFake ? { catalogSources: { ...SOURCES, fake: fakeSource } } : {}),
   defer: (p) => { work.add(p) },
 }
+
+Object.assign(deps, await deps.site!.get(deps))
 
 // The first start opens one hour to claim the gateway in the browser with no code.
 await ensureInstance(db, Date.now())
@@ -94,13 +97,15 @@ server.on('error', (e: NodeJS.ErrnoException) => {
 
 // Jobs are checked once a minute. Each job skips itself unless it is due (alerts 5 minutes, sync 6 hours, daily jobs).
 const JOBS_TICK_MS = 60_000
-const jobDeps: JobDeps = { db, masterKey, fetch: deps.fetch, now: deps.now, email: deps.email, publicUrl: deps.publicUrl, emailFrom: config.emailFrom }
 // A run can last longer than one tick. A second run must not start while the first is open.
 let jobsRunning = false
 async function tickJobs() {
   if (jobsRunning) return
   jobsRunning = true
   try {
+    // An email service saved on the Settings page since the last run is used now.
+    Object.assign(deps, await deps.site!.get(deps))
+    const jobDeps: JobDeps = { db, masterKey, fetch: deps.fetch, now: deps.now, email: deps.email, publicUrl: deps.publicUrl, emailFrom: deps.emailFrom }
     const results = await runJobs(jobDeps)
     for (const [name, r] of Object.entries(results)) if (r.ok === false) console.error(`gateway: job ${name} failed: ${r.error ?? 'Error'}`)
   } catch (e) {

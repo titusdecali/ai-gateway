@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { getRequestListener } from '@hono/node-server'
-import { buildOidcClients } from './admin/oidc'
 import { ensureSetupCodeIfNoneLive } from './admin/signin'
 import { ensureInstance } from './instance'
 import { createApp } from './app'
@@ -12,6 +11,7 @@ import { openPostgres } from './db/open'
 import type { Deps } from './pipeline'
 import { PROVIDERS } from './providers'
 import { DeferredWork } from './shutdown'
+import { siteSource } from './site'
 import { masterKeyFromSpec } from './vault-kms'
 
 // The Vercel function. Vercel starts a copy when traffic needs it and may freeze it between calls, so there
@@ -35,12 +35,15 @@ async function start(): Promise<Ready> {
   if (applied > 0) console.log(`Applied ${applied} database migration(s).`)
   // A copy may be frozen as soon as the response is sent. The handler below waits for this work first.
   const work = new DeferredWork()
+  const email = pickSender(config.email, globalThis.fetch)
   const deps: Deps = {
     db, masterKey, fetch: globalThis.fetch, now: () => Date.now(), providers: PROVIDERS,
-    email: pickSender(config.email, globalThis.fetch), publicUrl: config.publicUrl, emailFrom: config.emailFrom,
-    oidc: config.publicUrl ? buildOidcClients(config.oidc, config.publicUrl) : {},
+    email, publicUrl: config.publicUrl, serverUrl: config.publicUrl, emailFrom: config.emailFrom,
+    // The server's settings, then what an admin saved on the Settings page. Each request reads them again after 30 s.
+    site: siteSource({ publicUrl: config.publicUrl, email, emailFrom: config.emailFrom, oidc: config.oidc }),
     defer: (p) => { work.add(p) },
   }
+  Object.assign(deps, await deps.site!.get(deps))
   // The first start opens one hour to claim the gateway in the browser with no code.
   await ensureInstance(db, Date.now())
   const setupCode = await ensureSetupCodeIfNoneLive(deps)

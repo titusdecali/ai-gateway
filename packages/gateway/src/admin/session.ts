@@ -46,7 +46,7 @@ export function randomCode(): string {
 export const normalizeCode = (text: string) => text.replace(/[\s-]/g, '').toUpperCase()
 export const normalizeEmail = (text: string) => text.trim().toLowerCase()
 
-const isSecure = (deps: Pick<Deps, 'publicUrl'>, c: Context) => (deps.publicUrl ?? c.req.url).startsWith('https://')
+export const isSecure = (deps: Pick<Deps, 'serverUrl'>, c: Context) => (deps.serverUrl ?? c.req.url).startsWith('https://')
 
 /** Stores a new session for the user and returns its value. Only the hash is kept. */
 export async function createSession(deps: Pick<Deps, 'db' | 'now'>, userId: string, prefix = ''): Promise<{ value: string; hash: string; expiresAt: number }> {
@@ -59,7 +59,7 @@ export async function createSession(deps: Pick<Deps, 'db' | 'now'>, userId: stri
 }
 
 /** Creates a session for the user and sets the cookie. */
-export async function startSession(deps: Pick<Deps, 'db' | 'now' | 'publicUrl'>, c: Context, userId: string): Promise<void> {
+export async function startSession(deps: Pick<Deps, 'db' | 'now' | 'serverUrl'>, c: Context, userId: string): Promise<void> {
   const { value } = await createSession(deps, userId)
   setCookie(c, SESSION_COOKIE, value, { httpOnly: true, sameSite: 'Lax', secure: isSecure(deps, c), path: '/admin', maxAge: SESSION_TTL_MS / 1000 })
 }
@@ -107,7 +107,7 @@ export function requireRole(deps: Pick<Deps, 'db' | 'now'>, min: Role): Middlewa
  * from another site without a preflight, so the header stops cross-site form posts. The Origin
  * check is a second line of defence.
  */
-export function csrfGuard(deps: Pick<Deps, 'publicUrl'>): MiddlewareHandler {
+export function csrfGuard(deps: Pick<Deps, 'serverUrl'>): MiddlewareHandler {
   return async (c, next) => {
     if (c.req.method === 'GET' || c.req.method === 'HEAD' || c.req.method === 'OPTIONS') return next()
     // A browser cannot add an Authorization header to a request from another site, so a header session is safe without the check.
@@ -117,7 +117,7 @@ export function csrfGuard(deps: Pick<Deps, 'publicUrl'>): MiddlewareHandler {
     const origin = c.req.header('origin')
     if (origin !== undefined) {
       let allowed: string
-      try { allowed = new URL(deps.publicUrl ?? c.req.url).origin } catch { throw denied }
+      try { allowed = new URL(deps.serverUrl ?? c.req.url).origin } catch { throw denied }
       if (origin !== allowed) throw denied
     }
     await next()

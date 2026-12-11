@@ -35,7 +35,7 @@ export type ConfigResult =
 
 // "a@b.c" or "Name <a@b.c>". No comma, angle bracket, or line break inside the address, so one value is one mailbox.
 const ADDRESS = '[^\\s<>@,]+@[^\\s<>@,]+\\.[^\\s<>@,]+'
-const EMAIL_FROM_FORM = new RegExp(`^(?:${ADDRESS}|[^<>\\r\\n]+<${ADDRESS}>)$`)
+export const EMAIL_FROM_FORM = new RegExp(`^(?:${ADDRESS}|[^<>\\r\\n]+<${ADDRESS}>)$`)
 const SMTP_URL_FORMS = /^smtps?:\/\//
 // The region becomes part of a host name, so only letters, digits, and hyphens.
 const REGION_NAME = /^[a-z0-9-]+$/
@@ -91,9 +91,9 @@ function readEmailSettings(env: Record<string, string | undefined>): EmailSettin
 }
 
 // The domain and tenant become part of a URL, so only host-name characters.
-const HOST_NAME = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/
+export const HOST_NAME = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/
 // These tenants accept accounts from any organization, so their email claim proves nothing.
-const OPEN_MICROSOFT_TENANTS = ['common', 'organizations', 'consumers']
+export const OPEN_MICROSOFT_TENANTS = ['common', 'organizations', 'consumers']
 
 type OidcResult = { ok: true; oidc: OidcSettings } | { ok: false; message: string }
 

@@ -27,6 +27,8 @@ Only `DATABASE_URL` and `GW_MASTER_KEY` are required.
 | `GW_OLD_MASTER_KEY` | only when rotating | The old master key value, used only by the rotate command. Remove it afterwards. |
 | `GW_DEV_FAKE_PROVIDER` | never in production | `1` adds a fake provider for local trials. The server prints a warning. |
 
+Most people need none of the address, email, or sign-in variables: an admin sets them on the dashboard's Settings page, and the gateway saves the dashboard address by itself at the first sign-in. A variable set here wins over the Settings page, and the page shows it as set by your hosting. Keys and client secrets saved on the page are sealed with the master key, like provider keys, and `rotate-master-key` moves them too.
+
 Email sender order, when more than one is set: Resend, Postmark, SMTP, SES. Only the first one found is used. If a sender is set but `EMAIL_FROM` is not, the server prints a warning and alerts are recorded without email.
 
 Each variable group is all or nothing. For example, setting `OIDC_GOOGLE_CLIENT_ID` without the secret stops the start and names the missing variable. Setting any sign-in provider without `PUBLIC_URL` also stops the start.

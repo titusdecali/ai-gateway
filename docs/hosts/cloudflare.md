@@ -70,7 +70,7 @@ All commands run from the repository root, where `wrangler.jsonc` is.
 
    Instead of a key held in the Worker, you can use a key held by AWS KMS or Google Cloud KMS. Set `GW_MASTER_KEY` to `aws-kms:<key ARN>` or `gcp-kms:<key resource name>`. You then also set the credentials as secrets: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, or `GCP_SERVICE_ACCOUNT_JSON`.
 
-5. Set the public address. This is the address people will type. If you do not know it yet, deploy once with the step 7 command, read the `workers.dev` address it prints, then come back. In `wrangler.jsonc`, remove the `//` in front of `"PUBLIC_URL"` and put your address there. Sign-in links and alert emails use it.
+5. Optional: set the public address. The gateway saves the address you open it at by itself, and the Settings page can change it, so most people skip this step. This is the address people will type. If you do not know it yet, deploy once with the step 7 command, read the `workers.dev` address it prints, then come back. In `wrangler.jsonc`, remove the `//` in front of `"PUBLIC_URL"` and put your address there. Sign-in links and alert emails use it.
 
 6. Optional: set up email. See "Email" below.
 
@@ -85,6 +85,8 @@ All commands run from the repository root, where `wrangler.jsonc` is.
 ## Email
 
 Workers cannot open SMTP connections. If `SMTP_URL` is set, the Worker ignores it and writes a warning to its log. Use one of these:
+
+The easier way is the Settings page: pick Resend or Postmark, paste the key and the From address, and press "Save and send a test email". The commands below set it on the server instead.
 
 - Resend: `npx wrangler@4 secret put RESEND_API_KEY`
 - Postmark: `npx wrangler@4 secret put POSTMARK_SERVER_TOKEN`

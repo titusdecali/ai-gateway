@@ -36,7 +36,7 @@ Limits: at most 5 codes per address per hour. After 5 wrong codes for an address
 
 ### With no email sender set up
 
-If no email sender is set up (see `RESEND_API_KEY`, `POSTMARK_SERVER_TOKEN`, `SMTP_URL`, and `SES_REGION` in [configuration.md](configuration.md)), the gateway prints the code to the server log instead:
+If no email sender is set up (on the Settings page, or with `RESEND_API_KEY`, `POSTMARK_SERVER_TOKEN`, `SMTP_URL`, and `SES_REGION` in [configuration.md](configuration.md)), the gateway prints the code to the server log instead:
 
 ```
 AI Gateway sign-in code for dev@example.com: 47GX-2DUJ (email is not set up, so the code is printed here)
@@ -45,6 +45,8 @@ AI Gateway sign-in code for dev@example.com: 47GX-2DUJ (email is not set up, so 
 This lets the first admin in with no email. It also means anyone who can read the server log can sign in as any user. Set up an email sender or single sign-on before you give people access to the log. See [security.md](security.md).
 
 ## Single sign-on
+
+The simplest way: on the Settings page, press "Set up" next to Google, Microsoft, or Okta and follow the steps there. The page shows the return address to paste into the provider and links to the right console. The variables below do the same from the server, and win over the page.
 
 Set the variables for one or more providers, restart, and a sign-in button appears for each on the sign-in page. All variables of a provider are needed, and so is `PUBLIC_URL`.
 

@@ -154,7 +154,10 @@ export interface DB {
   local_usage: LocalUsageRow
   cli_logins: CliLoginRow
   instance: InstanceRow
+  site_secrets: SiteSecretRow
 }
+
+export interface SiteSecretRow { id: string; ciphertext: string; wrapped_key: string; last4: string; updated_at: number }
 
 export type Db = Kysely<DB>
 export type Dialect = 'sqlite' | 'postgres'

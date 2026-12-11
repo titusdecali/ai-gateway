@@ -279,10 +279,12 @@ test('settings: read shows no secret, and the retention floor holds', async () =
   const text = await res.text()
   expect(text).not.toContain(secret)
   expect(text).not.toContain(emailSecret)
-  expect(JSON.parse(text)).toEqual({
+  expect(JSON.parse(text)).toMatchObject({
     retentionDays: 400, minRetentionDays: MIN_RETENTION_DAYS,
-    email: { sender: 'resend', fromSet: true }, publicUrl: 'https://gw.example.com', oidc: ['google'],
+    address: { value: 'https://gw.example.com', fromServer: true },
+    email: { fromServer: true, sender: 'resend', from: 'gateway@example.com', works: true },
   })
+  expect(JSON.parse(text).sso[0]).toMatchObject({ provider: 'google', fromServer: true, on: true, returnAddress: 'https://gw.example.com/admin/api/signin/oidc/google/callback' })
 
   expect((await admin.put('/settings/retention', { days: 90 })).status).toBe(200)
   expect(await getSetting(deps.db, 'logs.retention_days')).toBe(90)
@@ -300,5 +302,6 @@ test('settings with no email and no oidc', async () => {
   // Sign-in used a fake sender. Take it away for this check.
   deps.email = null; deps.emailFrom = null; deps.publicUrl = null
   const body = await (await admin.get('/settings')).json() as any
-  expect(body).toMatchObject({ retentionDays: 100, email: { sender: null, fromSet: false }, oidc: [], publicUrl: null })
+  expect(body).toMatchObject({ retentionDays: 100, email: { sender: null, works: false }, address: { value: null } })
+  expect(body.sso.every((s: any) => !s.on)).toBe(true)
 })

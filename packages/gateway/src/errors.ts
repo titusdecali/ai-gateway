@@ -8,6 +8,8 @@ const STATUS = {
   internal_error: 500, not_found: 404,
   // Admin API.
   not_signed_in: 401, forbidden: 403, csrf: 403, invalid_input: 400, rate_limited: 429, setup_done: 409, conflict: 409,
+  // The email service refused or could not be reached during a test send.
+  email_failed: 502,
 } as const
 
 export type ErrorCode = keyof typeof STATUS

@@ -25,6 +25,19 @@ export interface SettingValues {
   'rules.judge': JudgeSettings
   /** The written report and the questions on the Overview page. Off until an admin turns it on: it costs money and sends usage numbers and names to a provider. `model` null means the tier `fast-smart`. */
   'insights': { enabled: boolean; model: string | null }
+  /** The dashboard's address, for links in email and the sign-in return address. PUBLIC_URL wins over it. */
+  'site.address': string | null
+  /** The email service an admin chose on the Settings page. Its key is in site_secrets as "email". */
+  'site.email': { service: SiteEmailService; from: string } | null
+  /** Sign-in providers an admin set up on the Settings page. Each secret is in site_secrets as "sso.<provider>". */
+  'site.sso': SiteSso
+}
+
+export type SiteEmailService = 'resend' | 'postmark'
+export interface SiteSso {
+  google?: { clientId: string }
+  microsoft?: { tenant: string; clientId: string }
+  okta?: { domain: string; clientId: string }
 }
 
 export const SETTING_DEFAULTS: SettingValues = {
@@ -39,6 +52,9 @@ export const SETTING_DEFAULTS: SettingValues = {
   // No judge model is picked for the admin. The unsure band and the 2-second limit come from the design, section 5.2.
   'rules.judge': { adapter: 'chat', model: null, secondModel: null, low: 0.35, high: 0.65, timeoutMs: 2000, onFailure: 'flag' },
   'insights': { enabled: false, model: null },
+  'site.address': null,
+  'site.email': null,
+  'site.sso': {},
 }
 
 /** Returns the saved value, or the default when nothing is saved or the saved text is not JSON. */

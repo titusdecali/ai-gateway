@@ -311,15 +311,7 @@ export function configRoutes(deps: Deps, sources?: Record<string, CatalogSource>
       return c.json({ ok: true })
     })
 
-    // Settings. Nothing here holds a key, a password, or an OIDC secret.
-    app.get('/settings', admin, async (c) => c.json({
-      retentionDays: await getSetting(deps.db, 'logs.retention_days'),
-      minRetentionDays: MIN_RETENTION_DAYS,
-      email: { sender: deps.email?.name ?? null, fromSet: deps.emailFrom !== null },
-      publicUrl: deps.publicUrl,
-      oidc: deps.oidc ? Object.keys(deps.oidc) : [],
-    }))
-
+    // Settings. GET /settings and the email, address, and sign-in routes are in routes-site.ts.
     app.put('/settings/retention', admin, async (c) => {
       const body = await readBody(c, z.strictObject({ days: z.number().int() }))
       if (body.days < MIN_RETENTION_DAYS || body.days > MAX_RETENTION_DAYS) {

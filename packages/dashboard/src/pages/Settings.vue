@@ -11,29 +11,22 @@ import { session } from '../session'
 import { choice as theme, setTheme, type ThemeChoice } from '../theme'
 import { toast } from '../toast'
 import './config-pages.css'
+import AddressPanel from './settings/AddressPanel.vue'
+import EmailPanel from './settings/EmailPanel.vue'
+import SsoPanel from './settings/SsoPanel.vue'
+import { SENDER_NAME, type SettingsAnswer } from './settings/types'
 
 // Settings. The screen's question: "How is this gateway set up?"
-// Facts read from the gateway (address, email sender, sign-in), the one gateway setting kept here
-// (log retention, with its 32-day floor), and the theme. Nothing here shows a secret: the gateway
-// answers with names and yes or no, never a key.
+// The dashboard address, the email service, single sign-on, log retention (with its 32-day floor), and the
+// theme. Each can be set here. A value set by the hosting shows as such and cannot be changed here.
+// Nothing here shows a secret, only the last four characters of a saved one.
 //
 // Layout at 1440: settings rows of a 320px label column and the panel, 24px apart:
 // 320 + 24 + 776 = 1120, the canvas width. On a phone the label stacks above its panel.
 
-interface SettingsAnswer {
-  retentionDays: number
-  minRetentionDays: number
-  email: { sender: string | null; fromSet: boolean }
-  publicUrl: string | null
-  oidc: string[]
-}
-
 // Ten years, the gateway's own top limit (MAX_RETENTION_DAYS in routes-config.ts).
 const MAX_RETENTION_DAYS = 3650
 const DAY_MS = 86_400_000
-
-const SENDER_NAME: Record<string, string> = { resend: 'Resend', postmark: 'Postmark', smtp: 'SMTP', ses: 'Amazon SES' }
-const OIDC_NAME: Record<string, string> = { google: 'Google', microsoft: 'Microsoft', okta: 'Okta' }
 
 const isAdmin = computed(() => session.state?.user?.role === 'admin')
 const data = ref<SettingsAnswer | null>(null)
@@ -51,9 +44,10 @@ const THEMES: { value: ThemeChoice; label: string }[] = [
   { value: 'dark', label: 'Dark' },
 ]
 
-async function load() {
+/** `quiet` refreshes after a change on the page without the loading skeleton, so open results stay. */
+async function load(quiet = false) {
   if (!isAdmin.value) { loading.value = false; return }
-  loading.value = true
+  if (!quiet) loading.value = true
   loadError.value = null
   try {
     data.value = await api<SettingsAnswer>('/settings')
@@ -64,23 +58,17 @@ async function load() {
     loading.value = false
   }
 }
-onMounted(load)
+onMounted(() => { void load() })
 onMounted(() => { if (isAdmin.value) void loadInsights() })
 
 const senderText = computed(() => {
   const s = data.value?.email.sender
   return s ? (SENDER_NAME[s] ?? s) : t('None')
 })
-const emailWorks = computed(() => !!data.value?.email.sender && !!data.value.email.fromSet)
-const emailNote = computed(() => {
-  const d = data.value
-  if (!d) return ''
-  if (emailWorks.value) return t('Alert emails and sign-in codes go out through this sender.')
-  if (d.email.sender) return t('The From address above is not set, so alerts are recorded without email and sign-in codes are printed in the server log.')
-  return t('No sender is set up. Ask whoever set up your hosting to add an email sender, such as Resend or Postmark, to the gateway, so alert emails can go out.')
-})
-const providers = computed(() => (data.value?.oidc ?? []).map((p) => OIDC_NAME[p] ?? p))
-const emailSignIn = computed(() => session.state?.signIn.email ?? true)
+
+function onChanged() {
+  void load(true)
+}
 
 const parsedDays = computed(() => {
   const n = Number(days.value.replace(/[,\s]/g, ''))
@@ -99,7 +87,7 @@ const finding = computed(() => {
   if (!isAdmin.value) return t('Only an admin can see how the gateway is set up. The theme is yours to pick.')
   if (!d) return t('Address, email, sign-in and log retention for this gateway.')
   const days = count(d.retentionDays)
-  return emailWorks.value
+  return d.email.works
     ? t('Alert emails go out through {sender}. Call logs are kept {days} days.', { sender: senderText.value, days })
     : t('Alert emails are not sent. Call logs are kept {days} days.', { days })
 })
@@ -182,6 +170,13 @@ function onInsightModel(value: string) {
   if (insights.value) void saveInsights({ ...insights.value, model: value === AUTO ? null : value })
 }
 
+// The sentence is translated whole, then split where the app name goes, so the name can be set in the mono face.
+const NAME_MARK = '\u0000'
+const insightsText = computed(() => {
+  const parts = t('The "Generate report" button on the Overview page, and the questions under it. Each answer is a call the gateway pays for, logged under {namespace}. It sends the page\'s numbers and names (apps, people, agents, models) to the model\'s provider. It never sends prompt or answer text.', { namespace: NAME_MARK }).split(NAME_MARK)
+  return [parts[0] ?? '', parts.slice(1).join('')]
+})
+
 function onTheme(choice: ThemeChoice) {
   setTheme(choice)
 }
@@ -208,47 +203,31 @@ function onRetry() {
 
     <div class="settings">
       <template v-if="isAdmin && !loadError">
-        <section class="settings-row" aria-labelledby="s-gateway">
+        <section class="settings-row" aria-labelledby="s-address">
           <div class="label-col">
-            <h2 id="s-gateway">{{ t('This gateway') }}</h2>
-            <p>{{ t("Read from the server's environment when it starts. Change them there. Keys and passwords never show here.") }}</p>
+            <h2 id="s-address">{{ t('Dashboard address') }}</h2>
+            <p>{{ t('Links in alert emails open this address. Single sign-on sends people back to it.') }}</p>
           </div>
-          <div class="panel kv">
-            <dl class="kv-list">
-            <div class="kv-row">
-              <dt class="k">{{ t('Public URL') }}</dt>
-              <dd v-if="loading" class="v"><span class="skeleton line" /></dd>
-              <dd v-else-if="data?.publicUrl" class="v">{{ data.publicUrl }}</dd>
-              <dd v-else class="v muted">{{ t('Not set') }}</dd>
-            </div>
-            <div class="kv-row">
-              <dt class="k">{{ t('Email sender') }}</dt>
-              <dd v-if="loading" class="v"><span class="skeleton line" /></dd>
-              <dd v-else class="v" :class="{ muted: !data?.email.sender }">{{ senderText }}</dd>
-            </div>
-            <div class="kv-row">
-              <dt class="k">{{ t('From address') }}</dt>
-              <dd v-if="loading" class="v"><span class="skeleton line" /></dd>
-              <dd v-else class="v" :class="{ muted: !data?.email.fromSet }">{{ data?.email.fromSet ? t('Set') : t('Not set') }}</dd>
-            </div>
-            <div class="kv-row">
-              <dt class="k">{{ t('Sign-in by email code') }}</dt>
-              <dd v-if="loading" class="v"><span class="skeleton line" /></dd>
-              <dd v-else class="v">{{ emailSignIn ? t('On') : t('Off') }}</dd>
-            </div>
-            <div class="kv-row">
-              <dt class="k">{{ t('Single sign-on') }}</dt>
-              <dd v-if="loading" class="v"><span class="skeleton line" /></dd>
-              <dd v-else-if="providers.length" class="v">{{ providers.join(', ') }}</dd>
-              <dd v-else class="v muted">{{ t('None set up') }}</dd>
-            </div>
-            </dl>
-            <div v-if="!loading && data" class="note">
-              <p v-if="emailWorks">{{ emailNote }}</p>
-              <p v-else class="notice" role="status">{{ emailNote }}</p>
-              <p v-if="!data.publicUrl">{{ t('Without a Public URL set above, alert emails carry no link to the dashboard and single sign-on is off.') }}</p>
-            </div>
+          <div v-if="loading || !data" class="panel kv"><span class="skeleton line" /></div>
+          <AddressPanel v-else :address="data.address" @changed="onChanged" />
+        </section>
+
+        <section class="settings-row" aria-labelledby="s-email">
+          <div class="label-col">
+            <h2 id="s-email">{{ t('Email') }}</h2>
+            <p>{{ t('Alert emails and sign-in codes go out through an email service. Without one, alerts show only on the Alerts page.') }}</p>
           </div>
+          <div v-if="loading || !data" class="panel kv"><span class="skeleton line" /></div>
+          <EmailPanel v-else :email="data.email" @changed="onChanged" />
+        </section>
+
+        <section class="settings-row" aria-labelledby="s-sso">
+          <div class="label-col">
+            <h2 id="s-sso">{{ t('Single sign-on') }}</h2>
+            <p>{{ t('Let people sign in with their Google, Microsoft, or Okta work account. Turning this on does not turn off email and password sign-in.') }}</p>
+          </div>
+          <div v-if="loading || !data" class="panel kv"><span class="skeleton line" /></div>
+          <SsoPanel v-else :sso="data.sso" :address-known="data.address.value !== null" @changed="onChanged" />
         </section>
 
         <section class="settings-row" aria-labelledby="s-retention">
@@ -280,7 +259,7 @@ function onRetry() {
       <section v-if="isAdmin" class="settings-row" aria-labelledby="s-insights">
         <div class="label-col">
           <h2 id="s-insights">{{ t('Reports written by a model') }}</h2>
-          <p>{{ t('The "Generate report" button on the Overview page, and the questions under it. Each answer is a call the gateway pays for, logged under {namespace}. It sends the page\'s numbers and names (apps, people, agents, models) to the model\'s provider. It never sends prompt or answer text.', { namespace: 'gateway.insights' }) }}</p>
+          <p>{{ insightsText[0] }}<code class="mono">gateway.insights</code>{{ insightsText[1] }}</p>
         </div>
         <div class="panel kv">
           <div class="kv-row">
@@ -322,6 +301,7 @@ function onRetry() {
 .form { display: grid; gap: 16px; }
 .form-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .result { color: var(--muted); }
+.label-col .mono { font-family: var(--font-mono); font-size: 0.95em; }
 .result .bad { color: var(--negative); }
 .kv .result { padding-top: 10px; min-height: 30px; }
 </style>

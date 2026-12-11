@@ -5,8 +5,9 @@ import { z } from 'zod'
 import { AdminInputError } from '../catalog/admin'
 import { describeError, errorBody, fail, GatewayError } from '../errors'
 import type { Deps } from '../pipeline'
-import { csrfGuard, endSession, normalizeEmail, publicUser, readBody, requireRole, sessionUser, startSession, type AdminEnv } from './session'
+import { csrfGuard, endSession, isSecure, normalizeEmail, publicUser, readBody, requireRole, sessionUser, startSession, type AdminEnv } from './session'
 import { openClaimWindow } from '../instance'
+import { rememberAddress } from '../site'
 import { hashPassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from './password'
 import { createOidcState, enabledUserIdByEmail, needsSetup, sendSigninCode, useOidcState, usePassword, useSetupCode, useSigninCode } from './signin'
 
@@ -79,6 +80,7 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
       throw fail('setup_done', 'Setup is already done.', 'Sign in at /admin.')
     }
     await startSession(deps, c, id)
+    await rememberAddress(deps, c.req.header('origin'))
     return c.json({ ok: true, user: { id, email: normalizeEmail(body.email), name: body.name, role: 'admin' } })
   })
 
@@ -87,6 +89,7 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
     const userId = await usePassword(deps, body.email, body.password)
     if (!userId) throw fail('forbidden', 'The email or password is not right.', 'Try again. After 5 wrong tries, wait 10 minutes.')
     await startSession(deps, c, userId)
+    await rememberAddress(deps, c.req.header('origin'))
     return c.json({ ok: true })
   })
 
@@ -102,6 +105,7 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
     const userId = await useSigninCode(deps, body.email, body.code)
     if (!userId) throw fail('forbidden', 'The code is not right, or it has expired.', 'Ask for a new code and try again.')
     await startSession(deps, c, userId)
+    await rememberAddress(deps, c.req.header('origin'))
     return c.json({ ok: true })
   })
 
@@ -118,7 +122,7 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
     const made = await createOidcState(deps, c.req.param('provider'))
     if (!made) return oidcFailed(c, 'provider_error')
     setCookie(c, OIDC_COOKIE, made.browser, {
-      httpOnly: true, sameSite: 'Lax', secure: (deps.publicUrl ?? c.req.url).startsWith('https://'), path: '/admin/api/signin/oidc', maxAge: 600,
+      httpOnly: true, sameSite: 'Lax', secure: isSecure(deps, c), path: '/admin/api/signin/oidc', maxAge: 600,
     })
     return c.redirect(provider.authUrl(made.state, made.codeVerifier, made.nonce).toString(), 302)
   })

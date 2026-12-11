@@ -70,7 +70,7 @@ Want a coding agent to do the setup? Paste [SETUP_PROMPT.md](SETUP_PROMPT.md) in
 
 ![Model choices](docs/screenshots/page-models-tiers.jpg)
 
-**Get an email before spending gets out of hand.** Alerts email you when spending passes an amount you set. A spending limit also blocks calls until the next day or month. Emails need an email service such as Resend or Postmark; see [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
+**Get an email before spending gets out of hand.** Alerts email you when spending passes an amount you set. A spending limit also blocks calls until the next day or month. Emails need an email service, Resend or Postmark. Add it on the **Settings** page: paste its key and a From address, and press **Save and send a test email** to see one arrive. See [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
 
 ![Alerts and spending limits](docs/screenshots/page-alerts.jpg)
 

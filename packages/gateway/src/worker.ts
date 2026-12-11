@@ -2,7 +2,6 @@
 // It must import nothing that only runs on Node: no better-sqlite3, postgres, nodemailer, or `node:` module.
 // So it does not import ./boot (node:fs, SMTP), ./db/open (native and Postgres drivers), or ./server.
 
-import { buildOidcClients } from './admin/oidc'
 import { ensureSetupCodeIfNoneLive, needsSetup } from './admin/signin'
 import type { Dashboard } from './admin/static'
 import { createApp } from './app'
@@ -15,6 +14,7 @@ import { ensureInstance } from './instance'
 import { runJobs, type JobDeps } from './jobs'
 import type { Deps } from './pipeline'
 import { PROVIDERS } from './providers'
+import { siteSource, type SiteSource } from './site'
 import type { MasterKey } from './vault'
 import { masterKeyFromSpec } from './vault-kms'
 
@@ -63,6 +63,9 @@ export function createWorker(options: WorkerOptions = {}) {
   let ownKey: string | null = null
   let master: { spec: string; key: MasterKey } | null = null
   let warnedSmtp = false
+  // The Worker's own settings change only with a new deploy, which starts new copies, so one source per copy is enough.
+  // It reads the Settings page's saved values again after 30 s.
+  let site: SiteSource | null = null
 
   async function prepare(env: WorkerEnv, ctx: WorkerContext): Promise<{ deps: Deps; jobDeps: JobDeps; dashboard: Dashboard; cronSecret: string | null }> {
     // Settings are the string values. The DB and ASSETS bindings are objects.
@@ -96,17 +99,19 @@ export function createWorker(options: WorkerOptions = {}) {
     }
     const email = pickHttpSender({ resendApiKey: config.email.resendApiKey, postmarkServerToken: config.email.postmarkServerToken, ses: config.email.ses }, doFetch)
 
+    site ??= siteSource({ publicUrl: config.publicUrl, email, emailFrom: config.emailFrom, oidc: config.oidc })
     const deps: Deps = {
-      db, masterKey: master.key, fetch: doFetch, now, providers: PROVIDERS, email, publicUrl: config.publicUrl, emailFrom: config.emailFrom,
-      oidc: config.publicUrl ? buildOidcClients(config.oidc, config.publicUrl) : {},
-      defer: (p) => ctx.waitUntil(p),
+      db, masterKey: master.key, fetch: doFetch, now, providers: PROVIDERS, email, publicUrl: config.publicUrl, serverUrl: config.publicUrl, emailFrom: config.emailFrom,
+      site, defer: (p) => ctx.waitUntil(p),
     }
+    // What an admin saved on the Settings page fills in what the Worker's settings leave out.
+    Object.assign(deps, await site.get(deps))
     // While no user exists, the first admin is created with a one-time code, printed to the Worker log.
     if (await needsSetup(db)) {
       const code = await ensureSetupCodeIfNoneLive(deps)
-      if (code) console.log(`Setup code: ${code} (open ${config.publicUrl ?? 'your Worker address'}/admin to finish setup)`)
+      if (code) console.log(`Setup code: ${code} (open ${deps.publicUrl ?? 'your Worker address'}/admin to finish setup)`)
     }
-    const jobDeps: JobDeps = { db, masterKey: deps.masterKey, fetch: doFetch, now, email, publicUrl: config.publicUrl, emailFrom: config.emailFrom }
+    const jobDeps: JobDeps = { db, masterKey: deps.masterKey, fetch: doFetch, now, email: deps.email, publicUrl: deps.publicUrl, emailFrom: deps.emailFrom }
     return { deps, jobDeps, dashboard: assetsDashboard(env.ASSETS), cronSecret: config.cronSecret }
   }
 

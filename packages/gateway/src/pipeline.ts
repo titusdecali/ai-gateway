@@ -23,8 +23,12 @@ export interface Deps {
   defer: (p: Promise<unknown>) => void
   /** Sends alert email. Null when no email provider is set up. */
   email: EmailSender | null
-  /** Base URL of this gateway, used for links in email. Null when not set. */
+  /** Base URL of this gateway, used for links in email and the sign-in return address. PUBLIC_URL, or the address saved on the Settings page. */
   publicUrl: string | null
+  /** PUBLIC_URL only. The cross-site check and secure cookies trust this and never a saved address, so a wrong saved address cannot lock anyone out. */
+  serverUrl?: string | null
+  /** The Settings page's saved email, address, and sign-in. When set, each request puts them into these deps. */
+  site?: import('./site').SiteSource
   /** The From address of emails the gateway sends. Null when it is not set. */
   emailFrom: string | null
   /** OIDC sign-in providers that are set up, by name. Absent or empty when none is. */

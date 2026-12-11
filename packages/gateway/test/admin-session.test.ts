@@ -48,7 +48,7 @@ test('email sign-in: one email with a code, the code gives a session, and the co
 
 test('the cookie is not Secure when the gateway is served over http', async () => {
   const { deps, mail } = await setup()
-  deps.publicUrl = 'http://localhost:8787'
+  deps.serverUrl = 'http://localhost:8787'
   const c = client(deps)
   await c.post('/signin/email', { email: 'ada@example.com' })
   const res = await c.post('/signin/code', { email: 'ada@example.com', code: codeIn(mail.sent[0]!.text) })

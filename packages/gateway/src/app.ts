@@ -47,6 +47,10 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
     ),
   })
 
+  // The Settings page's saved email, address, and sign-in. Kept for a short time, so most requests read nothing.
+  const site = deps.site
+  if (site) app.use('*', async (_c, next) => { Object.assign(deps, await site.get(deps)); await next() })
+
   // One cheap query. A database that fails or is too slow makes the gateway unhealthy, so a host can restart it.
   app.get('/healthz', async (c) => {
     let timer: ReturnType<typeof setTimeout> | undefined
