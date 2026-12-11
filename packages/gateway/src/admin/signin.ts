@@ -82,18 +82,16 @@ export async function useSetupCode(deps: CodeDeps, typed: string): Promise<boole
 export async function sendSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | 'emailFrom' | 'defer'>, typedEmail: string): Promise<void> {
   const email = normalizeEmail(typedEmail)
   const now = deps.now()
-  // With no email sender, the person reading the log is the operator, so the log also says why no code came.
-  // The caller still gets the same answer either way.
-  const logOnly = !deps.email || !deps.emailFrom
+  // Only the server log says why no code came. The caller gets the same answer either way.
   const user = await deps.db.selectFrom('users').select(['id', 'email', 'disabled_at']).where('email', '=', email).executeTakeFirst()
   if (!user || user.disabled_at !== null) {
-    if (logOnly) console.log(`AI Gateway sign-in code: none for ${email}, because no active account has that email.`)
+    console.log(`AI Gateway sign-in code: none for ${email}, because no active account has that email.`)
     return
   }
   const recent = await deps.db.selectFrom('login_codes').select((eb) => eb.fn.countAll().as('n'))
     .where('email', '=', email).where('purpose', '=', 'signin').where('created_at', '>', now - HOUR_MS).executeTakeFirst()
   if (Number(recent?.n ?? 0) >= MAX_CODES_PER_HOUR) {
-    if (logOnly) console.log(`AI Gateway sign-in code: none for ${email}, because ${MAX_CODES_PER_HOUR} codes were already sent in the last hour.`)
+    console.log(`AI Gateway sign-in code: none for ${email}, because ${MAX_CODES_PER_HOUR} codes were already sent in the last hour.`)
     return
   }
 
@@ -110,9 +108,11 @@ export async function sendSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | '
       from: deps.emailFrom, to: [email], subject: `[AI Gateway] Your sign-in code: ${shown}`,
       text: `Your AI Gateway sign-in code is ${shown}\n\nIt works once and for ${minutes} minutes. If you did not ask for it, ignore this email.`,
       html: `<p>Your AI Gateway sign-in code is <strong>${escapeHtml(shown)}</strong></p><p>It works once and for ${minutes} minutes. If you did not ask for it, ignore this email.</p>`,
-  }).catch(() => {
-    // The caller got its answer already. The failure is not a reason to reveal anything.
-    console.error('gateway: could not send a sign-in code email.')
+  }).then(() => {
+    console.log(`AI Gateway sign-in code: emailed to ${email} through ${deps.email!.name}.`)
+  }, (e: unknown) => {
+    // The caller got its answer already. The log names the cause: an EmailError message is a status or an error code, never a secret.
+    console.error(`AI Gateway sign-in code: the email to ${email} failed (${e instanceof Error ? e.message : 'unknown error'}).`)
   }))
 }
 
