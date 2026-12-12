@@ -24,8 +24,9 @@ import './config-pages.css'
 // Three tabs, kept in the URL (?tab=): the alert rules and caps in one table, the unusual-usage
 // check, and the history of alert events with whether each email went out. The open rule is in the
 // URL too (?rule=<id> or ?rule=new), so a link opens the same panel. A new rule's link may say what
-// to fill in: ?rule=new&kind=cap&actor=<caller> or &namespace=<app> (the Access page uses these).
-// Spending limits set on access keys (the older kind) are listed read-only under the rules.
+// to fill in: ?rule=new&kind=cap&actor=<caller>, &namespace=<app>, or &scope=all for the whole
+// gateway (Overview's "No limit on total spend" uses that one).
+// Spending limits set on access keys (the older kind) are listed read-only under the rules, for every role.
 //
 // The rule panel writes the rule as one sentence while it is filled in (alert-text.ts). A cap's
 // sentence says that calls are blocked when it is reached.
@@ -83,8 +84,11 @@ async function loadRules(quiet = false) {
     rulesError.value = null
   }
   try {
-    rules.value = (await api<{ rules: AlertRule[] }>('/alert-rules')).rules
+    const res = await api<{ rules: AlertRule[]; keyLimits?: KeyLimit[] }>('/alert-rules')
+    rules.value = res.rules
     rulesError.value = null
+    if (Array.isArray(res.keyLimits)) keyLimits.value = res.keyLimits
+    else void loadKeyLimitsFromTokens()
   } catch (e) {
     if (!quiet) rulesError.value = asError(e, 'The alerts did not load.')
   } finally {
@@ -142,16 +146,20 @@ async function loadEmail() {
   }
 }
 
-// Spending limits set on an access key's own form. They block calls but never email, and they are
-// not moved into rules, so the page lists them as they are. A viewer may not read access keys.
-const keyLimits = ref<GatewayToken[]>([])
-async function loadKeyLimits() {
-  if (session.state?.user?.role === 'viewer') return
+// Spending limits set on an access key's own form (older keys). They block calls but never email, and
+// they are not moved into rules, so the page lists them as they are. GET /alert-rules sends them as
+// keyLimits to every role, so a viewer sees why calls were blocked. An older gateway leaves keyLimits
+// out: then an admin reads them from /tokens, and anyone else sees none.
+interface KeyLimit { label: string; caller: string; dailyUsd: number | null; monthlyUsd: number | null }
+const keyLimits = ref<KeyLimit[]>([])
+async function loadKeyLimitsFromTokens() {
+  if (!isAdmin.value) return
   try {
     const now = Date.now()
     const page = await api<Page<GatewayToken>>('/tokens', { query: { limit: 200 } })
-    keyLimits.value = page.items.filter((k) => (k.daily_cap_usd !== null || k.monthly_cap_usd !== null)
-      && k.revoked_at === null && (k.expires_at === null || k.expires_at > now))
+    keyLimits.value = page.items
+      .filter((k) => (k.daily_cap_usd !== null || k.monthly_cap_usd !== null) && k.revoked_at === null && (k.expires_at === null || k.expires_at > now))
+      .map((k) => ({ label: k.label, caller: k.actor_id, dailyUsd: k.daily_cap_usd, monthlyUsd: k.monthly_cap_usd }))
   } catch { /* the rules above still show; this list only adds to them */ }
 }
 
@@ -179,7 +187,6 @@ function loadAll() {
   void loadEvents()
   void loadUnusual()
   void loadSuggestions()
-  void loadKeyLimits()
   void loadApps()
   void loadAdmins()
   void loadPeople().then((p) => { people.value = p })
@@ -192,7 +199,6 @@ function refreshAll() {
   void loadRules(true)
   if (!eventsCursor.value || events.value.length <= HISTORY_PAGE) void loadEvents(false, true)
   if (!unusualDirty.value) void loadUnusual()
-  void loadKeyLimits()
 }
 onShow(loadAll, refreshAll)
 
@@ -272,15 +278,17 @@ function ruleSub(r: AlertRule): string[] {
   return [limitCell(r), r.kind === 'cap' ? t('Spending limit') : t('Alert'), r.enabled ? t('On') : t('Off')]
 }
 
-/** A key's own limits as one line: "$5.00 a day, $50.00 a month". */
-function keyLimitText(k: GatewayToken): string {
-  return [
-    k.daily_cap_usd !== null ? t('{amount} a day', { amount: money(k.daily_cap_usd) }) : '',
-    k.monthly_cap_usd !== null ? t('{amount} a month', { amount: money(k.monthly_cap_usd) }) : '',
+/** A key's own limits as one line: "$5.00 a day, $50.00 a month", after the caller when the label does not name it. */
+function keyLimitText(k: KeyLimit): string {
+  const amounts = [
+    typeof k.dailyUsd === 'number' ? t('{amount} a day', { amount: money(k.dailyUsd) }) : '',
+    typeof k.monthlyUsd === 'number' ? t('{amount} a month', { amount: money(k.monthlyUsd) }) : '',
   ].filter(Boolean).join(', ')
+  const caller = scopeName('actor', k.caller)
+  return caller && caller !== k.label ? `${caller} · ${amounts}` : amounts
 }
-function keyCapLink(k: GatewayToken) {
-  return { query: { rule: 'new', kind: 'cap', actor: k.actor_id } }
+function keyCapLink(k: KeyLimit) {
+  return { query: { rule: 'new', kind: 'cap', actor: k.caller } }
 }
 
 /** "billing is on": one sentence for each state, for the toast and the switch label. */
@@ -335,6 +343,7 @@ function newForm(): Partial<AlertForm> {
   const app = queryText('namespace')
   if (actor) Object.assign(out, { scopeType: 'actor', each: false, scopeValue: actor })
   else if (app) Object.assign(out, { scopeType: 'namespace', each: false, scopeValue: app })
+  else if (queryText('scope') === 'all') Object.assign(out, { scopeType: 'all', each: false, scopeValue: '' })
   // A spending limit starts on the first app; a plain alert watches the whole gateway.
   else if (kind === 'cap') Object.assign(out, { scopeType: 'namespace', each: false, scopeValue: apps.value[0] ?? '' })
   return out
@@ -353,20 +362,20 @@ function fillForm() {
   })
 }
 // Refill only when another rule opens, so a late list load never wipes what is being typed.
-watch([openId, () => editing.value?.id, () => route.query.kind], fillForm, { immediate: true })
+watch([openId, () => editing.value?.id, () => route.query.kind, () => route.query.scope], fillForm, { immediate: true })
 // The app list can arrive after a new spending limit opened: fill the first app in if the field is still empty.
 watch(apps, (list) => {
   if (openId.value === 'new' && form.kind === 'cap' && form.scopeType === 'namespace' && !form.each && form.scopeValue === '' && !queryText('actor')) form.scopeValue = list[0] ?? ''
 })
 
 function openPanel(id: string, extra: Record<string, string> = {}) {
-  void router.replace({ query: { ...route.query, tab: undefined, rule: id, kind: undefined, actor: undefined, namespace: undefined, ...extra } })
+  void router.replace({ query: { ...route.query, tab: undefined, rule: id, kind: undefined, actor: undefined, namespace: undefined, scope: undefined, ...extra } })
 }
 function onNewCap() { openPanel('new', { kind: 'cap' }) }
 function onNewAlert() { openPanel('new', { kind: 'alert' }) }
 function onSelect(r: AlertRule) { openPanel(r.id) }
 function onClosePanel() {
-  void router.replace({ query: { ...route.query, rule: undefined, kind: undefined, actor: undefined, namespace: undefined } })
+  void router.replace({ query: { ...route.query, rule: undefined, kind: undefined, actor: undefined, namespace: undefined, scope: undefined } })
 }
 const panelTitle = computed(() => {
   if (editing.value) return readOnly.value ? editing.value.name : (editing.value.kind === 'cap' ? t('Edit spending limit') : t('Edit alert'))
@@ -636,7 +645,6 @@ function onRetryUnusual() { void loadUnusual() }
                 :aria-label="ruleStateText(row.name, row.enabled)" @click.stop="onToggle(row)" @keydown.stop
               />
               <span v-else>{{ row.enabled ? t('On') : t('Off') }}</span>
-              <span v-if="emailOff" class="pill warn">{{ t('Email off') }}</span>
             </span>
           </template>
           <template v-if="isAdmin" #empty>
@@ -646,9 +654,9 @@ function onRetryUnusual() { void loadUnusual() }
 
         <section v-if="keyLimits.length" class="key-limits" aria-labelledby="key-limits-title">
           <h2 id="key-limits-title">{{ t('Spending limits set on access keys') }}</h2>
-          <p class="muted">{{ t('These block calls but send no email. They keep working as they are. Change them on the Access page.') }}</p>
+          <p class="muted">{{ t('These block calls but send no email. They cannot be changed. To replace one, add a spending limit that emails, then revoke the key and make a new one.') }}</p>
           <ul class="rows">
-            <li v-for="k in keyLimits" :key="k.id" class="row key-row">
+            <li v-for="(k, i) in keyLimits" :key="i" class="row key-row">
               <span class="key-main">
                 <span class="rule-name">{{ k.label }}</span>
                 <span class="sub">{{ keyLimitText(k) }}</span>
@@ -884,9 +892,11 @@ function onRetryUnusual() { void loadUnusual() }
 .rule-name { font-weight: 500; }
 .nowrap { white-space: nowrap; }
 .sentence-sub { max-width: 64ch; font-size: 13px; line-height: 19px; }
-.limit-cell { display: inline-grid; gap: 6px; justify-items: end; min-width: 132px; }
-.limit-cell .meter { width: 100%; }
+.limit-cell { display: inline-grid; justify-items: end; min-width: 132px; }
+/* The same meter as on Access keys: the text first, the meter under it, right-aligned in the table. */
+.limit-cell .meter { margin-left: auto; }
 .limit-cell.wide { display: grid; justify-items: start; min-width: 0; }
+.limit-cell.wide .meter { margin-left: 0; }
 .status-cell { display: inline-flex; align-items: center; gap: 8px; }
 .sub { color: var(--muted); font-size: 13px; line-height: 19px; }
 .key-limits { display: grid; gap: 4px; margin-top: 8px; }

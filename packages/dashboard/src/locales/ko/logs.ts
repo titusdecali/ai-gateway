@@ -157,4 +157,6 @@ export default {
   "{name} (automated app)": "{name} (자동화 앱)",
   "failed": "실패",
   "aborted": "중단됨",
+  "{owner}'s automated app": "{owner}의 자동화 앱",
+  "{name}, {owner}'s automated app": "{name}, {owner}의 자동화 앱",
 } satisfies Record<string, string>

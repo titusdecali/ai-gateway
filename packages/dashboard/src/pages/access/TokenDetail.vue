@@ -60,7 +60,7 @@ const limitLink = computed(() => ({ path: '/alerts', query: { rule: 'new', kind:
             {{ capsText }}
             <span class="muted block-text">
               <RouterLink v-if="noLimit && canSetLimit" class="card-link" :to="limitLink">{{ t('Set a spending limit for this key') }}</RouterLink>
-              <RouterLink v-else class="card-link" to="/alerts">{{ t('Spending limits by caller, app or owner also live on the Alerts page.') }}</RouterLink>
+              <RouterLink v-else class="card-link" to="/alerts">{{ t('Spending limits by caller, app or owner also live on the Alerts and limits page.') }}</RouterLink>
             </span>
           </dd>
         </div>

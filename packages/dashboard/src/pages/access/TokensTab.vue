@@ -103,18 +103,15 @@ function caps(tok: GatewayToken): string {
   return parts.length ? parts.join(', ') : t('No spending limit')
 }
 
-/** Only what differs from a key's default (every app, every model, no end), joined by " · ". */
+/** Only what differs from a key's default (every app, every model, no end), joined by " · ". Empty for a default key. */
 function limitsText(r: Row): string {
   const parts: string[] = []
   if (!(r.allowed_namespaces.length === 1 && r.allowed_namespaces[0] === '*')) parts.push(t('Only {apps}', { apps: r.allowed_namespaces.join(', ') }))
   if (r.allowed_tiers) parts.push(t('{tiers} only', { tiers: r.allowed_tiers.map(tierName).join(', ') }))
   if (r.allowed_models) parts.push(t('Models {list}', { list: r.allowed_models.join(', ') }))
   if (r.expires_at !== null && r.state !== 'Expired') parts.push(t('Stops {date}', { date: shortDate(r.expires_at) }))
-  return parts.length ? parts.join(' · ') : t('Any app, any model')
+  return parts.join(' · ')
 }
-
-/** A key with every default: any app, any model, no end. Its Limits cell reads quietly. */
-function isDefault(r: Row): boolean { return limitsText(r) === t('Any app, any model') }
 
 /** The Alerts form for a new spending limit on this key's caller. */
 function limitLink(tok: GatewayToken) {
@@ -128,7 +125,10 @@ const columns = computed<GwColumn<Row>[]>(() => [
   { key: 'limits', label: t('Limits'), format: (r) => limitsText(r) },
   { key: 'caps', label: t('Spending limit'), phone: 'main', width: '32%', format: (r) => caps(r) },
 ])
-const phoneSub = (r: Row) => [who(r), r.state === 'Active' ? limitsText(r) : `${t(r.state)} · ${limitsText(r)}`]
+/** The phone's second line: who holds the key, then only what is not the default (a state other than active, a limit). */
+function phoneSub(r: Row): string[] {
+  return [who(r), r.state === 'Active' ? '' : t(r.state), limitsText(r)].filter(Boolean)
+}
 
 // One sentence with the command name in the middle, split at the {command} mark so the name can be styled.
 const gwNote = computed(() => {
@@ -200,14 +200,14 @@ const anyNoLimit = computed(() => rows.value.some((r) => r.state === 'Active' &&
       </template>
       <template #cell-limits="{ row }">
         <span v-if="row.state !== 'Active'" class="pill neg">{{ t(row.state) }}</span>
-        <span :class="{ muted: row.state !== 'Active' || isDefault(row) }"> {{ limitsText(row) }}</span>
+        <span v-if="limitsText(row)" :class="{ muted: row.state !== 'Active' }"> {{ limitsText(row) }}</span>
       </template>
       <template #cell-caps="{ row }">
         <template v-if="capEntries(row).length">
           <span v-for="(e, i) in capEntries(row)" :key="i" class="cap">
             <template v-if="e.meter">
-              <span class="meter" :class="{ over: e.meter.over }"><span :style="{ width: e.meter.width }" /></span>
               <span class="num">{{ e.meter.text }}</span>
+              <span class="meter" :class="{ over: e.meter.over }" aria-hidden="true"><span :style="{ width: e.meter.width }" /></span>
             </template>
             <span v-else>{{ e.text }}</span>
           </span>
@@ -238,8 +238,10 @@ gw models</pre>
 .cli-note summary { cursor: pointer; color: var(--muted); }
 .cli-note[open] summary { margin-bottom: 8px; }
 .no-limit { margin-bottom: 12px; }
-.cap { display: grid; gap: 4px; }
+.cap { display: grid; }
 .cap + .cap { margin-top: 6px; }
-.cap .meter { width: 160px; max-width: 100%; }
-.no-limit-link { text-decoration: underline; text-underline-offset: 3px; }
+/* The same meter as on Alerts: the text first, the meter under it. */
+/* Quiet until pointed at: the banner above already says some keys have no limit. */
+.no-limit-link { text-decoration: none; text-underline-offset: 3px; }
+.no-limit-link:hover { text-decoration: underline; }
 </style>

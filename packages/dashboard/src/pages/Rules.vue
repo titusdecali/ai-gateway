@@ -114,7 +114,7 @@ const finding = computed(() => {
   const blocking = onRules.value.filter((r) => r.action === 'block').length
   const flagging = onRules.value.length - blocking
   const vars = { rules: plural(onRules.value.length, 'rule'), blocking: count(blocking), flagging: count(flagging) }
-  if (!blockOn.value) return t('{rules} on, waiting for calls to be checked: {blocking} would block calls, {flagging} would flag them.', vars)
+  // With checking off the banner says so and the switches are dimmed, so the count stays the same sentence.
   // The English verbs agree with the count, so each combination is its own sentence.
   return t(`{rules} on: {blocking} block${blocking === 1 ? 's' : ''} calls, {flagging} flag${flagging === 1 ? 's' : ''} them.`, vars)
 })
@@ -483,7 +483,6 @@ function onRetry() {
                 <div class="rule-main">
                   <button type="button" class="rule-open" @click="onOpen(r)">{{ r.name }}</button>
                   <span class="rule-sub">{{ t(KIND_LABEL[r.kind]) }} · {{ scopeText(r.scopeNamespace) }}<template v-if="settingsSummary(r)"> · <span :class="{ code: r.kind === 'deny_pattern' }">{{ settingsSummary(r) }}</span></template></span>
-                  <span v-if="blockOn === false && r.enabled" class="waits">{{ t('Waits until checking is on') }}</span>
                 </div>
                 <span class="pill" :class="{ neg: r.action === 'block' }">{{ r.action === 'block' ? t('Block') : t('Flag') }}</span>
                 <input
@@ -763,7 +762,6 @@ function onRetry() {
 .rule-row.dragging { opacity: 0.5; }
 /* checking is off: a rule's switch can still be set, but it does nothing yet */
 .rule-list.waiting .switch { opacity: 0.5; }
-.waits { color: var(--muted); font-size: 12px; line-height: 16px; font-style: italic; }
 .grip { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2.5; stroke-linecap: round; cursor: grab; }
 .rank { width: 20px; flex: none; color: var(--faint); font-family: var(--font-mono); font-size: 12px; text-align: right; }
 .rule-main { display: grid; flex: 1; min-width: 0; }
@@ -782,7 +780,7 @@ function onRetry() {
 .btn.icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .skeleton.line.wide { width: 60%; }
 
-.judge-box summary { cursor: pointer; font-size: var(--fs-section); line-height: 24px; font-weight: 600; }
+.judge-box summary { cursor: pointer; font-size: var(--fs-body); font-weight: 500; color: var(--muted); }
 .judge-box[open] summary { margin-bottom: 8px; }
 .judge-head { display: flex; justify-content: flex-end; margin-bottom: 4px; }
 .panel > header .meta { font-size: 13px; }

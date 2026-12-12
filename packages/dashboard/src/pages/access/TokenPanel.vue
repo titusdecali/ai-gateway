@@ -18,7 +18,7 @@ import { TIER_NOTE, tierName } from '../../models-logic'
 //    An engineer makes their own key and sees the limits of their grant.
 // 2. The answer. The new key shows once, with the gateway address and a curl line that runs as pasted.
 //    It lives in this component's state only. Closing the panel erases it: no storage, no URL.
-// Spending limits are not set here: they live on the Alerts page, where they also email. The form links there.
+// Spending limits are not set here: they live on the Alerts and limits page, where they also email. The form links there.
 const props = withDefaults(defineProps<{
   open: boolean
   ctx: TokenContext
@@ -53,7 +53,7 @@ const errors = ref<Record<string, string | undefined>>({})
 const apiError = ref<ApiError | null>(null)
 const busy = ref(false)
 // The one place the token value lives. Set after the gateway answers, cleared when the panel closes.
-const created = ref<{ token: string; example: string; label: string; actorId: string; expiresAt: number | null; oneApp: boolean } | null>(null)
+const created = ref<{ token: string; example: string; label: string; actorId: string; expiresAt: number | null; oneApp: boolean; allowedTiers: string[] | null } | null>(null)
 
 watch(() => props.open, (open) => { if (open) reset() })
 
@@ -136,7 +136,7 @@ async function onSubmit() {
   try {
     const made = await api<NewGatewayToken>(r.path, { body: r.body })
     created.value = {
-      token: made.token, label: made.label, actorId: made.actor_id, expiresAt: made.expires_at,
+      token: made.token, label: made.label, actorId: made.actor_id, expiresAt: made.expires_at, allowedTiers: made.allowed_tiers,
       oneApp: made.allowed_namespaces.length === 1 && !made.allowed_namespaces[0]!.includes('*'),
       example: tokenExample({ origin: location.origin, token: made.token, namespaces: made.allowed_namespaces, known: props.knownNamespaces, tiers: made.allowed_tiers }),
     }
@@ -162,7 +162,7 @@ function onClose() {
     :open="open" :title="created ? t('Your new access key') : t('New access key')" :description="created ? '' : isAdmin ? t('An access key is what a caller holds to use the gateway.') : t('An access key for you, inside your grant.')" @close="onClose"
   >
     <div v-if="created" class="reveal">
-      <GwKeyReveal :token="created.token" :title="created.label" :expires-at="created.expiresAt" :one-app="created.oneApp" />
+      <GwKeyReveal :token="created.token" :title="created.label" :expires-at="created.expiresAt" :one-app="created.oneApp" :allowed-tiers="created.allowedTiers" />
       <p v-if="isAdmin"><RouterLink class="card-link" :to="madeLimitLink">{{ t('Set a spending limit for this key') }}</RouterLink></p>
       <div>
         <p class="muted example-label">{{ t('Try it. This call runs as pasted.') }}</p>
@@ -234,7 +234,7 @@ function onClose() {
 
           <p class="hint-line">
             <RouterLink v-if="isAdmin" class="card-link" :to="formLimitLink">{{ t('Set a spending limit for this key') }}</RouterLink>
-            <span v-else class="muted">{{ t('An admin sets spending limits on the Alerts page.') }}</span>
+            <span v-else class="muted">{{ t('An admin sets spending limits on the Alerts and limits page.') }}</span>
           </p>
         </div>
       </details>

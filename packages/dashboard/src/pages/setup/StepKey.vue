@@ -23,6 +23,8 @@ const saved = ref<ProviderKey | null>(null)
 const SUGGESTED = 'openrouter'
 
 const options = computed<GwOption[]>(() => providers.value.map((p) => ({ value: p, label: p === SUGGESTED ? t('{provider} (one key for most AI models)', { provider: providerName(p) }) : providerName(p) })))
+/** The field is named after the chosen provider ("OpenRouter key"), so it matches the heading. */
+const keyLabel = computed(() => (provider.value ? t('{provider} key', { provider: providerName(provider.value) }) : t('Provider key')))
 const keyPage = computed(() => (provider.value ? KEY_PAGES[provider.value] ?? null : null))
 
 // A pasted key whose start names one provider (sk-or- OpenRouter, sk-ant- Anthropic) picks it. A plain
@@ -82,7 +84,7 @@ onBeforeUnmount(() => { secret.value = '' })
     <GwField v-slot="{ id, describedBy }" :label="t('AI provider')" :hint="t('The company that runs the AI models and bills you for them.')" :error="missing.provider">
       <GwSelect :id="id" v-model="provider" :options="options" :placeholder="t('Choose a provider')" :aria-describedby="describedBy" />
     </GwField>
-    <GwField v-slot="{ id, describedBy, invalid }" :label="t('API key')" :error="missing.secret ?? error">
+    <GwField v-slot="{ id, describedBy, invalid }" :label="keyLabel" :error="missing.secret ?? error">
       <input
         :id="id" v-model="secret" class="input code" type="password" autocomplete="off" spellcheck="false" required
         :aria-describedby="describedBy" :aria-invalid="invalid"

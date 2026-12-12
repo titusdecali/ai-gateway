@@ -251,4 +251,6 @@ export default {
   "Add one on the Provider keys tab": "제공업체 키 탭에서 추가하기",
   "Change": "변경",
   "Done": "완료",
+  "The AI models your apps can use, and the provider keys that pay for them.": "앱이 쓸 수 있는 AI 모델과, 그 비용을 내는 제공업체 키입니다.",
+  "No free model is on your model list, so apps that ask for Free get an error.": "모델 목록에 무료 모델이 없어서, 무료를 요청하는 앱은 오류를 받습니다.",
 } satisfies Record<string, string>

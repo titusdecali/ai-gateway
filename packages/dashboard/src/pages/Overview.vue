@@ -133,19 +133,19 @@ async function loadLookups() {
   agentOwners.value = a
 }
 
-// ---- spending limit: an admin with no limit on the whole gateway or on any app is told so ----
+// ---- spending limit: an admin with no enabled limit on the whole gateway is told so (the line sits under total spend) ----
 /** null until loaded, and for viewers: the line never shows on a guess. */
 const hasCap = ref<boolean | null>(null)
 async function loadCaps() {
   if (!isAdmin.value) return
   try {
     const { rules } = await api<{ rules: AlertRule[] }>('/alert-rules')
-    hasCap.value = rules.some((r) => r.enabled && r.kind === 'cap' && (r.scopeType === 'all' || r.scopeType === 'namespace'))
+    hasCap.value = rules.some((r) => r.enabled && r.kind === 'cap' && r.scopeType === 'all')
   } catch {
     hasCap.value = null
   }
 }
-const newCapLink = { path: '/alerts', query: { rule: 'new', kind: 'cap' } }
+const newCapLink = { path: '/alerts', query: { rule: 'new', kind: 'cap', scope: 'all' } }
 
 // The page is kept when the person leaves it (App.vue). A new filter reads again at once; a kept
 // page that is not on screen does not follow other pages' queries.
@@ -345,7 +345,7 @@ const now = Date.now()
               {{ ruleChecksNote }}
             </span>
             <p v-if="hasCap === false" class="no-cap">
-              {{ t('No spending limit.') }} <RouterLink class="card-link" :to="newCapLink">{{ t('Set one') }}</RouterLink>
+              {{ t('No limit on total spend.') }} <RouterLink class="card-link" :to="newCapLink">{{ t('Set one') }}</RouterLink>
             </p>
           </div>
           <p v-if="empty" class="finding">{{ t('No calls match these filters.') }}</p>
@@ -527,7 +527,8 @@ const now = Date.now()
 .cell { display: grid; align-content: space-between; gap: 12px; min-width: 0; min-height: 104px; padding: 12px 14px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--surface); }
 .cell:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .cell-body { display: grid; gap: 6px; min-width: 0; }
-.detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* two lines, then cut: the detail is the one fact the cell exists to show */
+.detail { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .tick { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--muted); }
 .cell.warn .tick { background: var(--warning); }
 .cell.bad .tick { background: var(--negative); }

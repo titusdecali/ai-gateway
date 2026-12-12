@@ -26,6 +26,8 @@ const missing = ref<Record<'provider' | 'secret', string | null>>({ provider: nu
 
 const options = computed<GwOption[]>(() => props.providers.map((p) => ({ value: p, label: providerName(p) })))
 const autoLabel = computed(() => (provider.value ? defaultKeyLabel(provider.value, props.keys) : ''))
+/** The field is named after the chosen provider ("OpenRouter key"), so it matches the heading. */
+const keyLabel = computed(() => (provider.value ? t('{provider} key', { provider: providerName(provider.value) }) : t('Provider key')))
 const keyPage = computed(() => (provider.value ? KEY_PAGES[provider.value] ?? null : null))
 
 let lastGuess: string | null = null
@@ -83,7 +85,7 @@ onBeforeUnmount(() => { secret.value = '' })
     <GwField v-slot="{ id, describedBy }" :label="t('Label (optional)')" :hint="autoLabel ? t('Leave it empty to name it {label}.', { label: autoLabel }) : t('A name to tell your keys apart.')">
       <input :id="id" v-model="label" name="label" class="input" type="text" autocomplete="off" maxlength="100" :placeholder="autoLabel" :aria-describedby="describedBy">
     </GwField>
-    <GwField v-slot="{ id, describedBy, invalid }" :label="t('API key')" :hint="t('Sent once, then stored encrypted. It is never shown again.')" :error="missing.secret ?? error">
+    <GwField v-slot="{ id, describedBy, invalid }" :label="keyLabel" :hint="t('Sent once, then stored encrypted. It is never shown again.')" :error="missing.secret ?? error">
       <input
         :id="id" v-model="secret" name="secret" class="input mono-input" type="password" autocomplete="off" spellcheck="false"
         :aria-describedby="describedBy" :aria-invalid="invalid"

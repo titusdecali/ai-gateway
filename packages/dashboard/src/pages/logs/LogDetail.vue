@@ -54,11 +54,15 @@ const title = computed(() => (row.value ? t('Call at {time}', { time: longTime(r
 const summary = computed(() => (row.value ? callSummary(row.value) : ''))
 const failedAttempts = computed(() => row.value?.attempts.filter((a) => a.status !== 200 || a.error) ?? [])
 
+// An automated app's owner is named in the same words as Overview and the Calls list ("Mira Okafor's
+// automated app"), so the Owner row is left out when Who called already names them.
 const who = computed(() => {
   const r = row.value
-  if (!r) return { actor: DASH, owner: DASH }
+  if (!r) return { actor: DASH, owner: DASH as string | null }
   const actor = actorName(r.actor_id, props.people) ?? DASH
-  return { actor: r.actor_type === 'agent' ? t('{name} (automated app)', { name: actor }) : actor, owner: actorName(r.owner_id, props.people) ?? DASH }
+  const owner = actorName(r.owner_id, props.people)
+  if (r.actor_type === 'agent' && owner) return { actor: t('{name}, {owner}\'s automated app', { name: actor, owner }), owner: null }
+  return { actor: r.actor_type === 'agent' ? t('{name} (automated app)', { name: actor }) : actor, owner: owner ?? DASH }
 })
 
 const hits = computed(() => (row.value?.rule_hits ?? []).map((h) => ({
@@ -84,7 +88,7 @@ const fields = computed<[string, string][]>(() => {
     [t('Model choice'), r.tier ? tierName(r.tier) : DASH],
     [t('Purpose'), r.purpose ?? DASH],
     [t('Who called'), who.value.actor],
-    [t('Owner'), who.value.owner],
+    ...(who.value.owner === null ? [] : [[t('Owner'), who.value.owner] as [string, string]]),
     [t('Provider key'), r.provider_key_label ?? DASH],
     [t('Tokens'), tokens],
     [t('Cost'), r.cost_source
@@ -122,7 +126,8 @@ const metadata = computed(() => {
       <p class="summary" :class="row.status">{{ summary }}</p>
       <RouterLink v-if="row.error_code === 'budget_exceeded'" class="card-link" to="/alerts">{{ t('See spending limits') }}</RouterLink>
 
-      <section aria-labelledby="attempts-title">
+      <!-- One try that answered is already in the sentence above. A lone failed try keeps its reason. -->
+      <section v-if="row.attempts.length > 1 || failedAttempts.length" aria-labelledby="attempts-title">
         <h3 id="attempts-title">{{ t('Tries') }}</h3>
         <GwAttemptTrail :attempts="row.attempts" />
         <ul v-if="failedAttempts.length" class="attempt-errors">

@@ -106,7 +106,7 @@ async function onClaim() {
     </div>
     <GwField
       v-slot="{ id, describedBy, invalid }" :label="t('Password')"
-      :hint="t('At least 10 characters. Your browser can save it for you.')"
+      :hint="t('At least 10 characters.')"
       :error="missing.password ?? (error?.code === 'invalid_input' ? error : null)"
     >
       <div class="password-row">
@@ -122,7 +122,7 @@ async function onClaim() {
         <button v-else type="button" class="btn outline" @click="onSuggest">{{ t('Suggest a strong password') }}</button>
       </div>
     </GwField>
-    <p v-if="suggested" class="save-note" role="note">
+    <p v-if="suggested" class="callout" role="note">
       {{ t('Save this password now. Let your browser save it, or keep it in a password manager. You need it to sign in.') }}
     </p>
     <GwField
@@ -153,7 +153,6 @@ async function onClaim() {
 .password-row .reveal { position: absolute; top: 4px; right: 4px; height: calc(var(--field-height) - 8px); padding: 0 10px; }
 .password-tools { display: flex; gap: 8px; margin-top: 8px; }
 .password-tools .btn { height: var(--control-height); }
-.save-note { padding: 10px 12px; border-radius: var(--radius-control); background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
 @media (max-width: 640px) {
   /* Nearly the full field height, so the button is easy to tap. */
   .password-row .reveal { top: 1px; right: 1px; height: calc(var(--field-height) - 2px); }

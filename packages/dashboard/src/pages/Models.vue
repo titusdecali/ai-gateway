@@ -4,9 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import GwButton from '../components/GwButton.vue'
 import GwShell from '../components/GwShell.vue'
-import { count } from '../format'
 import { t } from '../i18n'
-import { pendingCount, TIER_NAMES, type CatalogRow } from '../models-logic'
+import { pendingCount, type CatalogRow } from '../models-logic'
 import { session } from '../session'
 import { modelsTabsFor, pickTab } from '../tabs'
 import { useLoad } from '../use-load'
@@ -36,23 +35,8 @@ const tab = computed(() => pickTab(tabs.value, askedTab.value))
 const models = useLoad(() => api<{ models: CatalogRow[] }>('/models').then((r) => r.models))
 const list = computed(() => models.data.value ?? [])
 const pending = computed(() => pendingCount(list.value))
-// The count of model choices is fixed by TIER_NAMES, not loaded from an API.
-const tierCount = Object.keys(TIER_NAMES).length
-
-const finding = computed(() => {
-  if (tab.value === 'keys') return t('The keys the gateway uses to call providers. The gateway stores each one encrypted and never shows it again.')
-  if (models.loading.value && !models.data.value) return ''
-  if (models.error.value) return t('The model list did not load.')
-  if (list.value.length === 0) return t('The model list is empty. Add a provider key on the Provider keys tab, then update the list.')
-  if (pending.value > 0) {
-    return pending.value === 1
-      ? t('{n} model is not allowed yet. No call uses it until it is allowed.', { n: count(pending.value) })
-      : t('{n} models are not allowed yet. No call uses it until it is allowed.', { n: count(pending.value) })
-  }
-  // A model choice with nothing to call (the Free choice, almost always) already has its own banner
-  // and pill on the Tiers tab, so the subtitle does not repeat that alarm here.
-  return t('{n} model choices. Each one picks from your allowed models.', { n: tierCount })
-})
+// One subtitle for all three tabs (r3-simplifier 9). Each tab's own sentence lives in its empty state;
+// the count of models not allowed yet is on the button in the title row and on the Model list tab.
 
 const q = computed(() => String(route.query.q ?? ''))
 const status = computed(() => String(route.query.status ?? ''))
@@ -79,7 +63,7 @@ function onRetry() { void models.reload() }
       <header class="title-row">
         <div>
           <h1>{{ t('Models') }}</h1>
-          <p class="sub">{{ finding }}<span v-if="!finding" class="skeleton line" aria-hidden="true" /></p>
+          <p class="sub">{{ t('The AI models your apps can use, and the provider keys that pay for them.') }}</p>
         </div>
         <GwButton v-if="isAdmin && pending > 0 && tab !== 'catalog'" variant="primary" @click="onReview">{{ t('Review {n} not allowed yet', { n: pending }) }}</GwButton>
         <GwButton v-else-if="isAdmin && pending > 0 && status !== 'pending'" variant="primary" @click="onReview">{{ t('Show {n} not allowed yet', { n: pending }) }}</GwButton>

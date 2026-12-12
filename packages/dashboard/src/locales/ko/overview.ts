@@ -178,4 +178,5 @@ export default {
   "Ask an admin to turn on reports.": "관리자에게 리포트를 켜 달라고 요청하세요.",
   "Ask a follow-up": "이어서 질문하기",
   "Report on {range}": "{range} 리포트",
+  "No limit on total spend.": "전체 지출에 한도가 없습니다.",
 } satisfies Record<string, string>

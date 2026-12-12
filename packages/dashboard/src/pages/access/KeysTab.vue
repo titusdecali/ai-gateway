@@ -5,7 +5,7 @@ import { api, type Page, type ProviderKey, type SyncReport } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
-import { DASH, shortTime } from '../../format'
+import { DASH, shortDate, shortTime } from '../../format'
 import { rejectedProviders } from '../../models-logic'
 import { providerName } from '../../setup-state'
 import { toast } from '../../toast'
@@ -37,10 +37,12 @@ const columns = computed<GwColumn<ProviderKey>[]>(() => [
   { key: 'status', label: t('State'), phone: 'main', format: (k) => stateText(k) },
   { key: 'provider', label: t('Provider'), format: (k) => providerName(k.provider) },
   { key: 'last4', label: t('Ends in'), format: (k) => (k.last4 ? `…${k.last4}` : DASH) },
-  { key: 'created_at', label: t('Added'), format: (k) => shortTime(k.created_at) },
+  { key: 'created_at', label: t('Added'), format: (k) => shortDate(k.created_at) },
 ])
 
 const rejectedCount = computed(() => rows.value.filter(isRejected).length)
+/** Keys in use that the provider did not refuse. A retired key is not counted as working. */
+const working = computed(() => live.value - rejectedCount.value)
 
 // Same wording as the opened key's own panel (KeyPanel.vue), so the list and the detail never disagree.
 function stateText(k: ProviderKey): string {
@@ -81,15 +83,17 @@ const current = computed(() => (open.value ? rows.value.find((k) => k.id === ope
     <div class="count-row">
       <p class="muted" role="status" aria-live="polite">
         <template v-if="keys.loading.value && !keys.data.value">{{ t('Loading the keys.') }}</template>
-        <template v-else-if="rejectedCount > 0">{{ t('{live} of {total} keys in use. {n} rejected.', { live, total: rows.length, n: rejectedCount }) }}</template>
-        <template v-else>{{ t('{live} of {total} keys in use.', { live, total: rows.length }) }}</template>
+        <template v-else-if="rows.length > 0">
+          {{ t('{ok} of {total} keys work.', { ok: working, total: rows.length }) }}
+          <template v-if="rejectedCount > 0">{{ t('{n} rejected by their provider.', { n: rejectedCount }) }}</template>
+        </template>
       </p>
       <GwButton variant="primary" @click="onAdd">{{ t('Add key') }}</GwButton>
     </div>
 
     <GwTable
       :columns="columns" :rows="rows" :loading="keys.loading.value && !keys.data.value" :error="keys.error.value" :caption="t('Provider keys')" selectable
-      :empty-text="t('No provider key yet. Add one so the gateway can call a provider.')" :loading-rows="3"
+      :empty-text="t('No provider key yet. Add one so the gateway can call a provider. It is stored encrypted and never shown again.')" :loading-rows="3"
       :phone-sub="phoneSub" @select="onSelect" @retry="onRetry"
     >
       <template #cell-label="{ row }">

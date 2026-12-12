@@ -6,7 +6,7 @@ import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
 import { DASH } from '../../format'
 import { t } from '../../i18n'
-import { idParts, TIER_NOTE, tierName, type CatalogRow, type Thresholds } from '../../models-logic'
+import { idParts, pendingCount, TIER_NOTE, tierName, type CatalogRow, type Thresholds } from '../../models-logic'
 import { useLoad } from '../../use-load'
 import ThresholdsPanel from './ThresholdsPanel.vue'
 import TierPanel from './TierPanel.vue'
@@ -74,6 +74,10 @@ function onThresholdsSaved() { void answer.reload(); emit('changed') }
 function onRetry() { void answer.reload() }
 
 const noModel = computed(() => rows.value.filter((r) => r.plan.length === 0).length)
+/** True when allowing a model could fix it: some model waits to be allowed. Else the link would open an empty list. */
+const someWaiting = computed(() => pendingCount(props.models) > 0)
+/** Only Free has nothing to call and nothing waits: no free model exists on the list at all. */
+const onlyFreeMissing = computed(() => noModel.value === 1 && rows.value.some((r) => r.tier === 'free' && r.plan.length === 0))
 </script>
 
 <template>
@@ -89,11 +93,12 @@ const noModel = computed(() => rows.value.filter((r) => r.plan.length === 0).len
     <p class="muted intro">{{ t('A model choice is a quality and cost level. Your apps ask for a model choice, and the gateway picks the best allowed model that fits it.') }}</p>
 
     <p v-if="noModel > 0 && !answer.loading.value" class="callout no-model" role="status">
-      <span>{{ noModel === 1
+      <span v-if="onlyFreeMissing && models.length > 0 && !someWaiting">{{ t('No free model is on your model list, so apps that ask for Free get an error.') }}</span>
+      <span v-else>{{ noModel === 1
         ? t('{n} model choice has no model to call. A call to it fails until a model is allowed or a key is added.', { n: noModel })
         : t('{n} model choices have no model to call. A call to them fails until a model is allowed or a key is added.', { n: noModel }) }}</span>
       <RouterLink v-if="isAdmin && models.length === 0" class="card-link" :to="{ path: '/models', query: { tab: 'keys' } }">{{ t('Add a provider key') }}</RouterLink>
-      <RouterLink v-else-if="isAdmin" class="card-link" :to="{ path: '/models', query: { tab: 'catalog', status: 'pending' } }">{{ t('Review models not yet allowed') }}</RouterLink>
+      <RouterLink v-else-if="isAdmin && someWaiting" class="card-link" :to="{ path: '/models', query: { tab: 'catalog', status: 'pending' } }">{{ t('Review models not yet allowed') }}</RouterLink>
     </p>
 
     <div class="tiers-table">

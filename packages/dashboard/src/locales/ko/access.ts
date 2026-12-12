@@ -384,4 +384,13 @@ export default {
   "Name the automated app, such as invoice-reader.": "invoice-reader처럼 자동화 앱의 이름을 정하세요.",
   "An automated app's access key needs an owner. Choose the person who answers for it.": "자동화 앱의 접근 키에는 소유자가 필요합니다. 책임질 사람을 고르세요.",
   "Paste the key and this address into any app that asks for an OpenAI key and address. For the model, type fast-smart, or a model ID from the Model list.": "OpenAI 키와 주소를 묻는 앱에 이 키와 주소를 붙여 넣으세요. 모델에는 fast-smart 또는 모델 목록의 모델 ID를 입력하세요.",
+  "An admin sets spending limits on the Alerts and limits page.": "지출 한도는 관리자가 알림과 한도 페이지에서 정합니다.",
+  "Spending limits by caller, app or owner also live on the Alerts and limits page.": "호출자, 앱, 소유자별 지출 한도는 알림과 한도 페이지에도 있습니다.",
+  "{ok} of {total} keys work.": "키 {total}개 중 {ok}개가 작동합니다.",
+  "{n} rejected by their provider.": "{n}개는 제공업체가 거부했습니다.",
+  "No provider key yet. Add one so the gateway can call a provider. It is stored encrypted and never shown again.": "아직 제공업체 키가 없습니다. 게이트웨이가 제공업체를 호출할 수 있게 하나 추가하세요. 키는 암호화되어 저장되며 다시 표시되지 않습니다.",
+  "Provider key": "제공업체 키",
+  "For the model, type fast-smart, or a model ID from the Model list.": "모델에는 fast-smart 또는 모델 목록의 모델 ID를 입력하세요.",
+  "For the model, type anything. This key always uses {choice}.": "모델에는 아무 값이나 입력하세요. 이 키는 항상 {choice}을(를) 사용합니다.",
+  "For the model, type one of: {ids}.": "모델에는 다음 중 하나를 입력하세요. {ids}.",
 } satisfies Record<string, string>

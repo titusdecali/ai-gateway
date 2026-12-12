@@ -59,11 +59,17 @@ const calling = ref(false)
 const callError = ref<ApiError | null>(null)
 const answer = ref<RunAnswer | null>(null)
 const cost = ref<number | null>(null)
-const lang = ref<SnippetLang>('curl')
+const lang = ref<SnippetLang>('openai')
 
 const origin = typeof location === 'undefined' ? '' : location.origin
-const code = computed(() => token.value && namespace.value ? snippets(lang.value, { origin, token: token.value.token, namespace: namespace.value, tier: TEST_TIER }) : '')
-const LANGS: { id: SnippetLang; label: string }[] = [{ id: 'curl', label: 'curl' }, { id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }]
+// The example asks for Fast and smart, the model choice the key screen tells the owner to type.
+const EXAMPLE_TIER = 'fast-smart'
+const code = computed(() => token.value && namespace.value ? snippets(lang.value, { origin, token: token.value.token, namespace: namespace.value, tier: EXAMPLE_TIER }) : '')
+// OpenAI-style calls first: the key allows one app, so they need no gateway headers. The gateway's own format is last.
+const LANGS = computed<{ id: SnippetLang; label: string }[]>(() => [
+  { id: 'openai', label: 'curl' }, { id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }, { id: 'curl', label: t('Gateway format') },
+])
+const TIER_LIST = TIERS.join(', ')
 const autoShort = computed(() => freeName(slug(appName.value)))
 const short = computed(() => (shortEdited.value ? shortName.value.trim() : autoShort.value))
 const nameHint = computed(() => (inSetup ? t('Its short name is {name}. You can add more apps later.', { name: short.value }) : t('Its short name is {name}.', { name: short.value })))
@@ -161,7 +167,7 @@ async function onCreate() {
   await onTest()
 }
 
-/** A spending limit for the new app on the Alerts page: calls stop at the amount each month. */
+/** A spending limit for the new app on the Alerts and limits page: calls stop at the amount each month. */
 async function makeLimit(name: string, ns: string, usd: number) {
   limitApiError.value = null
   try {
@@ -207,6 +213,8 @@ const costLine = computed(() => {
   return t('This test cost {cost}. You can see it on the dashboard.', { cost: money(cost.value) })
 })
 const callsLink = computed(() => ({ path: '/logs', query: { namespace: namespace.value ?? '' } }))
+// Add app sets no limit (setup does). The owner is told at once, with the form already aimed at this app.
+const newCapLink = computed(() => ({ path: '/alerts', query: { rule: 'new', kind: 'cap', namespace: namespace.value ?? '' } }))
 
 function onLang(id: SnippetLang) {
   lang.value = id
@@ -235,7 +243,7 @@ onBeforeUnmount(() => { token.value = null })
               <input :id="id" :value="short" class="input mono-input" autocomplete="off" spellcheck="false" maxlength="200" :aria-describedby="describedBy" :aria-invalid="invalid" @input="onShortInput">
             </GwField>
           </details>
-          <GwField v-if="inSetup" v-slot="{ id, describedBy, invalid }" :label="t('Monthly spending limit for this app')" :hint="t('Calls from this app stop when it spends this much in a month. You see it on the Alerts page.')" :error="limitError">
+          <GwField v-if="inSetup" v-slot="{ id, describedBy, invalid }" :label="t('Monthly spending limit for this app')" :hint="t('Calls from this app stop when it spends this much in a month. You see it on the Alerts and limits page.')" :error="limitError">
             <span class="money-input">
               <span class="muted" aria-hidden="true">$</span>
               <input :id="id" v-model="limit" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy" :aria-invalid="invalid">
@@ -250,8 +258,9 @@ onBeforeUnmount(() => { token.value = null })
     </template>
 
     <template v-else>
-      <GwKeyReveal :token="token.token" :title="t('Access key for {app}', { app: token.label })" :expires-at="token.expires_at" :one-app="true" />
-      <p v-if="limitSet !== null" class="muted">{{ t('Spending limit set to {amount} a month. You see it on the Alerts page.', { amount: money(limitSet) }) }}</p>
+      <GwKeyReveal :token="token.token" :title="t('Access key for {app}', { app: token.label })" :expires-at="token.expires_at" :one-app="true" :allowed-tiers="token.allowed_tiers" />
+      <p v-if="!inSetup" class="muted no-cap">{{ t('No spending limit on this app.') }} <RouterLink class="card-link" :to="newCapLink">{{ t('Set one') }}</RouterLink></p>
+      <p v-if="limitSet !== null" class="muted">{{ t('Spending limit set to {amount} a month. You see it on the Alerts and limits page.', { amount: money(limitSet) }) }}</p>
       <p v-if="limitApiError" class="form-error" role="alert">{{ t('The spending limit was not saved.') }} {{ limitApiError.message }} <span>{{ limitApiError.fix }}</span></p>
 
       <div class="test" aria-live="polite">
@@ -262,8 +271,8 @@ onBeforeUnmount(() => { token.value = null })
           <blockquote class="answer-text">{{ answer.output.text }}</blockquote>
           <p class="muted">{{ costLine }}</p>
         </div>
-        <div v-if="!calling && (answer || callError)" class="actions">
-          <GwButton :variant="callError ? 'primary' : 'outline'" @click="onTest">{{ t('Send a test message again') }}</GwButton>
+        <div v-if="!calling && (callError || (answer && !inSetup))" class="actions">
+          <GwButton v-if="callError" variant="primary" @click="onTest">{{ t('Try the test again') }}</GwButton>
           <RouterLink v-if="!inSetup" class="card-link" :to="callsLink">{{ t("See this app's calls") }}</RouterLink>
         </div>
       </div>
@@ -278,8 +287,9 @@ onBeforeUnmount(() => { token.value = null })
             <GwCopy :text="code" :label="t('Copy code')" />
           </div>
           <pre><code>{{ code }}</code></pre>
-          <p class="muted note">{{ t('The {tier} value is the model choice. It can be {list}. The Models page shows the model each one uses.', { tier: 'tier', list: TIERS.join(', ') }) }}</p>
-          <p v-if="lang !== 'curl'" class="muted note">{{ t('Set GW_TOKEN to the access key above. Any OpenAI-compatible client works. The gateway reads the app name and the model choice from the headers.') }}</p>
+          <p v-if="lang === 'curl'" class="muted note">{{ t('The {tier} value is the model choice. It can be {list}. The Models page shows the model each one uses.', { tier: 'tier', list: TIER_LIST }) }}</p>
+          <p v-else class="muted note">{{ t('For the model, use {list}. The Models page shows the model each one uses.', { list: TIER_LIST }) }}</p>
+          <p v-if="lang === 'ts' || lang === 'py'" class="muted note">{{ t('Set GW_TOKEN to the access key above. Any OpenAI-compatible client works.') }}</p>
         </div>
       </details>
     </template>
@@ -309,4 +319,6 @@ onBeforeUnmount(() => { token.value = null })
 pre { margin: 0; padding: 16px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
 pre code { font-family: var(--font-mono); font-size: 13px; line-height: 20px; white-space: pre; }
 .note { font-size: var(--fs-small); }
+.no-cap { font-size: var(--fs-small); }
+.no-cap .card-link { font-size: var(--fs-small); }
 </style>

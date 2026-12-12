@@ -257,7 +257,7 @@ function onClosePanel() {
 .namespace { width: 200px; }
 .actor { width: 180px; }
 .model { width: 240px; }
-.more { height: 38px; }
+.more { height: var(--control-height); }
 .end { margin-left: auto; }
 .end :deep(button) { white-space: nowrap; }
 .count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-chip); background: var(--raised); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
@@ -277,5 +277,8 @@ function onClosePanel() {
 }
 @media (max-width: 640px) {
   .end { flex-basis: 100%; margin-left: 0; }
+  /* 36px chips with a 44px touch area: the extra 4px above and below fits in the 8px row gap */
+  .chip { position: relative; height: 36px; }
+  .chip::before { content: ""; position: absolute; inset: -4px 0; }
 }
 </style>

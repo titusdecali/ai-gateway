@@ -39,6 +39,10 @@ const columns = computed<GwColumn<Person>[]>(() => [
   { key: 'role', label: t('Role'), phone: 'main', format: (p) => roleText(p.role) },
   { key: 'disabled', label: t('State'), format: (p) => (p.disabled ? t('Signed out for good') : t('Active')) },
 ])
+/** The phone's second line: the email, and the state only when it is not the normal one. */
+function phoneSub(p: Person): string[] {
+  return p.disabled ? [p.email, t('turned off')] : [p.email]
+}
 
 // ---- invite. Only the email is typed: the name is made from it (and can be changed), and an engineer
 // gets a default grant at once, so they can make an access key without a second visit here.
@@ -222,10 +226,10 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
     <div class="with-aside">
     <GwTable
       :columns="columns" :rows="rows" :loading="list.loading.value && !list.data.value" :error="list.error.value" :caption="t('People who can sign in')" selectable
-      :empty-text="t('No one yet. People listed here sign in to this dashboard.')" :loading-rows="4" :phone-sub="(p: Person) => [p.email, p.disabled ? t('turned off') : t('active')]" @select="onSelect" @retry="onRetry"
+      :empty-text="t('No one yet. People listed here sign in to this dashboard.')" :loading-rows="4" :phone-sub="phoneSub" @select="onSelect" @retry="onRetry"
     >
       <template #cell-name="{ row }">
-        <span class="person"><span class="avatar" :style="{ background: personTint(row.name) }" aria-hidden="true">{{ initial(row) }}</span><span>{{ row.name }}<span v-if="row.id === userId" class="muted"> {{ t('(you)') }}</span></span></span>
+        <span class="person"><span class="avatar" :style="{ background: personTint(row.name) }" aria-hidden="true">{{ initial(row) }}</span><span>{{ row.name }}<span v-if="row.id === userId" class="muted you">{{ t('(you)') }}</span></span></span>
       </template>
       <template #cell-disabled="{ row }">
         <span v-if="row.disabled" class="pill neg">{{ t('Turned off') }}</span>
@@ -316,5 +320,7 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
 </template>
 
 <style scoped>
+/* a leading space in the template is trimmed by the compiler, so the gap is a margin */
+.you { margin-left: 4px; }
 .message-box { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); user-select: all; overflow-wrap: anywhere; }
 </style>

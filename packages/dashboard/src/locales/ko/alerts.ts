@@ -267,4 +267,5 @@ export default {
   "Only an admin can change this. Admins: {names}.": "관리자만 변경할 수 있습니다. 관리자: {names}.",
   "Also email the owner of the automated app": "자동화 앱의 소유자에게도 이메일 보내기",
   "Optional. Shown in the email subject.": "선택 사항입니다. 이메일 제목에 표시됩니다.",
+  "These block calls but send no email. They cannot be changed. To replace one, add a spending limit that emails, then revoke the key and make a new one.": "이 한도는 호출을 차단하지만 이메일은 보내지 않습니다. 이 한도는 바꿀 수 없습니다. 다른 한도로 대신하려면 이메일을 보내는 지출 한도를 추가한 다음, 키를 폐기하고 새 키를 만드세요.",
 } satisfies Record<string, string>
