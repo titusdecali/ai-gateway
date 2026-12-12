@@ -523,6 +523,20 @@ export function chartMatchesFacts(chart: AskChart, factsJson: string): boolean {
   return chart.series.every((s) => s.values.every((v) => known.has(round(v, 2))))
 }
 
+/** How many known names a "not found" answer lists. */
+const KNOWN_NAMES_SHOWN = 5
+const KIND_WORD: Record<Language, Record<FilterKind, [string, string]>> = {
+  en: { app: ['app', 'apps'], caller: ['caller', 'callers'], owner: ['person', 'people'], model: ['model', 'models'], provider: ['provider', 'providers'] },
+  ko: { app: ['앱', '앱'], caller: ['호출자', '호출자'], owner: ['사람', '사람'], model: ['모델', '모델'], provider: ['공급자', '공급자'] },
+}
+export function notFoundLine(kind: FilterKind, value: string, known: string[], language: Language): string {
+  const [one, many] = KIND_WORD[language][kind]
+  if (language === 'ko') {
+    return `이 기간에 호출이 있는 ${one} 중 "${value}"(이)라는 이름은 없습니다.` + (known.length ? ` 알려진 ${many}: ${known.join(', ')}.` : '')
+  }
+  return `No ${one} named "${value}" has calls in this range.` + (known.length ? ` Known ${many}: ${known.join(', ')}.` : '')
+}
+
 export async function askQuestion(deps: Deps, user: UserRow, chat: ChatMessage[], language: Language = 'en'): Promise<AskAnswer> {
   const recent = chat.slice(-MAX_CHAT_MESSAGES)
   const people = await names(deps)
@@ -541,6 +555,15 @@ export async function askQuestion(deps: Deps, user: UserRow, chat: ChatMessage[]
     ? await filterValues(deps.db, now, plan.from) : recentValues
   const matched = matchFilter(plan.filter, values, people)
   const unmatchedKinds = Object.keys(matched.unmatched) as FilterKind[]
+  // A name that matches nothing gets a fixed answer, with no numbers and no second call: numbers for
+  // the rest of the gateway would read as the numbers for that name.
+  if (unmatchedKinds.length > 0) {
+    const text = unmatchedKinds.map((k) => notFoundLine(k, String(matched.unmatched[k]), namesOf(k, values, people).slice(0, KNOWN_NAMES_SHOWN), language)).join('\n')
+    return {
+      text, chart: null, model: planned.model, costUsd: round(planned.costUsd, 8), range: daysOf(plan, now),
+      plan: { groupBy: plan.groupBy, metric: plan.metric, filter: matched.shown, unmatched: matched.unmatched, fallback: plan.fallback },
+    }
+  }
 
   const f: ReportFilter = {
     from: plan.from, to: plan.to, flagged: false,

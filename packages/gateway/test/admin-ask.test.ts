@@ -170,17 +170,16 @@ test('the answer says what the plan counted, and a plan that failed says so', as
   expect(((await (await c2.post('/insights/ask', question('Spend this week?'))).json()) as any).plan.fallback).toBe(true)
 })
 
-test('a filter value that matches no name is left out, and the answer model is told it does not exist', async () => {
-  const p = provider(plan({ filter: { app: 'bakery', model: 'claude-haiku-5.5' } }), 'No app named bakery.')
+test('a filter value that matches no name gets a fixed answer, with no numbers, no chart and no second call', async () => {
+  const p = provider(plan({ groupBy: 'day', filter: { app: 'bakery', model: 'claude-haiku-5.5' } }), 'Bakery spend by day\n```chart {"type":"bar","title":"Bakery","unit":"usd","labels":["a"],"series":[{"name":"s","values":[4.25]}]}```')
   const { c } = await setup(p)
   const body = (await (await c.post('/insights/ask', question('What did bakery spend?'))).json()) as any
   expect(body.plan).toMatchObject({ filter: { model: 'openrouter/anthropic/claude-haiku-5.5' }, unmatched: { app: 'bakery' } })
-  const system = p.sent[1].messages[0].content as string
-  expect(system).toContain('"unmatched":{"app":"bakery"}')
-  expect(system).toContain('"knownNames":{"app":["billing.invoice-summary","support.chat"]}')
-  // The totals are the whole range, not a false $0 for an app that does not exist.
-  expect(system).toContain('"spendUsd":4.25')
-  expect(system).toContain('When the plan has "unmatched"')
+  expect(body.text).toBe('No app named "bakery" has calls in this range. Known apps: billing.invoice-summary, support.chat.')
+  expect(body.chart).toBeNull()
+  expect(body.text).not.toContain('$')
+  // Only the plan call was made.
+  expect(p.sent).toHaveLength(1)
 })
 
 test('matching ignores case, reads people by name, and a model by the end of its id', () => {
