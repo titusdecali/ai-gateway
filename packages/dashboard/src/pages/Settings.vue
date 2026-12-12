@@ -177,7 +177,7 @@ function onInsightModel(value: string) {
 // The sentence is translated whole, then split where the app name goes, so the name can be set in the mono face.
 const NAME_MARK = '\u0000'
 const insightsText = computed(() => {
-  const parts = t('The Generate report button on the Overview page, and the Ask button on every page. Each answer is a paid AI call, logged under {namespace}. It sends usage numbers and names (apps, people, automated apps, models) to the model\'s provider. It never sends prompt or answer text.', { namespace: NAME_MARK }).split(NAME_MARK)
+  const parts = t('The Generate report button on the Overview page, and the Ask button on every page. Each answer is a paid AI call, logged under {namespace}. It sends usage numbers and names (apps, people, key names, models) to the model\'s provider. It never sends prompt or answer text.', { namespace: NAME_MARK }).split(NAME_MARK)
   return [parts[0] ?? '', parts.slice(1).join('')]
 })
 

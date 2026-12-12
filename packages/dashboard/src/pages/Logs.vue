@@ -163,7 +163,7 @@ function actorText(r: LogListRow): string {
 
 function ownerText(r: LogListRow): string | null {
   const owner = name(r.owner_id)
-  return owner ? t('{owner}\'s automated app', { owner }) : null
+  return owner ? t('owned by {owner}', { owner }) : null
 }
 
 function tokensText(r: LogListRow): string {

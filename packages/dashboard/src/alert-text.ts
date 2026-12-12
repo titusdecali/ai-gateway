@@ -109,7 +109,7 @@ function listText(items: string[]): string {
 /** Who gets the email: the listed addresses, then the owner when "notify owner" is on. */
 export function recipientsText(input: Pick<SentenceInput, 'recipients' | 'notifyOwner' | 'scopeType'>): string {
   const who = input.recipients.map((r) => r.trim()).filter(Boolean)
-  if (input.notifyOwner) who.push(input.scopeType === 'actor' ? t("the automated app's owner") : t('the owner'))
+  if (input.notifyOwner) who.push(input.scopeType === 'actor' ? t("the key's owner") : t('the owner'))
   return who.length === 0 ? t('no one yet') : listText(who)
 }
 

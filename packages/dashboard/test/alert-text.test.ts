@@ -56,7 +56,7 @@ describe('alertSentence', () => {
 
   it('names every recipient, then the owner', () => {
     expect(alertSentence({ ...base, recipients: ['a@x.io', 'b@x.io'], notifyOwner: true }))
-      .toBe("Email a@x.io, b@x.io and the automated app's owner when any caller passes $50 in a day.")
+      .toBe("Email a@x.io, b@x.io and the key's owner when any caller passes $50 in a day.")
     expect(alertSentence({ ...base, scopeType: 'owner', recipients: [], notifyOwner: true }))
       .toBe('Email the owner when any owner passes $50 in a day.')
     expect(alertSentence({ ...base, recipients: ['a@x.io', 'b@x.io', 'c@x.io', 'd@x.io'] }))

@@ -167,7 +167,7 @@ export default {
   "Reports written by a model come from the \"Generate report\" button on this page. Each report is a paid call, so it is counted here like an app.": "모델이 작성하는 리포트는 이 페이지의 \"리포트 생성\" 버튼에서 나옵니다. 리포트마다 비용이 드는 호출이라 앱처럼 여기에 집계됩니다.",
   "No spending limit.": "지출 한도가 없습니다.",
   "Set one": "설정하기",
-  "{owner}'s automated app": "{owner}의 자동화 앱",
+  "owned by {owner}": "소유자: {owner}",
   "Hide failures and providers": "실패와 제공업체 숨기기",
   "Show failures and providers": "실패와 제공업체 보기",
   "All answered calls": "응답한 모든 호출",

@@ -50,7 +50,7 @@ const limitLink = computed(() => ({ path: '/alerts', query: { rule: 'new', kind:
   <GwPanel :open="token !== null" :title="token?.label ?? ''" :description="token ? who : ''" @close="onClose">
     <template v-if="token">
       <dl class="facts">
-        <div><dt>{{ t('Kind') }}</dt><dd>{{ token.actor_type === 'human' ? t('A person') : t('An automated app') }}</dd></div>
+        <div><dt>{{ t('Kind') }}</dt><dd>{{ token.actor_type === 'human' ? t('A person') : t('An app or feature') }}</dd></div>
         <div><dt>{{ t('Apps') }}</dt><dd>{{ namespaceListText(token.allowed_namespaces) }}</dd></div>
         <div><dt>{{ t('Model choices') }}</dt><dd>{{ token.allowed_tiers ? token.allowed_tiers.map(tierName).join(', ') : t('All model choices') }}</dd></div>
         <div><dt>{{ t('Models') }}</dt><dd>{{ token.allowed_models ? token.allowed_models.join(', ') : t('Any the model choices use') }}</dd></div>

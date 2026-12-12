@@ -61,8 +61,8 @@ const who = computed(() => {
   if (!r) return { actor: DASH, owner: DASH as string | null }
   const actor = actorName(r.actor_id, props.people) ?? DASH
   const owner = actorName(r.owner_id, props.people)
-  if (r.actor_type === 'agent' && owner) return { actor: t('{name}, {owner}\'s automated app', { name: actor, owner }), owner: null }
-  return { actor: r.actor_type === 'agent' ? t('{name} (automated app)', { name: actor }) : actor, owner: owner ?? DASH }
+  if (r.actor_type === 'agent' && owner) return { actor: t('{name}, owned by {owner}', { name: actor, owner }), owner: null }
+  return { actor: r.actor_type === 'agent' ? t('{name} (app or feature)', { name: actor }) : actor, owner: owner ?? DASH }
 })
 
 const hits = computed(() => (row.value?.rule_hits ?? []).map((h) => ({

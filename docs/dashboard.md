@@ -11,7 +11,7 @@ The Overview page answers "what did we spend, and where did it go?" for one date
 - **Highlights.** Boxed cells name the largest changes, for example an error rate that went up, or one model that takes most of the spend. A cell appears only when there is something to say. With no limit on total spend, a line under Spend links to set one.
 - **Usage over time.** A line of spend or calls per day (or per hour on a short range). A dashed line shows the previous range.
 - **By app.** One line per app, or bars side by side per day. The chart names the eight apps with the most spend. The rest are added up as "N more apps".
-- **Rank lists.** Apps, callers (people and automated apps, with the app's owner), and models, by spend.
+- **Rank lists.** Apps, callers (people, and apps or features with their owner), and models, by spend.
 
 Filters are stored in the address, so a link to the page shows the same view.
 
@@ -28,7 +28,7 @@ Both are **off by default.** An admin turns on **Reports and Ask** in **Settings
 What to know before you turn it on:
 
 - **It costs money.** Each question is two model calls: one reads the question, one answers. A report is one call. Each call is logged under the app `gateway.insights`, with the person who asked as the caller. A spending limit on the whole gateway, or on `gateway.insights`, pauses Ask and reports too.
-- **It sends data to a provider.** The gateway sends usage numbers and names to the model's provider: apps, people, automated apps, models, spend, and counts. It sends no prompt or answer text. The gateway does not hold any.
+- **It sends data to a provider.** The gateway sends usage numbers and names to the model's provider: apps, people, key names, models, spend, and counts. It sends no prompt or answer text. The gateway does not hold any.
 - **A model wrote it.** A sentence can state a wrong figure. A chart for a breakdown is drawn from the gateway's own numbers. Check a figure before you act on it.
 - **Limits.** Each person may make 60 model calls an hour (30 questions). A question is at most 2,000 characters. Viewers and admins may ask. Engineers do not see Ask. Only an admin may turn it on or off.
 - **Nothing is kept.** The conversation lasts while the dashboard is open. "New chat" or signing out clears it. The log keeps only the usual row for each call.

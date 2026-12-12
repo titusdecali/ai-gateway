@@ -267,7 +267,7 @@ const reportsNote = computed(() => (namespaceRows.value.some((r) => r.key === IN
 // only admins can read; anyone else sees the row without it.
 const actorRows = computed<RankRow[]>(() => (data.value?.topActors ?? []).map((r) => {
   const owner = agentOwners.value.get(r.actor)
-  const sub = owner === undefined ? undefined : t('{owner}\'s automated app', { owner: actorName(owner, people.value) ?? owner })
+  const sub = owner === undefined ? undefined : t('owned by {owner}', { owner: actorName(owner, people.value) ?? owner })
   return { key: r.actor, label: actorName(r.actor, people.value) ?? r.actor, spend: r.spend, calls: r.calls, sub }
 }))
 const modelRows = computed<RankRow[]>(() => (data.value?.topModels ?? []).map((r) => ({ key: r.model, label: r.model, spend: r.spend, calls: r.calls })))

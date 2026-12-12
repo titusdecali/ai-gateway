@@ -221,16 +221,16 @@ function onClose() {
       <template v-if="isAdmin">
         <div class="segmented" role="group" :aria-label="t('Who the access key is for')">
           <button type="button" :aria-pressed="form.actorType === 'human'" @click="onActor('human')">{{ t('A person') }}</button>
-          <button type="button" :aria-pressed="form.actorType === 'agent'" @click="onActor('agent')">{{ t('An automated app') }}</button>
+          <button type="button" :aria-pressed="form.actorType === 'agent'" @click="onActor('agent')">{{ t('An app or feature') }}</button>
         </div>
         <GwField v-if="form.actorType === 'human'" v-slot="{ id }" :label="t('Person')" :hint="t('The calls are logged under this person.')" :error="errors.actorId">
           <GwSelect :id="id" v-model="form.actorId" :options="personOptions" :placeholder="t('Choose a person')" />
         </GwField>
         <template v-else>
-          <GwField v-slot="{ id, describedBy }" :label="t('Automated app name')" :hint="t('The part of your product that uses this key, such as support-chat. Its calls, spend and limits show under this name.')" :error="errors.actorId">
+          <GwField v-slot="{ id, describedBy }" :label="t('Name')" :hint="t('Such as support-chat or invoice-reader. Calls, spend and limits show under it.')" :error="errors.actorId">
             <input :id="id" v-model="form.actorId" class="input" autocomplete="off" maxlength="200" :aria-describedby="describedBy">
           </GwField>
-          <GwField v-slot="{ id }" :label="t('Owner')" :hint="t('The person who answers for this automated app.')" :error="errors.ownerId">
+          <GwField v-slot="{ id }" :label="t('Owner')" :hint="t('Who answers for it.')" :error="errors.ownerId">
             <GwSelect :id="id" :model-value="form.ownerId" :options="personOptions" :placeholder="t('Choose the owner')" @update:model-value="onOwner" />
           </GwField>
         </template>

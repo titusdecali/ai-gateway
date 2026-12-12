@@ -9,7 +9,7 @@ You install it once, in your own Cloudflare account or on any server. It takes a
 ## Who it is for
 
 - **The owner or consultant** who sets it up for a business, and sets spending limits and alerts.
-- **Developers and automated apps** that call it. Each one gets its own access key and never sees the provider key.
+- **Developers, apps and features** that call it. Each one gets its own access key and never sees the provider key.
 - **Finance or managers** who read the dashboard and get the alert emails.
 
 ## Set it up in five minutes (Cloudflare)

@@ -386,7 +386,7 @@ const scopeOptions = computed<GwOption[]>(() => [
   { value: 'all', label: t('The whole gateway') },
   { value: 'namespace', label: t('App') },
   { value: 'actor', label: t('Caller'), hint: t("A person or an app's access key.") },
-  { value: 'owner', label: t('Owner'), hint: t('the automated apps a person owns') },
+  { value: 'owner', label: t('Owner'), hint: t('the apps and features a person owns') },
   { value: 'provider', label: t('Provider') },
   { value: 'model', label: t('Model') },
 ])
@@ -723,7 +723,7 @@ function onRetryUnusual() { void loadUnusual() }
             <h2>{{ t('How it works') }}</h2>
             <ul>
               <li>{{ t('Each app and each caller is compared with its own spend in the same hour on each of the last four weeks.') }}</li>
-              <li>{{ t("The email goes to every admin, and to an automated app's owner when the caller is an automated app.") }}</li>
+              <li>{{ t("The email goes to every admin, and to the key's owner when the caller is an app or feature.") }}</li>
               <li>{{ t('A new app or caller needs two weeks of its own history first, so it gets no unusual-usage alert for about two weeks.') }}</li>
               <li>{{ t('When past weeks were flat, any rise above the floor alerts.') }}</li>
             </ul>
@@ -842,7 +842,7 @@ function onRetryUnusual() { void loadUnusual() }
           </GwField>
           <label v-if="ownerScope" class="check">
             <input v-model="form.notifyOwner" type="checkbox" />
-            <span>{{ t('Also email the owner of the automated app') }}</span>
+            <span>{{ t("Also email the key's owner") }}</span>
           </label>
           <GwField :label="t('Name')" :hint="t('Optional. Shown in the email subject.')">
             <template #default="{ id, describedBy }">

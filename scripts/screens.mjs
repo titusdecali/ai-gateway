@@ -159,12 +159,12 @@ if (ONLY === 'all' || ONLY === 'pages') {
     await page.goto(`${BASE}${path}`)
     await shoot(page, `page-${name}`)
   }
-  // The New access key panel: the key map, an automated app, and a new app made in place.
+  // The New access key panel: the key map, an app or feature, and a new app made in place.
   await page.goto(`${BASE}/admin/access?tab=tokens`)
   await page.waitForLoadState('networkidle')
   await page.getByRole('button', { name: 'New access key' }).first().click()
-  await page.getByRole('button', { name: 'An automated app' }).click()
-  await page.getByLabel('Automated app name').fill('support-chat')
+  await page.getByRole('button', { name: 'An app or feature' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('support-chat')
   await page.getByRole('button', { name: '+ New app' }).click()
   await page.getByLabel('Short name for the new app').fill('support.voice')
   await page.getByRole('button', { name: 'Add app' }).click()
