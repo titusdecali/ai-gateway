@@ -51,7 +51,7 @@ test('first breach sends one email with the rule, numbers, scope, tops, and link
   expect(m.subject).toBe('[AI Gateway] Daily spend: all usage passed $10.00 per day')
   for (const part of ['Daily spend', '$15.00', '$10.00', 'billing.invoices', 'support.chat', 'bot-a', 'bot-b']) expect(m.text).toContain(part)
   const ws = windowStart(deps.now(), 'day')
-  expect(m.text).toContain(`https://gw.example.com/admin/logs?from=${ws}&to=${deps.now()}`)
+  expect(m.text).toContain(`https://gw.example.com/admin/logs?from=${ws}`)
   const [e] = await events(deps)
   expect(e).toMatchObject({ kind: 'breach', value: 15, threshold: 10, emailed: 1, email_error: null })
 })
@@ -201,8 +201,21 @@ test('a cap rule breach email says new calls are blocked', async () => {
   await createAlertRule(deps.db, rule({ kind: 'cap' }), T0)
   await spend(deps, 15)
   await evaluateRules(deps, FROM)
-  expect(mail.sent[0]!.text).toContain('New calls in this scope are blocked until the window resets or an admin raises the spending limit.')
-  expect(mail.sent[0]!.html).toContain('New calls in this scope are blocked until the window resets or an admin raises the spending limit.')
+  expect(mail.sent[0]!.text).toContain('New calls from all usage are blocked until this day ends (UTC), or until an admin raises the spending limit.')
+  expect(mail.sent[0]!.html).toContain('New calls from all usage are blocked until this day ends (UTC), or until an admin raises the spending limit.')
+})
+
+test('a cap breach email has no &to in dashboard link, a change-limit link, and new window text', async () => {
+  const { deps, mail } = await setup()
+  const id = await createAlertRule(deps.db, rule({ kind: 'cap' }), T0)
+  await spend(deps, 15)
+  await evaluateRules(deps, FROM)
+  const m = mail.sent[0]!
+  expect(m.text).not.toContain('&to=')
+  expect(m.text).not.toContain('window')
+  expect(m.text).not.toContain('scope')
+  expect(m.text).toContain('Change this spending limit: https://gw.example.com/admin/alerts?rule=' + id)
+  expect(m.text).toContain('Counted since ')
 })
 
 test('an alert rule breach email has no blocked sentence', async () => {
@@ -444,7 +457,7 @@ test('the link holds the scope and the window', async () => {
   await spend(deps, 15, { actor_id: 'bot a' })
   await evaluateRules(deps, FROM)
   const ws = windowStart(deps.now(), 'day')
-  expect(mail.sent[0]!.text).toContain(`/admin/logs?from=${ws}&to=${deps.now()}&actor=bot%20a`)
+  expect(mail.sent[0]!.text).toContain(`/admin/logs?from=${ws}&actor=bot%20a`)
 })
 
 test('no link when publicUrl is null; a trailing slash is not doubled', () => {
@@ -453,7 +466,7 @@ test('no link when publicUrl is null; a trailing slash is not doubled', () => {
     scopeType: 'actor' as const, scopeValue: 'x', windowStart: 0, now: 5, topNamespaces: [], topActors: [],
   }
   expect(alertEmail(facts, null).text).not.toContain('/admin/logs')
-  expect(alertEmail(facts, 'https://gw.example.com/').text).toContain('https://gw.example.com/admin/logs?from=0&to=5&actor=x')
+  expect(alertEmail(facts, 'https://gw.example.com/').text).toContain('https://gw.example.com/admin/logs?from=0&actor=x')
 })
 
 test('calls metric text has no dollar sign', async () => {

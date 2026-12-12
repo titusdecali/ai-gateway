@@ -5,6 +5,8 @@ export interface AlertFacts {
   /** A cap blocks new calls; a plain alert only tells. */
   ruleKind?: 'alert' | 'cap'
   ruleName: string
+  /** The rule's id, for the link that opens the rule. */
+  ruleId?: string
   metric: Metric
   window: TimeWindow
   value: number
@@ -57,10 +59,18 @@ function link(a: AlertFacts, publicUrl: string | null): string | null {
   let base = publicUrl
   while (base.endsWith('/')) base = base.slice(0, -1)
   const scope = a.scopeType === 'all' || a.scopeValue === null ? '' : `&${a.scopeType}=${encodeURIComponent(a.scopeValue)}`
-  return `${base}/admin/logs?from=${a.windowStart}&to=${a.now}${scope}`
+  // A breach link has no end, so it also lists the calls that were blocked after the check.
+  const to = a.kind === 'recovery' ? `&to=${a.now}` : ''
+  return `${base}/admin/logs?from=${a.windowStart}${to}${scope}`
 }
 
-const CAP_NOTE = 'New calls in this scope are blocked until the window resets or an admin raises the spending limit.'
+function capNote(scope: string, window: TimeWindow): string {
+  return `New calls from ${scope} are blocked until this ${window} ends (UTC), or until an admin raises the spending limit.`
+}
+
+function utc(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+}
 
 export function alertEmail(a: AlertFacts, publicUrl: string | null): { subject: string; text: string; html: string } {
   const scope = forReading(scopeText(a.scopeType, a.scopeValue))
@@ -79,26 +89,35 @@ export function alertEmail(a: AlertFacts, publicUrl: string | null): { subject: 
     { title: 'Top callers', rows: a.topActors },
   ]
   const url = link(a, publicUrl)
-  const since = new Date(a.windowStart).toISOString()
-  const windowLine = a.windowEnded
-    ? `Window: the ${a.window} (UTC) from ${since} to ${new Date(a.now).toISOString()}.`
-    : `Window: this ${a.window} (UTC), since ${since}.`
+  const blockedNote = a.kind === 'breach' && a.ruleKind === 'cap' ? capNote(scope, a.window) : null
+  const since = a.windowEnded ? utc(a.windowStart) + ' to ' + utc(a.now) : utc(a.windowStart)
+  const windowText = a.windowEnded
+    ? `Counted from ${since}.`
+    : `Counted since ${since}.`
 
-  const blocked = a.kind === 'breach' && a.ruleKind === 'cap' ? CAP_NOTE : null
+  let changeLink: { text: string; url: string } | null = null
+  if (publicUrl && a.ruleId) {
+    let base = publicUrl
+    while (base.endsWith('/')) base = base.slice(0, -1)
+    changeLink = { text: `Change this ${a.ruleKind === 'cap' ? 'spending limit' : 'alert'}`, url: `${base}/admin/alerts?rule=${encodeURIComponent(a.ruleId)}` }
+  }
+
   const text = [
     headline,
-    ...(blocked ? [blocked] : []),
-    windowLine,
+    ...(blockedNote ? [blockedNote] : []),
+    windowText,
     ...sections.flatMap((s) => ['', `${s.title}:`, ...(s.rows.length ? s.rows.map((r) => `- ${row(r)}`) : ['- none'])]),
     ...(url ? ['', `Open in the dashboard: ${url}`] : []),
+    ...(changeLink ? ['', `${changeLink.text}: ${changeLink.url}`] : []),
   ].join('\n')
 
   const html = [
     `<p>${escapeHtml(headline)}</p>`,
-    ...(blocked ? [`<p>${escapeHtml(blocked)}</p>`] : []),
-    `<p>${escapeHtml(windowLine)}</p>`,
+    ...(blockedNote ? [`<p>${escapeHtml(blockedNote)}</p>`] : []),
+    `<p>${escapeHtml(windowText)}</p>`,
     ...sections.map((s) => `<h3>${s.title}</h3><ul>${s.rows.length ? s.rows.map((r) => `<li>${escapeHtml(row(r))}</li>`).join('') : '<li>none</li>'}</ul>`),
     ...(url ? [`<p><a href="${escapeHtml(url)}">Open in the dashboard</a></p>`] : []),
+    ...(changeLink ? [`<p><a href="${escapeHtml(changeLink.url)}">${escapeHtml(changeLink.text)}</a></p>`] : []),
   ].join('\n')
 
   return { subject, text, html }
@@ -124,8 +143,8 @@ export function summaryEmail(f: SummaryFacts): { subject: string; text: string; 
     ? `[AI Gateway] ${f.ruleName}: ${n} more passed the limit`
     : `[AI Gateway] Cleared: ${f.ruleName}: ${n} more cleared`
   const headline = f.kind === 'breach'
-    ? `Rule "${f.ruleName}": ${n} more ${n === 1 ? 'scope' : 'scopes'} passed the limit of ${amount(f.metric, f.threshold)} per ${f.window}. They are listed here instead of one email each.`
-    : `Rule "${f.ruleName}": ${n} more ${n === 1 ? 'scope' : 'scopes'} cleared. They are listed here instead of one email each.`
+    ? `Rule "${f.ruleName}": ${n} more ${n === 1 ? 'app or caller' : 'apps or callers'} passed the limit of ${amount(f.metric, f.threshold)} per ${f.window}. They are listed here instead of one email each.`
+    : `Rule "${f.ruleName}": ${n} more ${n === 1 ? 'app or caller' : 'apps or callers'} cleared. They are listed here instead of one email each.`
   const lines = f.items.slice(0, SUMMARY_MAX_LINES).map((i) => `${forReading(i.scope)}: ${amount(f.metric, i.value)}`)
   const more = n > SUMMARY_MAX_LINES ? `and ${n - SUMMARY_MAX_LINES} more` : null
   const text = [headline, '', ...lines.map((l) => `- ${l}`), ...(more ? [more] : [])].join('\n')

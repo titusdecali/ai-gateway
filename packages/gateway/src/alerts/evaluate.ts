@@ -240,7 +240,7 @@ async function notify(c: Ctx, kind: 'breach' | 'recovery', restore: number | nul
     const exact = rule.scope_type === 'namespace' && rule.scope_value === '*'
     const scope: Scope = rule.scope_type === 'all' ? { type: 'all', value: null } : { type: rule.scope_type, value: c.scopeValue, ...(exact ? { exact: true as const } : {}) }
     const facts: AlertFacts = {
-      kind, ruleKind: rule.kind, ruleName: rule.name, metric: rule.metric, window: rule.time_window, value: c.value, threshold: rule.threshold,
+      kind, ruleKind: rule.kind, ruleId: rule.id, ruleName: rule.name, metric: rule.metric, window: rule.time_window, value: c.value, threshold: rule.threshold,
       scopeType: rule.scope_type, scopeValue: c.scopeValue, windowStart: c.ws, now: c.windowEnded ? end : now, windowEnded: c.windowEnded,
       topNamespaces: await topBy(db, scope, 'namespace', c.ws, end, TOP_COUNT, rule.metric),
       topActors: await topBy(db, scope, 'actor_id', c.ws, end, TOP_COUNT, rule.metric),
