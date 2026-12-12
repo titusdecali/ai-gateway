@@ -149,13 +149,26 @@ const OPENAI_PASSTHROUGH = [
   'presence_penalty', 'frequency_penalty', 'logit_bias', 'logprobs', 'top_logprobs', 'user', 'reasoning_effort',
 ] as const
 
-export function parseOpenAI(body: unknown, header: (name: string) => string | undefined): RunRequest {
+/** The app and the model choice a key implies: set only when the key allows exactly one of them. */
+export function openAIDefaults(token: { allowedNamespaces: string[]; allowedTiers: string[] | null; allowedModels: string[] | null }): { namespace?: string; tier?: string } {
+  const ns = token.allowedNamespaces.length === 1 && !token.allowedNamespaces[0]!.includes('*') ? token.allowedNamespaces[0] : undefined
+  const tiers = token.allowedTiers ?? []
+  const tier = (tiers.length === 1 && token.allowedModels === null) ? tiers[0] : undefined
+  const out: { namespace?: string; tier?: string } = {}
+  if (ns !== undefined) out.namespace = ns
+  if (tier !== undefined) out.tier = tier
+  return out
+}
+
+export function parseOpenAI(body: unknown, header: (name: string) => string | undefined, defaults: { namespace?: string; tier?: string } = {}): RunRequest {
   if (!isObject(body)) throw fail('envelope_invalid', 'The body is not a JSON object.', 'Send an OpenAI chat completions body.')
-  const namespace = checkNamespace(header('X-GW-Namespace'))
-  const tierHeader = header('X-GW-Tier')
-  // A tier header wins. SDKs always send some model name, so the model field is ignored when a tier is set.
-  const { tier, model } = tierHeader ? checkTierOrModel(tierHeader, null) : checkTierOrModel(null, body.model)
-  const requestId = checkRequestId(header('X-GW-Request-Id'))
+  // Apps that only know an OpenAI key and address send none of the X-GW headers, so the key's own limits fill them in.
+  const namespace = checkNamespace(header('X-GW-Namespace') || defaults.namespace)
+  // A tier wins over the model. SDKs always send some model name, so the model field is ignored when a tier is set.
+  const tierName = header('X-GW-Tier') || defaults.tier
+  const { tier, model } = tierName ? checkTierOrModel(tierName, null) : checkTierOrModel(null, body.model)
+  const requestIdHeader = header('X-GW-Request-Id')
+  const requestId = requestIdHeader ? checkRequestId(requestIdHeader) : `auto-${crypto.randomUUID()}`
   const passthrough: Record<string, unknown> = {}
   for (const k of OPENAI_PASSTHROUGH) if (Object.hasOwn(body, k)) passthrough[k] = body[k]
   return {

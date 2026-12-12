@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { GatewayError } from '../src/errors'
-import { parseNative, parseOpenAI } from '../src/envelope'
+import { openAIDefaults, parseNative, parseOpenAI } from '../src/envelope'
 
 const ok = {
   envelope_version: '1', namespace: 'billing.invoice-summary', tier: 'fast-cheap', model: null,
@@ -88,7 +88,10 @@ describe('parseOpenAI', () => {
     expect(r).toMatchObject({ tier: null, model: 'openrouter/anthropic/claude-haiku-5.5' })
   })
   test('missing namespace header', () => { expect(code(() => parseOpenAI(body, h({ 'x-gw-request-id': 'r' })))).toBe('namespace_missing') })
-  test('missing request id header', () => { expect(code(() => parseOpenAI(body, h({ 'x-gw-namespace': 'billing.x' })))).toBe('envelope_invalid') })
+  test('no request id header auto-generates', () => {
+    const r = parseOpenAI(body, h({ 'x-gw-namespace': 'billing.x' }))
+    expect(r.requestId).toMatch(/^auto-/)
+  })
   test('unknown tier header', () => { expect(code(() => parseOpenAI(body, h({ 'x-gw-namespace': 'billing.x', 'x-gw-request-id': 'r', 'x-gw-tier': 'zzz' })))).toBe('tier_unknown') })
   test('missing message content key is rejected', () => {
     const b = { ...body, messages: [{ role: 'user' }] }
@@ -110,6 +113,75 @@ describe('parseOpenAI', () => {
   test('empty purpose header gives null', () => {
     const r = parseOpenAI(body, h({ 'x-gw-namespace': 'billing.x', 'x-gw-request-id': 'r', 'x-gw-purpose': '' }))
     expect(r.purpose).toBeNull()
+  })
+})
+
+describe('parseOpenAI with defaults (openAIDefaults)', () => {
+  const oaBody = { model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'hi' }], max_tokens: 50 }
+  const emptyHeader = (_n: string) => undefined
+
+  test('no headers and defaults with namespace gives that namespace and auto request id', () => {
+    const r = parseOpenAI(oaBody, emptyHeader, { namespace: 'bakery.orders' })
+    expect(r.namespace).toBe('bakery.orders')
+    expect(r.requestId).toMatch(/^auto-/)
+  })
+
+  test('no headers and no defaults still throws namespace_missing', () => {
+    const code = () => { try { parseOpenAI(oaBody, emptyHeader) } catch (e) { return (e as GatewayError).code } }
+    expect(code()).toBe('namespace_missing')
+  })
+
+  test('defaults tier overrides body.model when no tier header', () => {
+    const r = parseOpenAI({ ...oaBody, model: 'gpt-4o-mini' }, emptyHeader, { namespace: 'a', tier: 'cheapest' })
+    expect(r.tier).toBe('cheapest')
+    expect(r.model).toBeNull()
+  })
+
+  test('header request id absent or empty uses auto id', () => {
+    const r1 = parseOpenAI(oaBody, (_n: string) => undefined as any, { namespace: 'a' })
+    expect(r1.requestId).toMatch(/^auto-/)
+    const r2 = parseOpenAI(oaBody, (n: string) => (n === 'X-GW-Request-Id' ? '' : undefined) as any, { namespace: 'a' })
+    expect(r2.requestId).toMatch(/^auto-/)
+  })
+
+  test('present request id header keeps checkRequestId', () => {
+    const r = parseOpenAI(oaBody, (n: string) => (n === 'X-GW-Request-Id' ? 'valid-id!' : undefined) as any, { namespace: 'a' })
+    expect(r.requestId).toBe('valid-id!')
+  })
+
+  test('present tier header overrides defaults.tier', () => {
+    const r = parseOpenAI(oaBody, (n: string) => ({ 'x-gw-tier': 'smartest' }[n.toLowerCase()] ?? undefined) as any, { namespace: 'a', tier: 'cheapest' })
+    expect(r.tier).toBe('smartest')
+  })
+})
+
+describe('openAIDefaults', () => {
+  const t = (ns: string[], tiers?: string[] | null, models?: string[] | null) => openAIDefaults({
+    allowedNamespaces: ns, allowedTiers: tiers ?? null, allowedModels: models ?? null,
+  })
+
+  test('one app without * gives the namespace', () => {
+    expect(t(['billing.orders'])).toEqual({ namespace: 'billing.orders' })
+  })
+
+  test("['*'] gives none", () => {
+    expect(t(['*'])).toEqual({})
+  })
+
+  test("['billing.*'] gives none", () => {
+    expect(t(['billing.*'])).toEqual({})
+  })
+
+  test('one tier with allowedModels null gives the tier', () => {
+    expect(t(['*'], ['cheapest'], null)).toEqual({ tier: 'cheapest' })
+  })
+
+  test('two tiers give none', () => {
+    expect(t(['*'], ['cheap', 'cheapest'], null)).toEqual({})
+  })
+
+  test('one tier with allowedModels set gives none', () => {
+    expect(t(['*'], ['cheapest'], ['gpt-4o'])).toEqual({})
   })
 })
 

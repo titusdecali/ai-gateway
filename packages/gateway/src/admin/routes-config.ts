@@ -16,6 +16,7 @@ import { testRules } from '../rules/run'
 import { RULE_ACTIONS, RULE_KINDS } from '../rules/types'
 import { GLOBAL_NAMESPACE, readThresholds, tierPlan, usableKeys, usableModels } from '../routing'
 import { getSetting, setSetting } from '../settings'
+import { measure, nextWindowStart, type Scope, windowStart } from '../spend'
 import { safeList, type AdminApp } from './app'
 import { readBody, requireRole } from './session'
 
@@ -212,7 +213,16 @@ export function configRoutes(deps: Deps, sources?: Record<string, CatalogSource>
     // a token, so nothing needs to be stripped for the lower roles.
     app.get('/alert-rules', viewer, async (c) => {
       const rows = await deps.db.selectFrom('alert_rules').selectAll().orderBy('created_at').orderBy('id').execute()
-      return c.json({ rules: rows.map(alertRuleOut) })
+      const now = deps.now()
+      // How far each rule is into its current day, hour or month, for the meter on the Alerts page.
+      // A '*' rule ("each one on its own") has no single figure.
+      const rules = await Promise.all(rows.map(async (r) => {
+        const scope: Scope | null = r.scope_type === 'all' ? { type: 'all', value: null }
+          : r.scope_value && r.scope_value !== '*' ? { type: r.scope_type, value: r.scope_value } : null
+        const current = scope ? await measure(deps.db, scope, r.metric, windowStart(now, r.time_window), nextWindowStart(now, r.time_window)) : null
+        return { ...alertRuleOut(r), current }
+      }))
+      return c.json({ rules })
     })
 
     app.post('/alert-rules', admin, async (c) => {

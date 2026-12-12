@@ -71,7 +71,7 @@ function scrub(text: string, apiKey: string): string {
   return out
 }
 
-export async function handleCall(deps: Deps, authorization: string | undefined, parse: () => RunRequest, shape: 'native' | 'openai'): Promise<Response> {
+export async function handleCall(deps: Deps, authorization: string | undefined, parse: (token: AuthedToken) => RunRequest, shape: 'native' | 'openai'): Promise<Response> {
   const log = newLogDraft(deps.now())
   let reserved: { tokenId: string; requestId: string } | null = null
   // True once any attempt may have been billed, or the request may have been sent. The id then stays used.
@@ -91,7 +91,7 @@ export async function handleCall(deps: Deps, authorization: string | undefined, 
     Object.assign(log, { token_id: token.id, actor_type: token.actorType, actor_id: token.actorId, owner_id: token.ownerId })
 
     // 2. What they ask for.
-    const req = parse()
+    const req = parse(token)
     Object.assign(log, { request_id: req.requestId, namespace: req.namespace, tier: req.tier, purpose: req.purpose, metadata: req.metadata })
 
     // 3. Is the namespace registered, and may this token use it and this tier.

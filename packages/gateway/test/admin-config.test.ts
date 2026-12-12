@@ -323,3 +323,30 @@ test('settings with no email and no oidc', async () => {
   expect(body).toMatchObject({ retentionDays: 100, email: { sender: null, works: false }, address: { value: null } })
   expect(body.sso.every((s: any) => !s.on)).toBe(true)
 })
+
+test('alert rules GET includes current spend for the rule window', async () => {
+  const { deps, admin } = await setup()
+  // Rule with scope 'all' and day window.
+  await admin.post('/alert-rules', { ...alertBody, name: 'all daily spend', scopeType: 'all', metric: 'spend', window: 'day' })
+  const now = deps.now()
+  const dayStart = Math.floor(now / 86_400_000) * 86_400_000
+  // Two call_logs rows today summing to 0.75.
+  await deps.db.insertInto('call_logs').values([
+    { id: 'cl1', time: dayStart + 1000, latency_ms: 1, status: 'ok', request_id: null, namespace: null, tier: null, purpose: null,
+      actor_type: null, actor_id: null, owner_id: null, token_id: null, provider: 'openrouter', provider_key_label: null,
+      model: 'openrouter/anthropic/claude-haiku-5.5', attempts: '[]', attempt_count: 1, rule_id: null, rule_hits: null,
+      input_tokens: 10, output_tokens: 20, cached_tokens: 0, cost_usd: 0.25, cost_source: 'computed', error_code: null, metadata: null, },
+    { id: 'cl2', time: dayStart + 2000, latency_ms: 1, status: 'ok', request_id: null, namespace: null, tier: null, purpose: null,
+      actor_type: null, actor_id: null, owner_id: null, token_id: null, provider: 'openrouter', provider_key_label: null,
+      model: 'openrouter/anthropic/claude-haiku-5.5', attempts: '[]', attempt_count: 1, rule_id: null, rule_hits: null,
+      input_tokens: 10, output_tokens: 20, cached_tokens: 0, cost_usd: 0.5, cost_source: 'computed', error_code: null, metadata: null, },
+  ]).execute()
+  const { rules } = await (await admin.get('/alert-rules')).json() as any
+  const rule = rules.find((r: any) => r.name === 'all daily spend')
+  expect(rule.current).toBe(0.75)
+  // A wildcard scope returns current null (no query).
+  await admin.post('/alert-rules', { ...alertBody, name: 'wildcard spend', scopeType: 'provider', scopeValue: '*', metric: 'spend', window: 'day' })
+  const allRules = await (await admin.get('/alert-rules')).json() as any
+  const wildcard = allRules.rules.find((r: any) => r.name === 'wildcard spend')
+  expect(wildcard.current).toBeNull()
+})

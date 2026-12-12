@@ -4,7 +4,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { createAdminApp, type AdminApp } from './admin/app'
 import { defaultAdminRoutes } from './admin/routes'
 import { mountDashboard, type Dashboard } from './admin/static'
-import { parseNative, parseOpenAI } from './envelope'
+import { openAIDefaults, parseNative, parseOpenAI } from './envelope'
 import { listModels, listTiers } from './discovery'
 import { describeError, errorBody, fail } from './errors'
 import { runJobs } from './jobs'
@@ -86,12 +86,12 @@ export function createApp(deps: Deps, options: AppOptions = {}): Hono {
   // envelope_invalid, inside handleCall, so the rejection is logged with the actor.
   app.post('/v1/run', limit, async (c) => {
     const body: unknown = await c.req.json().catch(() => undefined)
-    return handleCall(deps, c.req.header('authorization'), () => parseNative(body), 'native')
+    return handleCall(deps, c.req.header('authorization'), (_token) => parseNative(body), 'native')
   })
 
   app.post('/v1/chat/completions', limit, async (c) => {
     const body: unknown = await c.req.json().catch(() => undefined)
-    return handleCall(deps, c.req.header('authorization'), () => parseOpenAI(body, (name) => c.req.header(name)), 'openai')
+    return handleCall(deps, c.req.header('authorization'), (token) => parseOpenAI(body, (name) => c.req.header(name), openAIDefaults(token)), 'openai')
   })
 
   // Discovery: what may this token use. No AI call is made and no log row is written.

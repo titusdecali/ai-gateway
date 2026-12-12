@@ -185,9 +185,23 @@ test('signout deletes the session', async () => {
 test('/me returns the user and the grant', async () => {
   const { deps } = await setup()
   const c = await signedIn(deps)
-  expect(await (await c.get('/me')).json()).toEqual({ user: { id: 'u1', email: 'ada@example.com', name: 'Ada', role: 'admin' }, grant: null })
+  expect(await (await c.get('/me')).json()).toEqual({ user: { id: 'u1', email: 'ada@example.com', name: 'Ada', role: 'admin' }, grant: null, admins: [{ name: 'Ada', email: 'ada@example.com' }] })
   await deps.db.insertInto('user_grants').values({ user_id: 'u1', allowed_namespaces: '["billing.*"]', allowed_tiers: '["cheapest"]', max_ttl_hours: 8, updated_at: 1 }).execute()
   expect((await (await c.get('/me')).json() as any).grant).toEqual({ allowedNamespaces: ['billing.*'], allowedTiers: ['cheapest'], maxTtlHours: 8 })
+})
+
+test('the /me response lists active admins but not disabled ones', async () => {
+  const { deps } = await setup()
+  await addUser(deps, 'vic', 'viewer')
+  await signedIn(deps, 'vic@example.com')
+  await addUser(deps, 'carl', 'admin')
+  await addUser(deps, 'dan', 'admin')
+  await deps.db.updateTable('users').set({ disabled_at: 1 }).where('id', '=', 'dan').execute()
+  const viewer = await signedIn(deps, 'vic@example.com')
+  const body = await (await viewer.get('/me')).json() as any
+  expect(body.admins).toHaveLength(2)
+  expect(body.admins[0]).toEqual({ name: 'Ada', email: 'ada@example.com' })
+  expect(body.admins[1]).toEqual({ name: 'carl', email: 'carl@example.com' })
 })
 
 test('bad bodies are refused: unknown field, wrong type, not JSON', async () => {

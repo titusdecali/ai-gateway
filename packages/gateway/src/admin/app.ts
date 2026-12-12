@@ -161,11 +161,13 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
   app.get('/me', requireRole(deps, 'viewer'), async (c) => {
     const user = c.get('user')
     const grant = await deps.db.selectFrom('user_grants').selectAll().where('user_id', '=', user.id).executeTakeFirst()
+    const admins = await deps.db.selectFrom('users').select(['name', 'email']).where('role', '=', 'admin').where('disabled_at', 'is', null).orderBy('name').execute()
     return c.json({
       user: publicUser(user),
       grant: grant ? {
         allowedNamespaces: safeList(grant.allowed_namespaces), allowedTiers: grant.allowed_tiers === null ? null : safeList(grant.allowed_tiers), maxTtlHours: grant.max_ttl_hours,
       } : null,
+      admins: admins.map(({ name, email }) => ({ name, email })),
     })
   })
 
