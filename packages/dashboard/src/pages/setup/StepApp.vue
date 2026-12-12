@@ -8,6 +8,7 @@ import GwCopy from '../../components/GwCopy.vue'
 import GwField from '../../components/GwField.vue'
 import GwKeyReveal from '../../components/GwKeyReveal.vue'
 import { money } from '../../format'
+import { APP_NAME } from '../../token-form'
 import { snippets, type SnippetLang } from './snippets'
 import './setup.css'
 
@@ -34,8 +35,6 @@ const TEST_TIER = 'cheapest'
 function onNameFocus(e: FocusEvent) { (e.target as HTMLInputElement).select() }
 // Namespace names allow lowercase letters, digits and dashes. Longer names are cut here.
 const MAX_SLUG = 60
-// The same rule the gateway checks: 1 to 5 parts of lowercase letters, digits and dashes, joined by dots.
-const NAME = /^[a-z0-9-]+(\.[a-z0-9-]+){0,4}$/
 // A small first limit: enough for testing and light use, low enough that a runaway loop costs little.
 const DEFAULT_MONTHLY_LIMIT = '20'
 
@@ -139,7 +138,7 @@ async function onCreate() {
   }
   const ns = namespace.value ?? short.value
   if (!namespace.value) {
-    if (!NAME.test(ns)) { shortError.value = t('Use lowercase letters, digits and dashes, with up to 5 parts joined by dots, such as billing.invoices.'); return }
+    if (!APP_NAME.test(ns)) { shortError.value = t('Use lowercase letters, digits and dashes, with up to 5 parts joined by dots, such as billing.invoices.'); return }
     if (props.namespaces.some((n) => n.name === ns)) { shortError.value = t('An app with this short name exists. Choose another.'); return }
   }
   const cap = inSetup && !resumed ? readLimit() : { value: null }

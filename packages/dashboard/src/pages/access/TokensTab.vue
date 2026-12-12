@@ -156,6 +156,7 @@ const origin = typeof location === 'undefined' ? 'https://localhost:8787' : loca
 function onNew() { startApps.value = []; creating.value = true }
 function onNewClose() { creating.value = false }
 function onCreated() { void tokens.reload() }
+function onAppAdded() { void namespaces.reload() }
 function onSelect(row: Row) { open.value = row }
 function onDetailClose() { open.value = null }
 function onRevoked() { void tokens.reload() }
@@ -229,7 +230,7 @@ gw models</pre>
 
     <TokenPanel
       :open="creating" :ctx="ctx" :start-apps="startApps" :users="users.data.value?.items ?? []" :known-namespaces="knownNamespaces"
-      :grant="me.data.value?.grant ?? null" @close="onNewClose" @created="onCreated"
+      :grant="me.data.value?.grant ?? null" @close="onNewClose" @created="onCreated" @app-added="onAppAdded"
     />
     <TokenDetail :token="open" :who="open ? who(open) : ''" :caps-text="open ? caps(open) : ''" :no-limit="open ? capEntries(open).length === 0 : false" :can-set-limit="isAdmin" @close="onDetailClose" @revoked="onRevoked" />
   </section>

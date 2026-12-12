@@ -39,6 +39,9 @@ export type TokenRequest =
   | { ok: false; errors: Partial<Record<'label' | 'namespaces' | 'actorId' | 'ownerId' | 'tiers' | 'dailyCap' | 'monthlyCap', string>> }
 
 /** "a, b\nc" to ["a", "b", "c"]. No empty items, no repeats. */
+// The same app name rule the gateway checks: 1 to 5 parts of lowercase letters, digits and dashes, joined by dots.
+export const APP_NAME = /^[a-z0-9-]+(\.[a-z0-9-]+){0,4}$/
+
 export function parseList(text: string): string[] {
   return [...new Set(text.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean))]
 }
