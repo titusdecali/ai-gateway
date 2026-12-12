@@ -324,6 +324,33 @@ test('settings with no email and no oidc', async () => {
   expect(body.sso.every((s: any) => !s.on)).toBe(true)
 })
 
+test('alert rules GET returns keyLimits for active keys with caps, excluding revoked and no-cap', async () => {
+  const { deps, viewer } = await setup()
+  const now = deps.now()
+  // Active key with daily cap — should appear.
+  await deps.db.insertInto('gateway_tokens').values({
+    id: 'k1', token_hash: 'hash1', label: 'beta key', actor_type: 'human', actor_id: 'user-alpha', owner_id: null,
+    allowed_namespaces: '["*"]', allowed_tiers: null, allowed_models: null,
+    daily_cap_usd: 0.75, monthly_cap_usd: null, expires_at: now + 86_400_000, revoked_at: null, created_at: now - 1000,
+  }).execute()
+  // Revoked key with a cap — should not appear.
+  await deps.db.insertInto('gateway_tokens').values({
+    id: 'k2', token_hash: 'hash2', label: 'old key', actor_type: 'human', actor_id: 'user-beta', owner_id: null,
+    allowed_namespaces: '["*"]', allowed_tiers: null, allowed_models: null,
+    daily_cap_usd: 5, monthly_cap_usd: 100, expires_at: now + 86_400_000, revoked_at: now - 500, created_at: now - 2000,
+  }).execute()
+  // Active key with no cap — should not appear.
+  await deps.db.insertInto('gateway_tokens').values({
+    id: 'k3', token_hash: 'hash3', label: 'unlimited key', actor_type: 'human', actor_id: 'user-gamma', owner_id: null,
+    allowed_namespaces: '["*"]', allowed_tiers: null, allowed_models: null,
+    daily_cap_usd: null, monthly_cap_usd: null, expires_at: now + 86_400_000, revoked_at: null, created_at: now - 3000,
+  }).execute()
+  const { keyLimits } = await (await viewer.get('/alert-rules')).json() as any
+  expect(keyLimits).toHaveLength(1)
+  expect(keyLimits[0]).toMatchObject({ label: 'beta key', caller: 'user-alpha', dailyUsd: 0.75 })
+  expect(keyLimits[0].monthlyUsd).toBeNull()
+})
+
 test('alert rules GET includes current spend for the rule window', async () => {
   const { deps, admin } = await setup()
   // Rule with scope 'all' and day window.

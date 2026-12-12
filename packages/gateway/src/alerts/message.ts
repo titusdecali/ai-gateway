@@ -65,6 +65,7 @@ function link(a: AlertFacts, publicUrl: string | null): string | null {
 }
 
 function capNote(scope: string, window: TimeWindow): string {
+  if (scope === 'all usage') return `New calls through the gateway are blocked until this ${window} ends (UTC), or until an admin raises the spending limit.`
   return `New calls from ${scope} are blocked until this ${window} ends (UTC), or until an admin raises the spending limit.`
 }
 

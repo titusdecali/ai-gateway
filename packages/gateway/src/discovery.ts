@@ -50,15 +50,20 @@ export function listModels(deps: Deps, authorization: string | undefined): Promi
       models = [...reachable.values()]
     }
     models.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    // Apps that only have a model box can pick a model choice here.
+    const tiers = TIERS.filter((t) => token.allowedTiers === null || token.allowedTiers.includes(t))
     return json({
       object: 'list',
-      data: models.map((m) => ({
-        id: m.id, object: 'model', owned_by: m.provider, provider: m.provider, context_window: m.context_window,
-        input_price: m.input_price, output_price: m.output_price, cached_input_price: m.cached_input_price, is_free: m.is_free === 1,
-        modalities: modalities(m.modalities),
-        quality: m.quality, quality_source: m.quality_source, speed: m.speed, speed_source: m.speed_source,
-        can_pin: canPin,
-      })),
+      data: [
+        ...tiers.map((t) => ({ id: t, object: 'model', owned_by: 'gateway', is_tier: true })),
+        ...models.map((m) => ({
+          id: m.id, object: 'model', owned_by: m.provider, provider: m.provider, context_window: m.context_window,
+          input_price: m.input_price, output_price: m.output_price, cached_input_price: m.cached_input_price, is_free: m.is_free === 1,
+          modalities: modalities(m.modalities),
+          quality: m.quality, quality_source: m.quality_source, speed: m.speed, speed_source: m.speed_source,
+          can_pin: canPin, is_tier: false,
+        })),
+      ],
     })
   })
 }

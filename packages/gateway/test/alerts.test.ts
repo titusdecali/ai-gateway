@@ -201,8 +201,9 @@ test('a cap rule breach email says new calls are blocked', async () => {
   await createAlertRule(deps.db, rule({ kind: 'cap' }), T0)
   await spend(deps, 15)
   await evaluateRules(deps, FROM)
-  expect(mail.sent[0]!.text).toContain('New calls from all usage are blocked until this day ends (UTC), or until an admin raises the spending limit.')
-  expect(mail.sent[0]!.html).toContain('New calls from all usage are blocked until this day ends (UTC), or until an admin raises the spending limit.')
+  expect(mail.sent[0]!.text).toContain('New calls through the gateway are blocked until this day ends (UTC), or until an admin raises the spending limit.')
+  expect(mail.sent[0]!.html).toContain('New calls through the gateway are blocked until this day ends (UTC), or until an admin raises the spending limit.')
+  expect(mail.sent[0]!.text).not.toContain('from all usage')
 })
 
 test('a cap breach email has no &to in dashboard link, a change-limit link, and new window text', async () => {

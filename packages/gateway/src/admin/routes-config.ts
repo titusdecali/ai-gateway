@@ -222,7 +222,15 @@ export function configRoutes(deps: Deps, sources?: Record<string, CatalogSource>
         const current = scope ? await measure(deps.db, scope, r.metric, windowStart(now, r.time_window), nextWindowStart(now, r.time_window)) : null
         return { ...alertRuleOut(r), current }
       }))
-      return c.json({ rules })
+      // Spending caps on active access keys, so the Alerts page can show them.
+      const keyLimits = await deps.db.selectFrom('gateway_tokens')
+        .select(['label', 'actor_id as caller', 'daily_cap_usd as dailyUsd', 'monthly_cap_usd as monthlyUsd'])
+        .where('revoked_at', 'is', null)
+        .where((eb) => eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', now)]))
+        .where((eb) => eb.or([eb('daily_cap_usd', 'is not', null), eb('monthly_cap_usd', 'is not', null)]))
+        .orderBy('label')
+        .execute()
+      return c.json({ rules, keyLimits })
     })
 
     app.post('/alert-rules', admin, async (c) => {
