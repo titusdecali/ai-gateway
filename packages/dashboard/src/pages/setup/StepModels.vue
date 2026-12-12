@@ -210,11 +210,13 @@ onMounted(async () => {
 }
 .choices { margin: 0; padding: 0; border: 0; min-width: 0; }
 .choice:hover:not(.busy) { border-color: var(--muted); }
-.choice.on { border-color: var(--accent); }
+/* selected state uses the ink-fill device (white in dark, black in light), not raw lime — lime
+   stays reserved for the primary button, the chart line, the lead meter and the live dot. */
+.choice.on { border-color: var(--selected-fill); }
 .choice.busy { cursor: progress; }
 .choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dot { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--muted); border-radius: 50%; }
-.choice.on .dot { border: 5px solid var(--accent); }
+.choice.on .dot { border: 5px solid var(--selected-fill); }
 .choice-text { display: grid; gap: 2px; }
 .tag { margin-left: 6px; padding: 1px 6px; border-radius: var(--radius-chip); font-size: var(--fs-small); font-weight: 500; background: var(--highlight); color: var(--highlight-ink); }
 .result { color: var(--muted); }

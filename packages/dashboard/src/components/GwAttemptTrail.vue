@@ -53,13 +53,15 @@ function spoken(a: CallAttempt): string {
 </template>
 
 <style scoped>
-.trail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 0; padding: 0; list-style: none; }
+.trail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 0; padding: 0; list-style: none; font-size: 14px; }
 li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-li + li::before { content: ""; width: 16px; height: 1px; margin: 0 8px; background: var(--muted); }
-.dot { width: 8px; height: 8px; flex: none; border-radius: 50%; }
+/* a plain visual break between attempts, not a dash: a screen reader must never read it, and the
+   spoken text on each step already says whether it failed and why. */
+li + li::before { content: ""; width: 14px; height: 1px; margin: 0 8px; background: var(--border-strong); }
+.dot { width: 7px; height: 7px; flex: none; border-radius: 50%; }
 .ok .dot { background: var(--text); }
 .failed .dot { border: 1.5px solid var(--muted); }
 .failed .model { color: var(--muted); }
-.status { color: var(--negative); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.status { color: var(--negative); font-size: 12px; font-variant-numeric: tabular-nums; }
 .none { color: var(--muted); }
 </style>

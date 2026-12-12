@@ -310,7 +310,8 @@ onBeforeUnmount(() => { token.value = null })
 .test { display: grid; gap: 12px; }
 .answer { display: grid; gap: 8px; }
 .ok { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.dot.ok { width: 8px; height: 8px; border-radius: 50%; background: var(--positive); }
+/* "It works": plain ink, not green (A/DIRECTION.md §13, no --positive token). */
+.dot.ok { width: 8px; height: 8px; border-radius: 50%; background: var(--text); }
 .answer-text { margin: 0; padding: 8px 0 8px 14px; border-left: 2px solid var(--border); font-size: var(--fs-section); line-height: 24px; }
 .dev summary { cursor: pointer; color: var(--muted); }
 .dev[open] summary { margin-bottom: 12px; }

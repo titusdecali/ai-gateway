@@ -159,7 +159,7 @@ onMounted(() => { if (!session.state) void load() })
 <template>
   <GwShell plain>
     <section class="signin">
-      <h1>{{ t('Sign in') }}</h1>
+      <h1 class="page-title">{{ t('Sign in') }}</h1>
       <p v-if="stage !== 'password'" class="sub" aria-live="polite">{{ stage === 'email' ? deliveryLine : t('Enter the one-time code to finish signing in.') }}</p>
 
       <div v-if="loadError" class="notice" role="alert">
@@ -236,7 +236,7 @@ onMounted(() => { if (!session.state) void load() })
 
 <style scoped>
 .signin { width: min(400px, 100%); margin: 72px auto 0; }
-h1 { font-size: 40px; line-height: 1.1; font-weight: 700; letter-spacing: -0.04em; }
+/* h1 weight/size/tracking: the shared h1.page-title rule in styles/app.css (A/DIRECTION.md §2). */
 .sub { margin-top: 4px; color: var(--muted); }
 .notice { display: grid; gap: 12px; margin-top: 24px; padding: 12px 14px; border-radius: var(--radius-control); background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
 .providers { display: grid; gap: 8px; margin-top: 32px; }

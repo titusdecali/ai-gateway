@@ -11,6 +11,8 @@ export default {
   'Set up': '초기 설정',
   'Approve a terminal sign-in': '터미널 로그인 승인',
   'Sign out': '로그아웃',
+  'Live': '실시간',
+  'updated {time}': '{time} 갱신',
   'Menu': '메뉴',
   'Main': '주 메뉴',
   'Close the menu': '메뉴 닫기',

@@ -45,7 +45,7 @@ const stops = computed(() => (props.expiresAt === null
     <p class="muted">{{ stops }}</p>
     <div class="kr-address">
       <div>
-        <p class="micro">{{ t('Gateway address') }}</p>
+        <p class="kicker">{{ t('Gateway address') }}</p>
         <code class="kr-value">{{ address }}</code>
       </div>
       <GwCopy :text="address" :label="t('Copy address')" />
@@ -56,9 +56,11 @@ const stops = computed(() => (props.expiresAt === null
 </template>
 
 <style scoped>
-.key-reveal { display: grid; gap: 10px; padding: 16px; border-radius: var(--radius-card); background: var(--raised); }
-.key-reveal p { margin: 0; }
+/* a value box: solid border, not dashed — it frames content, it is not a thing to act on (§6). */
+.key-reveal { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--raised); }
+.key-reveal p { margin: 0; font-size: 14px; }
 .kr-head, .kr-address { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .kr-address { padding-top: 10px; border-top: 1px solid var(--border); }
 .kr-value { font-family: var(--font-mono); font-size: 13px; word-break: break-all; user-select: all; }
+.kicker { margin: 0; }
 </style>

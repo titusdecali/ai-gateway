@@ -19,7 +19,9 @@ const letter = computed(() => (providerOf(props.name)[0] ?? '?').toUpperCase())
 </template>
 
 <style scoped>
-.provider-icon { display: inline-grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: 4px; background: var(--raised); color: var(--text); vertical-align: -5px; }
-.provider-icon svg { width: 12px; height: 12px; fill: currentColor; }
-.letter { font-size: 11px; font-weight: 600; line-height: 1; }
+/* STRATIC's own badge: a bordered circle, not a filled tile — the mono letter carries it when a
+   provider has no mark of its own, the same as the "A" / "O" badges on the rank lists and tables. */
+.provider-icon { display: inline-grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: 50%; border: 1px solid var(--border-strong); color: var(--muted); vertical-align: -5px; }
+.provider-icon svg { width: 11px; height: 11px; fill: currentColor; }
+.letter { font-family: var(--font-mono); font-size: 9px; font-weight: 500; line-height: 1; }
 </style>

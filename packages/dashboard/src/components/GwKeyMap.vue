@@ -17,33 +17,56 @@ function detail(r: { tier: string; usd: number | null }): string {
 
 <template>
   <figure class="key-map">
-    <div class="map" role="img" :aria-label="t('Example: one product with three parts, each with its own access key, model choice and spending limit.')">
-      <div class="product micro">{{ t('Your product') }}</div>
-      <template v-for="(r, i) in ROWS" :key="r.key">
-        <div class="branch" :class="{ first: i === 0, last: i === ROWS.length - 1 }" :style="{ gridRow: i + 1 }" />
-        <div class="row" :style="{ gridRow: i + 1 }">
-          <span class="key mono">{{ r.key }}</span>
-          <span class="detail muted">{{ detail(r) }}</span>
+    <div class="diagram" role="img" :aria-label="t('Example: one product with three parts, each with its own access key, model choice and spending limit.')">
+      <div class="diagram-row">
+        <div class="diagram-main">{{ t('Your product') }}</div>
+        <div class="diagram-branches">
+          <div v-for="r in ROWS" :key="r.key" class="diagram-branch">
+            <span class="nm">{{ r.key }}</span>
+            <span class="meta">{{ detail(r) }}</span>
+          </div>
         </div>
-      </template>
+      </div>
+      <figcaption class="diagram-note">{{ t('Give each part of your product its own key. Its calls, spend, model choices and spending limit stay separate, and revoking it stops only that part.') }}</figcaption>
     </div>
-    <figcaption class="muted">{{ t('Give each part of your product its own key. Its calls, spend, model choices and spending limit stay separate, and revoking it stops only that part.') }}</figcaption>
   </figure>
 </template>
 
 <style scoped>
-.key-map { margin: 0; display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--raised); }
-.map { display: grid; grid-template-columns: auto 22px 1fr; align-items: center; row-gap: 0; }
-.product { grid-column: 1; grid-row: 1 / span 3; align-self: center; padding: 8px 10px; border: 1px solid var(--text); color: var(--text); background: var(--surface); }
-/* The tree: one vertical line joins the three rows, a short line with a tip runs to each key. */
-.branch { grid-column: 2; position: relative; align-self: stretch; min-height: 34px; }
-.branch::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px solid var(--control); }
-.branch.first::before { top: 50%; }
-.branch.last::before { bottom: 50%; }
-.branch::after { content: ''; position: absolute; left: 0; right: 4px; top: 50%; border-top: 1px solid var(--control); }
-.row { grid-column: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 4px 0; }
-.key { padding: 3px 8px; font-size: var(--fs-small); white-space: nowrap; overflow-wrap: normal; border: 1px solid var(--control); background: var(--surface); color: var(--text); position: relative; }
-.key::before { content: ''; position: absolute; left: -5px; top: 50%; margin-top: -4px; border: 4px solid transparent; border-left-color: var(--control); border-right: 0; }
-.detail { font-size: var(--fs-small); white-space: nowrap; }
-figcaption { font-size: var(--fs-small); line-height: 18px; }
+.key-map { margin: 0; }
+/* the direction's own "diagram" box: a dashed frame (it is not a choice control, but the one other
+   dashed-adjacent texture the spec allows alongside the grid margin), never a card border. */
+.diagram { border: 1px dashed var(--border-strong); border-radius: var(--radius-card); padding: 18px; }
+.diagram-row { display: flex; align-items: center; gap: 14px; }
+.diagram-main {
+  flex: none; border: 1px solid var(--border-strong); border-radius: var(--radius-control);
+  padding: 10px 14px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--text); white-space: nowrap;
+}
+:global(:root[lang="ko"]) .diagram-main { letter-spacing: 0; text-transform: none; }
+.diagram-branches { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; position: relative; padding-left: 14px; }
+.diagram-branches::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; border-left: 1px dashed var(--border-strong); }
+.diagram-branch {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; min-width: 0;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-control); padding: 7px 10px; position: relative;
+}
+.diagram-branch::before { content: ''; position: absolute; left: -14px; top: 50%; width: 14px; border-top: 1px dashed var(--border-strong); }
+.diagram-branch .nm { font-family: var(--font-mono); font-size: 11px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diagram-branch .meta { font-size: 11px; color: var(--faint); white-space: nowrap; }
+.diagram-note { font-size: 12px; color: var(--muted); line-height: 1.6; margin-top: 16px; }
+
+/* phone (390px panel, GwPanel's own breakpoint): the row layout's nowrap name+meta forced the
+   diagram wider than the panel, clipping everything to its right (r1-devil #5 / r1-visual #1 /
+   r1-simplifier #3). Stack instead: product box on top, keys under it, each key's detail under
+   its name — and never let any child force sideways scroll. */
+@media (max-width: 480px) {
+  .diagram-row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .diagram-main { width: 100%; white-space: normal; text-align: center; }
+  .diagram-branches { padding-left: 0; }
+  .diagram-branches::before { display: none; }
+  .diagram-branch { flex-direction: column; align-items: stretch; gap: 2px; padding-left: 10px; }
+  .diagram-branch::before { display: none; }
+  .diagram-branch .nm { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .diagram-branch .meta { white-space: normal; overflow-wrap: anywhere; }
+}
 </style>

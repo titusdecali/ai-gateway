@@ -198,15 +198,15 @@ const ariaLabel = computed(() => {
 <style scoped>
 .spend-chart { min-width: 0; }
 svg { display: block; width: 100%; overflow: visible; }
-.grid line { stroke: var(--grid); stroke-width: 1; }
-.axis text { fill: var(--axis-ink); font-size: 11px; font-family: var(--font-mono); }
+.grid line { stroke: var(--grid-line); stroke-width: 1; }
+.axis text { fill: var(--faint); font-size: 11px; font-family: var(--font-mono); }
 .line { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 .line.chosen { stroke-width: 2.5; }
 .line.dim { opacity: 0.55; }
 /* bars fade less than lines: a faint bar loses its colour, and the colour is how a bar is named */
 .bar.dim { opacity: 0.8; }
 .band { fill: var(--raised); }
-.cursor { stroke: var(--control); stroke-width: 1; }
+.cursor { stroke: var(--border-strong); stroke-width: 1; }
 /* a touch screen has no pointer to hover with: the line keeps its height, the hint is not shown */
 @media (hover: none), (max-width: 640px) { .hint { visibility: hidden; } }
 .when { min-height: 20px; margin-top: 6px; color: var(--muted); font-size: var(--fs-small); font-family: var(--font-mono); }

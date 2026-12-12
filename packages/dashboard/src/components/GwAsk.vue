@@ -209,56 +209,66 @@ function onChartEl(el: Element | ComponentPublicInstance | null) {
 <style scoped>
 .ask-drawer {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 30; width: 420px; max-width: 100vw;
-  display: flex; flex-direction: column; background: var(--surface); color: var(--text);
-  border-left: 1px solid var(--border); box-shadow: var(--shadow-float);
-  animation: ask-in var(--t-ui) var(--ease-out);
+  display: flex; flex-direction: column; background: var(--ground); color: var(--text);
+  border-left: 1px solid var(--border-strong); box-shadow: var(--shadow-float);
+  animation: ask-in var(--t-ui, 200ms) var(--ease-out, ease);
 }
 @keyframes ask-in { from { transform: translateX(24px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ask-drawer { animation: none; } }
 .head { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px var(--card-pad); border-bottom: 1px solid var(--border); }
-.head h2 { flex: 1; font-size: var(--fs-section); line-height: 24px; font-weight: 600; }
-.link { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-small); cursor: pointer; text-underline-offset: 3px; }
+.head h2 { flex: 1; font-size: 16px; line-height: 24px; font-weight: 600; }
+.link { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; text-underline-offset: 3px; }
 .link:hover { color: var(--text); text-decoration: underline; }
-.close { width: 32px; height: 32px; padding: 0; flex: none; }
-.close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.close {
+  width: 28px; height: 28px; padding: 0; flex: none;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-control); background: transparent; color: var(--muted);
+}
+.close:hover { color: var(--text); }
+.close svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .thread { flex: 1; overflow: auto; padding: var(--card-pad); display: grid; align-content: start; gap: 16px; }
 .intro { display: grid; gap: 12px; }
 .muted { color: var(--muted); }
 .examples { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { min-height: 28px; padding: 4px 10px; border: 1px solid var(--control); border-radius: var(--radius-chip); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-small); text-align: left; cursor: pointer; }
-.chip:hover { background: var(--raised); }
+.chip {
+  min-height: 32px; padding: 4px 10px; border: 1px dashed var(--border-strong); border-radius: var(--radius-chip);
+  background: transparent; color: var(--muted); font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+}
+.chip:hover { color: var(--text); border-color: var(--text); }
 .turns { display: grid; gap: 14px; padding: 0; list-style: none; }
 .turns > li { display: grid; gap: 8px; min-width: 0; }
 .turns > li.user { justify-self: end; max-width: 88%; padding: 8px 12px; border-radius: var(--radius-card); background: var(--raised); }
 .turns ul { display: grid; gap: 4px; padding-left: 18px; list-style: disc; }
 .heading { font-weight: 600; }
 .heading:not(:first-child) { margin-top: 8px; }
-.by { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-family: var(--font); font-size: var(--fs-small); }
+.by { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--faint); font-family: var(--font-mono); font-size: 12px; }
 .waiting { color: var(--muted); }
 .error { color: var(--negative); }
 .chart { display: grid; gap: 8px; margin: 4px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-card); min-width: 0; }
-figcaption { font-weight: 500; }
+figcaption { font-weight: 600; font-size: 14px; }
 .bars { display: grid; padding: 0; list-style: none; }
 .bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; row-gap: 4px; padding: 6px 0; }
 .bars li + li { border-top: 1px solid var(--rule); }
 .bars .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bars .num { font-weight: 500; }
-/* the same bar as the Overview's ranked lists: a thick fill on a full-width hairline */
-.track { grid-column: 1 / -1; height: 3px; background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat; }
-.fill { display: block; height: 3px; background: var(--chart-muted); }
-.fill.lead { background: var(--text); }
+.bars .num { font-weight: 600; font-variant-numeric: tabular-nums; }
+/* the same thick-bar language as the Overview's ranked lists (app.css .meter-thick): a neutral fill,
+   solid accent on the one row that leads. */
+.track { grid-column: 1 / -1; height: 8px; border-radius: 2px; background: var(--rule); overflow: hidden; }
+.fill { display: block; height: 8px; background: var(--border-strong); }
+.fill.lead { background: var(--accent); }
+:root[data-theme="light"] .fill.lead { background: var(--selected-fill); }
 .line { position: relative; min-width: 0; }
 .table-wrap { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
 th, td { padding: 6px 8px; border-top: 1px solid var(--rule); text-align: left; }
-thead th { border-top: 0; }
-td.num, th.num { text-align: right; }
+thead th { border-top: 0; font-family: var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--faint); font-weight: 500; }
+:global(:root[lang="ko"]) thead th { letter-spacing: 0; text-transform: none; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .ask-form { display: flex; gap: 8px; padding: 12px var(--card-pad); border-top: 1px solid var(--border); }
 .ask-form .input { flex: 1; min-width: 0; }
 @media (max-width: 640px) {
   .ask-drawer { width: 100vw; border-left: 0; }
   .close { width: 44px; height: 44px; }
-  .link { min-height: 44px; padding: 0 8px; font-size: var(--fs-body); }
+  .link { min-height: 44px; padding: 0 8px; font-size: 14px; }
   .ask-form { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 }
 </style>

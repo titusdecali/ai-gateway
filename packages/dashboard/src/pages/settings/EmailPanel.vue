@@ -205,7 +205,8 @@ async function onRemove() {
 .mono { font-family: var(--font-mono); }
 .confirm { display: grid; gap: 4px; padding-top: 12px; }
 .result { padding-top: 10px; }
-.result.ok { color: var(--positive); }
+/* "A test email went to…": plain ink, not green (A/DIRECTION.md §13, no --positive token). */
+.result.ok { color: var(--text); }
 .result.bad { color: var(--negative); }
 .form-error { color: var(--negative); }
 .form-error span { color: var(--muted); }

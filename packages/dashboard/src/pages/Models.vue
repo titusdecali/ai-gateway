@@ -62,7 +62,8 @@ function onRetry() { void models.reload() }
     <div class="ma">
       <header class="title-row">
         <div>
-          <h1>{{ t('Models') }}</h1>
+          <div class="kicker">AI Gateway · {{ t('Set up') }}</div>
+          <h1 class="page-title">{{ t('Models') }}</h1>
           <p class="sub">{{ t('The AI models your apps can use, and the provider keys that pay for them.') }}</p>
         </div>
         <GwButton v-if="isAdmin && pending > 0 && tab !== 'catalog'" variant="primary" @click="onReview">{{ t('Review {n} not allowed yet', { n: pending }) }}</GwButton>

@@ -76,7 +76,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside))
 .theme-toggle { flex: none; width: 32px; height: 32px; padding: 0; color: var(--muted); }
 .theme-toggle:hover, .theme-toggle[aria-expanded="true"] { color: var(--text); }
 .theme-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
-.menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; display: grid; min-width: 140px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
+.menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; display: grid; min-width: 140px; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); box-shadow: var(--shadow-float); }
 .item { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 8px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .item:hover, .item:focus-visible { background: var(--raised); }
 .tick { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }

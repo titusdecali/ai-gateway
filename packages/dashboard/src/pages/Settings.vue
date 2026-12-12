@@ -191,7 +191,8 @@ function onRetry() {
     <div class="cfg">
     <header class="title-row">
       <div>
-        <h1>{{ t('Settings') }}</h1>
+        <div class="kicker">AI Gateway · {{ t('Set up') }}</div>
+        <h1 class="page-title">{{ t('Settings') }}</h1>
         <p class="sub">{{ finding }}</p>
       </div>
     </header>

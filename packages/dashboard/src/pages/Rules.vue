@@ -420,7 +420,8 @@ function onRetry() {
     <div class="cfg">
       <header class="title-row">
         <div>
-          <h1>{{ t('Rules') }}</h1>
+          <div class="kicker">AI Gateway · {{ t('Set up') }}</div>
+          <h1 class="page-title">{{ t('Rules') }}</h1>
           <p class="sub">{{ finding }}</p>
         </div>
         <GwButton :variant="blockOn === false ? 'outline' : 'primary'" @click="onNew">{{ t('New rule') }}</GwButton>
@@ -760,8 +761,9 @@ function onRetry() {
 .rule-row.off .rule-open, .rule-row.off .rank { color: var(--muted); }
 .rule-row.over { background: var(--active); }
 .rule-row.dragging { opacity: 0.5; }
-/* checking is off: a rule's switch can still be set, but it does nothing yet */
-.rule-list.waiting .switch { opacity: 0.5; }
+/* checking is off: a rule's switch can still be set, but it does nothing yet. The banner above
+   the list already says so in words ("The rules below wait until you turn it on") — never dim a
+   control with opacity (DIRECTION §13); each switch keeps its real on/off colour. */
 .grip { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2.5; stroke-linecap: round; cursor: grab; }
 .rank { width: 20px; flex: none; color: var(--faint); font-family: var(--font-mono); font-size: 12px; text-align: right; }
 .rule-main { display: grid; flex: 1; min-width: 0; }

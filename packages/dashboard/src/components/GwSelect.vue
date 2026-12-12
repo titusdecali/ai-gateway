@@ -19,7 +19,9 @@ const props = withDefaults(defineProps<{
   disabled?: boolean
   /** Set by GwField, so the field's label names this control. */
   id?: string
-}>(), { placeholder: 'Choose', disabled: false, id: undefined })
+  /** 'field': a bordered box, for a form (the default). 'pill': a dashed mono pill, for a filter bar. */
+  variant?: 'field' | 'pill'
+}>(), { placeholder: 'Choose', disabled: false, id: undefined, variant: 'field' })
 
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 // aria-describedby and other attributes go on the button, which holds focus.
@@ -138,7 +140,8 @@ onBeforeUnmount(hide)
       v-bind="$attrs"
       :id="buttonId"
       type="button"
-      class="trigger input"
+      class="trigger"
+      :class="variant === 'pill' ? 'select-pill' : 'input'"
       role="combobox"
       aria-haspopup="listbox"
       :aria-expanded="open"
@@ -175,9 +178,12 @@ onBeforeUnmount(hide)
 .gw-select { position: relative; min-width: 0; }
 .trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; cursor: pointer; }
 .trigger:disabled { cursor: not-allowed; color: var(--muted); background: var(--raised); }
+/* pill mode (filter bars): a dashed mono control sized to its own label, not the container */
+.trigger.select-pill { width: auto; }
 .value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .value.placeholder { color: var(--faint); }
 .chevron { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--t-ui) var(--ease-out); }
+.trigger.select-pill .chevron { width: 12px; height: 12px; stroke: var(--faint); }
 .open .chevron { transform: rotate(180deg); }
 .list {
   position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none;

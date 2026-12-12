@@ -10,9 +10,10 @@ function onDismiss(id: number) {
 
 <template>
   <div class="gw-toasts" aria-live="polite" aria-atomic="false">
-    <div v-for="item in toasts" :key="item.id" class="gw-toast" :class="item.tone" role="status">
-      <span>{{ item.text }}</span>
-      <button type="button" class="btn ghost" :aria-label="t('Dismiss')" @click="onDismiss(item.id)">
+    <div v-for="item in toasts" :key="item.id" class="gw-toast toast" :class="item.tone" role="status">
+      <span class="mark" aria-hidden="true">{{ item.tone === 'error' ? '!' : '✓' }}</span>
+      <span class="msg">{{ item.text }}</span>
+      <button type="button" class="btn ghost dismiss" :aria-label="t('Dismiss')" @click="onDismiss(item.id)">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
       </button>
     </div>
@@ -20,14 +21,20 @@ function onDismiss(id: number) {
 </template>
 
 <style scoped>
-.gw-toasts { position: fixed; right: 24px; bottom: 24px; z-index: 40; display: grid; gap: 8px; justify-items: end; pointer-events: none; }
-.gw-toast {
-  display: flex; align-items: center; gap: 8px; max-width: min(420px, calc(100vw - 32px)); padding: 6px 6px 6px 14px;
-  background: var(--text); color: var(--surface); border-radius: var(--radius-card); box-shadow: var(--shadow-float); pointer-events: auto;
+/* DIRECTION §12: one toast at a time, bottom-right, auto-dismissing (toast.ts owns the timing and
+   the "never more than two" stacking rule; this only draws what toast.ts hands it). */
+.gw-toasts { position: fixed; right: 20px; bottom: 20px; z-index: 40; display: grid; gap: 8px; justify-items: end; pointer-events: none; }
+.gw-toast.toast {
+  display: flex; gap: 10px; align-items: flex-start; min-width: 280px; max-width: min(420px, calc(100vw - 32px)); padding: 12px 14px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control); box-shadow: var(--shadow-float); pointer-events: auto;
 }
-.gw-toast.error { background: var(--surface); color: var(--negative); border: 1px solid var(--border); }
-.gw-toast .btn { width: 28px; height: 28px; padding: 0; color: inherit; }
-.gw-toast .btn:hover { background: transparent; opacity: 0.7; }
+.gw-toast .mark { flex: none; color: var(--accent); font-family: var(--font-mono); font-weight: 700; margin-top: 1px; }
+:root[data-theme="light"] .gw-toast .mark { color: var(--selected-fill); }
+.gw-toast.error .mark { color: var(--negative); }
+.gw-toast .msg { flex: 1; font-size: 13px; color: var(--text); }
+.gw-toast .dismiss { flex: none; width: 24px; height: 24px; padding: 0; color: var(--faint); }
+.gw-toast .dismiss:hover { background: transparent; opacity: 0.7; color: var(--text); }
 .gw-toast svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 @media (max-width: 640px) { .gw-toasts { left: 16px; right: 16px; bottom: 16px; } }
 </style>

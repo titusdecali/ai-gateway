@@ -159,22 +159,28 @@ const summary = computed(() => {
 </template>
 
 <style scoped>
+/* A/DIRECTION.md §9: thin flat axis, straight 2px line in the accent (near-black in light — the
+   accent there is a fill under black text, never a stroke, §13), a dashed grey "previous range". */
 .usage-line { min-width: 0; }
 svg { display: block; width: 100%; overflow: visible; }
-.grid line { stroke: var(--grid); stroke-width: 1; }
-.axis text { fill: var(--axis-ink); font-size: 11px; font-family: var(--font-mono); }
-.now { fill: none; stroke: var(--data); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.before { fill: none; stroke: var(--muted); stroke-width: 1.25; stroke-dasharray: 4 4; }
-.dot { fill: var(--data); stroke: var(--surface); stroke-width: 1.5; }
-.pulse { fill: var(--data); opacity: 0.25; transform-box: fill-box; transform-origin: center; animation: usage-pulse 2s var(--ease-out) infinite; }
-.cursor { stroke: var(--control); stroke-width: 1; }
+.grid line { stroke: var(--grid-line); stroke-width: 1; }
+.axis text { fill: var(--faint); font-size: 11px; font-family: var(--font-mono); }
+.now { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+:root[data-theme="light"] .now { stroke: var(--selected-fill); }
+.before { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.dot { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; }
+:root[data-theme="light"] .dot { fill: var(--selected-fill); }
+.pulse { fill: var(--accent); opacity: 0.25; transform-box: fill-box; transform-origin: center; animation: usage-pulse 2s var(--ease-out) infinite; }
+:root[data-theme="light"] .pulse { fill: var(--selected-fill); }
+.cursor { stroke: var(--border-strong); stroke-width: 1; }
 /* a legend at rest, so the dashed "previous range" line reads without pointing at the chart */
 .legend { display: block; margin-top: 6px; color: var(--muted); font-size: var(--fs-small); }
 .readout { display: flex; gap: 16px; min-height: 20px; margin-top: 6px; color: var(--muted); font-size: var(--fs-small); }
 .readout .when { color: var(--text); }
 /* a touch screen has no pointer to hover with: the line keeps its height, the hint is not shown */
 @media (hover: none), (max-width: 640px) { .hint { visibility: hidden; } }
-.key { display: inline-block; width: 12px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 2px solid var(--data); }
+.key { display: inline-block; width: 12px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 2px solid var(--accent); }
+:root[data-theme="light"] .key.now-key { border-top-color: var(--selected-fill); }
 .before-key { border-top: 1.25px dashed var(--muted); }
 .legend .before-key { margin-left: 16px; }
 @keyframes usage-pulse { from { transform: scale(0.5); opacity: 0.45; } to { transform: scale(1.6); opacity: 0; } }

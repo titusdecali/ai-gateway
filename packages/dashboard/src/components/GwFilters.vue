@@ -188,10 +188,10 @@ function onClosePanel() {
 <template>
   <div class="gw-filters" role="group" :aria-label="t('Filters')">
     <div class="bar">
-      <div class="slot range"><GwSelect :model-value="filters.range" :options="rangeOptions" :aria-label="t('Time range')" @update:model-value="onRange" /></div>
-      <div class="slot wide-only namespace"><GwSelect :model-value="namespaceValue" :options="namespaceOptions" :aria-label="t('App')" @update:model-value="onNamespace" /></div>
-      <div class="slot wide-only actor"><GwSelect :model-value="filters.actor ?? ''" :options="options.actor" :aria-label="t('Caller')" @update:model-value="onActor" /></div>
-      <div class="slot wide-only model"><GwSelect :model-value="filters.model ?? ''" :options="options.model" :aria-label="t('Model')" @update:model-value="onModel" /></div>
+      <div class="slot range"><GwSelect variant="pill" :model-value="filters.range" :options="rangeOptions" :aria-label="t('Time range')" @update:model-value="onRange" /></div>
+      <div class="slot wide-only namespace"><GwSelect variant="pill" :model-value="namespaceValue" :options="namespaceOptions" :aria-label="t('App')" @update:model-value="onNamespace" /></div>
+      <div class="slot wide-only actor"><GwSelect variant="pill" :model-value="filters.actor ?? ''" :options="options.actor" :aria-label="t('Caller')" @update:model-value="onActor" /></div>
+      <div class="slot wide-only model"><GwSelect variant="pill" :model-value="filters.model ?? ''" :options="options.model" :aria-label="t('Model')" @update:model-value="onModel" /></div>
       <GwButton variant="outline" class="more" aria-haspopup="dialog" @click="onOpenPanel">
         <span class="wide-only">{{ t('All filters') }}</span><span class="phone-only">{{ t('Filters') }}</span>
         <span v-if="hiddenCount" class="count wide-only">{{ hiddenCount }}</span>
@@ -253,20 +253,21 @@ function onClosePanel() {
 .gw-filters { display: grid; gap: 8px; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .bar > * { flex: none; }
-.range { min-width: 180px; max-width: 320px; }
-.namespace { width: 200px; }
-.actor { width: 180px; }
-.model { width: 240px; }
+/* pill mode hugs its own label (DIRECTION §7); these are caps, not fixed widths, so "Last 30 days"
+   and "All apps" are not stretched to match a long app name picked elsewhere. */
+.range { max-width: 320px; }
+.namespace { max-width: 260px; }
+.actor { max-width: 220px; }
+.model { max-width: 260px; }
 .more { height: var(--control-height); }
 .end { margin-left: auto; }
 .end :deep(button) { white-space: nowrap; }
-.count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-chip); background: var(--raised); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-chip); background: var(--raised); font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
 .phone-only { display: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips li.in-bar { display: none; }
-.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 10px; border: 1px solid var(--control); border-radius: var(--radius-chip); background: var(--surface); color: var(--text); font-size: var(--fs-small); cursor: pointer; white-space: nowrap; }
-.chip:hover { background: var(--raised); }
-.chip svg { width: 12px; height: 12px; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; }
+/* the chip itself: the shared dashed .chip (styles/app.css), padded a touch more on the right for its "x" */
+.chip { padding-right: 8px; }
 .dates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 860px) {
   .wide-only { display: none; }

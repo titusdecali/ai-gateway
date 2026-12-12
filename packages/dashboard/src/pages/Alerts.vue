@@ -591,7 +591,8 @@ function onRetryUnusual() { void loadUnusual() }
     <div class="cfg">
       <header class="title-row">
         <div>
-          <h1>{{ t('Alerts and limits') }}</h1>
+          <div class="kicker">AI Gateway · {{ t('Watch') }}</div>
+          <h1 class="page-title">{{ t('Alerts and limits') }}</h1>
           <p class="sub">
             {{ finding }}
             <template v-if="lastAlert">{{ ' ' }}<button type="button" class="link-text" @click="onTab('history')">{{ lastAlert }}</button></template>

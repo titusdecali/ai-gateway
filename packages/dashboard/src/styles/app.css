@@ -1,144 +1,252 @@
 /* The dashboard's base styles. Components add their own scoped styles on top.
-   Use the tokens here; do not add new colours in a component. */
+   Use the tokens here; do not add new colours in a component.
 
-/* ---------- tokens ----------
-   Two themes, one idea: ink and paper with one loud colour. Light is cream paper with black
-   controls; dark is near-black with acid yellow. The thing a person acts on (the primary button,
-   the active nav item, the selected tab, a switch that is on, the focus ring) takes --accent: black
-   on cream, yellow on black. Greys lean warm in light so they sit with the cream, neutral in dark.
-   Money and counts are set in ink. */
+   Redesign 2026-12-12 ("Bench"): see WORKING_DOCS/redesign-2026-12-12/A/DIRECTION.md for the
+   full spec. Section numbers in comments below (§1, §7, …) refer to it. Dark is the drawn-for
+   default (bare :root); light is the override (:root[data-theme="light"]).
+
+   Compatibility: a block below each theme's tokens aliases older names still read by files this
+   redesign did not touch (charts.ts, and pages owned by the other two builders of this pass) onto
+   the new system, so nothing silently loses its colour or size mid-redesign. New code should use
+   the names from DIRECTION.md §1, not the aliases. */
 :root {
-  --ground: #fbf6ef;          /* the page: cream */
-  --surface: #fffdf9;         /* panels: a step lighter than the cream */
-  --raised: #f2ebe0;          /* a filled inner well, hover rows */
-  --active: #efe6d7;          /* the active nav pill and a selected row */
-  --border: #d9cfbf;          /* panel edges */
-  --rule: #efe8dd;            /* row rules inside tables */
-  --control: #8a8073;         /* inputs and outlined buttons: one step stronger */
-  --text: #0a0a0a;
-  --muted: #645d52;           /* secondary text and labels, 6.4:1 on the panel */
-  --faint: #6f685d;           /* placeholders: holds 4.5:1 on the panel and on the ground */
-  --accent: #0a0a0a;          /* black: focus rings and the selected thing; cream on it is 19:1 */
-  --data: #0a0a0a;            /* the main chart line or bar */
-  --primary: var(--accent);   /* the one primary action: a black button */
-  --primary-ink: #fbf6ef;
-  --secondary-bg: #efe7da;    /* the cream secondary button */
-  --highlight: #d9ff3f;       /* the acid yellow, light theme: only as a fill under black text (the Recommended tag) */
-  --highlight-ink: #0a0a0a;
-  --signal: #c2410c;          /* orange: the rare second signal (warnings, the part over a limit); 5.4:1 on the panel */
-  --positive: #1f7a3a; --negative: #c4242a; --warning: var(--signal);
-  --pill-positive-bg: #eef7c8; --pill-positive-ink: #0a0a0a;  /* a pale tint of the yellow: full yellow on every row out-shouts the main button */
-  --pill-negative-bg: #fbe3df; --pill-negative-ink: #831c1e;
-  --pill-warning-bg: #fbecd6; --pill-warning-ink: #7a3a05;
-  --pill-neutral-bg: #efe7da; --pill-neutral-ink: #3b362f;
-  --chart-1: #0a0a0a; --chart-2: #9a9184; --chart-3: var(--data); --chart-muted: #9a9184;
-  --chart-mark: var(--text);
-  /* Eight namespace colours for the chart by namespace. One per colour family, so no two are close:
-     ink, orange, violet, green, pink, olive, grey, brown. All hold 3:1 on the cream. The largest
-     namespaces get the first colours. */
-  --cat-1: #0a0a0a; --cat-2: #e0620d; --cat-3: #6d4aff; --cat-4: #1f8a44; --cat-5: #d6247f; --cat-6: #7a8a00; --cat-7: #6f685d; --cat-8: #8b5e34;
-  --switch-knob: #fffdf9; --switch-knob-on: #d9ff3f;  /* the switch knob, off and on: a yellow knob on the black track */
-  --switch-off: #8a8073;      /* the off track: 3.8:1 on the panel, so the switch reads when off */
-  --chart-span: 0.06;
-  --grid: #ebe3d6;
-  --axis-ink: var(--muted);
+  /* ---- shape & spacing (shared, DIRECTION §1) ---- */
+  --radius-card: 6px;
+  --radius-control: 4px;
+  --radius-chip: 3px;
+  --gap: 16px;
+  --card-pad: 20px;
+  --page-pad: 28px;
+  --control-height: 36px;
+  --row-height: 46px;
+  --nav-row: 36px;
+
+  /* ---- type (shared, DIRECTION §1-2) ---- */
+  --font-sans: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --fs-kicker: 11px;    /* mono, tracked uppercase labels */
+  --fs-meta: 12px;      /* mono, timestamps, status strip, axis ticks */
+  --fs-body: 14px;      /* sans, running text, nav, table cells */
+  --fs-card-title: 16px;/* sans 600, card headers */
+  --fs-h1: 28px;        /* sans 800, the one page title */
+  --fs-kpi: 26px;       /* sans 800, the 4 KPI cells */
+  --fs-hero: 40px;      /* sans 800, the one screen-answer figure */
+  --tracking-kicker: 0.08em;
+  --tracking-h1: -0.01em;
+  --tracking-hero: -0.02em;
+
+  /* ---- dark colour (default) ---- */
+  --void: #060606;         /* page margin, behind the frame — grid lives here */
+  --ground: #0d0d0d;       /* frame / shell background */
+  --surface: #141414;      /* cards */
+  --raised: #1c1c1c;       /* hover, active-nav fill, nested wells */
+  --border: #262626;       /* card edges, structural lines */
+  --border-strong: #3a3a3a;/* dashed controls, frame border, control borders */
+  --rule: #1e1e1e;         /* row dividers, band rules */
+  --rule-strong: #333333;  /* the one heavier rule under a table header / a band split */
+  --text: #f5f5f3;
+  --muted: #b3b3ad;
+  --faint: #8f8f89;
+  --accent: #d9ff3f;             /* the one loud accent: lime on black */
+  --accent-ink: #0a0a0a;         /* text/icon colour when sitting on --accent */
+  --selected-fill: #ffffff;      /* the "ink fill" device for selected controls, dark mode */
+  --selected-ink: #0a0a0a;
+  --negative: #ff6b2c;
+  --negative-strong: #ff8a50;
+  --shadow-float: 0 12px 28px rgba(0, 0, 0, 0.45);
+  --grid-line: rgba(255, 255, 255, 0.05);
+  --grid-cross: rgba(255, 255, 255, 0.16);
+
+  /* ---- compatibility aliases (dark) — see file header ---- */
+  --font: var(--font-sans);
+  --fs-title: var(--fs-h1);
+  --fs-section: var(--fs-card-title);
+  --fs-small: var(--fs-meta);
+  --sidebar-width: 240px;
+  --pad: var(--page-pad);
+  --field-height: 40px;
+  --control: var(--border-strong);
+  --active: var(--raised);
   --ink: var(--text);
-  --shadow-float: 0 8px 28px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);  /* menus, panels, toasts only */
-  --scrim: rgba(10, 10, 10, 0.32);
-
-  --font: "Geist Variable", "Geist", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;  /* IDs, keys and code only */
-  --fs-title: 40px; --fs-section: 16px; --fs-kpi: 30px; --fs-body: 14px; --fs-small: 12px;
-
-  --sidebar-width: 256px;
-  --pad: 32px;                /* canvas padding: the header sits 32px from the top */
-  --gap: 12px;                /* one gutter, horizontal and vertical */
-  --card-pad: 24px;
-  --radius-card: 2px;         /* hard corners everywhere: cards, controls and chips */
-  --radius-control: 2px;
-  --radius-chip: 2px;
-  --control-height: 36px;     /* every control in a title or filter row */
-  --field-height: 38px;       /* inputs in forms */
-  --row-height: 44px;         /* single-line table row */
-  --nav-row: 32px;            /* sidebar item height, on a 34px pitch */
+  --data: var(--accent);
+  --axis-ink: var(--faint);
+  --grid: var(--grid-line);
+  --scrim: rgba(0, 0, 0, 0.6);
+  /* No --positive, on purpose (DIRECTION §13): a "good" state reads as plain ink, never a colour. */
+  --positive: var(--text);
+  --warning: var(--negative);
+  --primary: var(--accent);
+  --primary-ink: var(--accent-ink);
+  --secondary-bg: var(--raised);
+  --highlight: var(--accent);
+  --highlight-ink: var(--accent-ink);
+  --switch-knob: var(--text);
+  --switch-knob-on: var(--accent-ink);
+  --switch-off: var(--border-strong);
+  --chart-1: var(--accent); --chart-2: #f4f4ef; --chart-3: #ff8a3d; --chart-4: #a78bfa;
+  --chart-muted: var(--muted); --chart-mark: var(--text); --chart-span: 0.14; --chart-track: var(--rule);
+  --bar-fill: var(--accent);
+  --cat-1: var(--accent); --cat-2: #f4f4ef; --cat-3: #ff8a3d; --cat-4: #a78bfa; --cat-5: #8f8f88; --cat-6: #f472b6; --cat-7: #4ade80; --cat-8: #c9a27a;
+  --pill-positive-bg: transparent; --pill-positive-ink: var(--text);
+  --pill-negative-bg: transparent; --pill-negative-ink: var(--negative);
+  /* a quiet notice box (SignIn, Models/Access "notice"): the raised neutral fill, no hue of its own */
+  --pill-warning-bg: var(--raised); --pill-warning-ink: var(--text);
+  --pill-neutral-bg: transparent; --pill-neutral-ink: var(--muted);
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --t-press: 120ms; --t-hover: 150ms; --t-ui: 200ms;
+
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4.5 2.5 8 6l-3.5 3.5' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  /* the grid ground's crosshair ticks (DIRECTION §3), one per theme since the stroke colour differs */
+  --cross-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cpath d='M0 4H8M4 0V8' stroke='rgba(255,255,255,0.22)' stroke-width='1'/%3E%3C/svg%3E");
+  --cross-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cpath d='M0 4H8M4 0V8' stroke='rgba(0,0,0,0.22)' stroke-width='1'/%3E%3C/svg%3E");
+  --cross-svg: var(--cross-dark);
 }
-/* dark: the default theme (theme.ts). Near-black, panels a step lighter than the ground, and acid
-   yellow for the thing a person acts on and the main data line. Yellow never fills a large area;
-   black text sits on it, never white. */
-:root[data-theme="dark"] {
-  --ground: #070707; --surface: #101010; --raised: #1a1a1a; --active: #1a1a1a;
-  --border: #333333; --rule: #262626; --control: #666662;
-  --text: #f4f4ef; --muted: #a3a39c; --faint: #8f8f88;   /* #a3a39c is 7.6:1 on the panel */
-  --accent: #d9ff3f; --data: #d9ff3f;
-  --primary: var(--accent); --primary-ink: #0a0a0a; --secondary-bg: #1f1f1f;
-  --highlight: #d9ff3f; --highlight-ink: #0a0a0a;
-  --signal: #ff6b2c;
-  --positive: #d9ff3f; --negative: #ff6b5e; --warning: var(--signal);
-  --pill-positive-bg: #262e0b; --pill-positive-ink: #d9ff3f;
-  --pill-negative-bg: #34140f; --pill-negative-ink: #ff8a7f;
-  --pill-warning-bg: #33210d; --pill-warning-ink: #ffb36b;
-  --pill-neutral-bg: #1f1f1f; --pill-neutral-ink: #d9d9d3;
-  --chart-1: #d9ff3f; --chart-2: #8f8f88; --chart-muted: #6b6b66; --grid: #222222;
-  --chart-span: 0.14;
-  /* yellow, white, orange, violet, grey, pink, green, tan: one per family, all bright on black */
-  --cat-1: #d9ff3f; --cat-2: #f4f4ef; --cat-3: #ff8a3d; --cat-4: #a78bfa; --cat-5: #8f8f88; --cat-6: #f472b6; --cat-7: #4ade80; --cat-8: #c9a27a;
-  --switch-knob: #f4f4ef; --switch-knob-on: #0a0a0a;  /* grey knob on the off track; black knob on the yellow track */
-  --switch-off: #666662;
-  --shadow-float: 0 8px 28px rgba(0, 0, 0, 0.6);
-  --scrim: rgba(0, 0, 0, 0.6);
+
+/* dark: the default theme (theme.ts applies this explicitly too; this bare :root is the no-JS
+   flash state, drawn the same as dark on purpose, per DIRECTION's "dark is the drawn-for default"). */
+:root[data-theme="dark"] { color-scheme: dark; }
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --void: #e9e2d2;
+  --ground: #f2ebdc;        /* cream */
+  --surface: #fbf8f1;
+  --raised: #ece3d0;
+  --border: #ddd2b8;
+  --border-strong: #16130d; /* dashed controls are black on cream, not grey */
+  --rule: #e7deca;
+  --rule-strong: #cabf9e;
+  --text: #15130d;
+  --muted: #5c5546;
+  --faint: #6e6757; /* darkened from #726b5a: #726b5a on --ground was 4.46:1, under AA; this clears 4.73:1, same hue */
+  --accent: #d9ff3f;
+  --accent-ink: #111111;
+  --selected-fill: #111111; /* black fill, cream text — the STRATIC device, unaltered */
+  --selected-ink: #f2ebdc;
+  --negative: #ba3c0a; /* darkened from #c2410c: #c2410c on --ground was 4.36:1, under AA; this clears 4.73:1, same hue */
+  --negative-strong: #9a3209;
+  --shadow-float: 0 10px 24px rgba(20, 16, 8, 0.14);
+  --grid-line: rgba(0, 0, 0, 0.06);
+  --grid-cross: rgba(0, 0, 0, 0.17);
+  --cross-svg: var(--cross-light);
+
+  /* ---- compatibility aliases (light) ---- */
+  --scrim: rgba(20, 16, 8, 0.25);
+  --data: var(--selected-fill);
+  --primary: var(--selected-fill);
+  --primary-ink: var(--selected-ink);
+  --switch-knob: #fffdf9; --switch-knob-on: var(--selected-ink);
+  --chart-1: var(--selected-fill); --chart-2: #111111; --chart-3: #c2410c; --chart-4: #6d4aff;
+  --chart-span: 0.06;
+  --bar-fill: var(--selected-fill);
+  --cat-1: var(--selected-fill); --cat-2: #111111; --cat-3: #c2410c; --cat-4: #6d4aff; --cat-5: #8a8073; --cat-6: #d6247f; --cat-7: #1f8a44; --cat-8: #8b5e34;
 }
 
 /* ---------- reset ---------- */
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-body { margin: 0; background: var(--ground); color: var(--text); font: var(--fs-body)/20px var(--font); -webkit-font-smoothing: antialiased; }
+body { margin: 0; background: var(--void); color: var(--text); font: var(--fs-body)/20px var(--font-sans); -webkit-font-smoothing: antialiased; }
 h1, h2, h3, h4, p, figure, ul, ol, dl, dd { margin: 0; }
 ul[class], ol[class] { padding: 0; list-style: none; }
 img, svg, video, canvas { display: block; max-width: 100%; }
 button, input, select, textarea { font: inherit; color: inherit; }
 a { color: inherit; text-decoration: none; }
-::selection { background: var(--highlight); color: var(--highlight-ink); }
+::selection { background: var(--accent); color: var(--accent-ink); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-chip); }
-.num, table, .kpi-value { font-variant-numeric: tabular-nums; }
+.num, table, .kpi-value, .hero-figure { font-variant-numeric: tabular-nums; }
 /* figures in the mono face, so digits stack down a column and across a row of totals */
-.num, td.n, .kpi-value { font-family: var(--font-mono); letter-spacing: -0.01em; }
+.num, td.n { font-family: var(--font-mono); letter-spacing: -0.01em; }
 /* the small words under or beside a figure stay in the text face, so "0.30% errors" fits one line */
-.num .sub, td.n .sub, .num .other, .num .calls { font-family: var(--font); letter-spacing: 0; }
+.num .sub, td.n .sub, .num .other, .num .calls { font-family: var(--font-sans); letter-spacing: 0; }
 .mono { font-family: var(--font-mono); font-size: 13px; overflow-wrap: anywhere; }
 .muted { color: var(--muted); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
-/* ---------- shell: sidebar + canvas ---------- */
-.app { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 100svh; }
-.sidebar { position: sticky; top: 0; height: 100svh; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; overflow: auto; }
-.sidebar .group-label { margin: 20px 8px 6px; font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
-.nav-item { display: flex; align-items: center; gap: 10px; height: var(--nav-row); padding: 0 8px; border-radius: var(--radius-control); color: var(--muted); transition: background-color var(--t-hover) ease, color var(--t-hover) ease; }
-.nav-item svg { width: 16px; height: 16px; flex: none; stroke-width: 1.5; }
-.nav-item:hover { background: var(--raised); color: var(--text); }
-.nav-item[aria-current="page"] { background: var(--active); color: var(--text); }
-.sidebar .bottom { margin-top: auto; }
-.canvas { min-width: 0; padding: var(--pad); }
+/* ---------- the grid ground (DIRECTION §3) ----------
+   A faint square grid with crosshair corners, in the page margin (--void) only — never behind a
+   card or running text. Removed entirely on phone: a grid margin at 390px is a wasted strip of
+   width, not a frame. The frame itself (.shell-frame, corner ticks) lives in GwShell.vue. */
+body {
+  background-image:
+    repeating-linear-gradient(to right, var(--grid-line) 0 1px, transparent 1px 64px),
+    repeating-linear-gradient(to bottom, var(--grid-line) 0 1px, transparent 1px 64px);
+  padding: 20px;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image: var(--cross-svg);
+  background-size: 64px 64px;
+  background-position: -4px -4px;
+  opacity: 0.6;
+}
+@media (max-width: 480px) {
+  body { padding: 0; background-image: none; }
+  body::before { display: none; }
+}
 
-/* ---------- title block and filters ---------- */
-.title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
-.title-row h1 { font-size: var(--fs-title); line-height: 1; font-weight: 800; letter-spacing: -0.045em; }
+/* ---------- type scale (DIRECTION §2) ---------- */
+.kicker {
+  font-family: var(--font-mono);
+  font-size: var(--fs-kicker);
+  font-weight: 500;
+  letter-spacing: var(--tracking-kicker);
+  text-transform: uppercase;
+  color: var(--faint);
+}
+h1.page-title, .title-row h1 {
+  font-family: var(--font-sans);
+  font-size: var(--fs-h1);
+  font-weight: 800;
+  letter-spacing: var(--tracking-h1);
+  color: var(--text);
+  margin: 2px 0 0;
+}
+.hero-figure {
+  font-family: var(--font-sans);
+  font-size: var(--fs-hero);
+  font-weight: 800;
+  letter-spacing: var(--tracking-hero);
+}
+/* Korean: tracking off, case stays sentence (existing house rule, carried into the kicker family) */
+:root[lang="ko"] .kicker, :root[lang="ko"] .btn, :root[lang="ko"] .seg, :root[lang="ko"] .select-pill, :root[lang="ko"] .chip, :root[lang="ko"] .kpi-label {
+  letter-spacing: 0; text-transform: none;
+}
+
+/* ---------- title block and filters ----------
+   New names per DIRECTION §5 (.page-head etc.) alongside the legacy .title-row/.filters this app's
+   pages already use, restyled the same way, so either markup renders to spec. */
+.page-head { padding: 0; }  /* the shell's .page-body pads every page */
+.page-head-row, .title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .title-row .sub { margin-top: 4px; color: var(--muted); }
-.filters { display: flex; align-items: center; gap: 8px; margin-bottom: var(--gap); flex-wrap: wrap; }
+.page-actions, .title-actions { display: flex; gap: 10px; align-items: center; padding-bottom: 6px; }
+.filters-row, .filters { display: flex; align-items: center; gap: 8px; margin: 20px 0 0; flex-wrap: wrap; }
 .filters .spacer { flex: 1; }
-.stamp { color: var(--faint); font-size: var(--fs-small); }
+.stamp { color: var(--faint); font-family: var(--font-mono); font-size: var(--fs-meta); }
 
-/* ---------- panels and grid ---------- */
+/* ---------- panels and grid ----------
+   .card is mockup.html's own name for this container; .panel is the name this app's pages already
+   used. Same rule, both names, so either markup renders to spec (DIRECTION §1, the card radius/pad
+   tokens; no section numbers this card, meter and index mark). */
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); }
-.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: var(--card-pad); min-width: 0; }
-.panel > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-.panel h2 { font-size: var(--fs-section); line-height: 1.3; font-weight: 600; }
-.panel .meta { color: var(--faint); font-size: var(--fs-small); }
+.panel, .card { background: var(--ground); border: 1px solid var(--border); border-radius: var(--radius-card); padding: var(--card-pad); min-width: 0; position: relative; }
+.panel > header, .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.panel h2, .card-title { font-family: var(--font-sans); font-size: var(--fs-card-title); line-height: 1.3; font-weight: 600; color: var(--text); }
+.panel .meta, .card .meta { color: var(--faint); font-family: var(--font-mono); font-size: var(--fs-meta); }
 /* paired cards in one row: a card stretches to its neighbour only when it has content to fill. Otherwise it keeps
    its own height (add .top to the row), and only an action or a total may be pinned to a stretched card's bottom */
 .grid.top { align-items: start; }
+
+/* the seven primary analytical cards on Overview carry a small index mark, top right (DIRECTION §8).
+   Never on table rows, chips, or nested wells, and never on a card that has header controls in the
+   way — put it in the header row instead when a card has its own control (see Overview's fix note). */
+.card-index {
+  position: absolute; top: 14px; right: 16px;
+  font-family: var(--font-mono); font-size: var(--fs-kicker); color: var(--faint);
+}
 
 /* a chart's heading row: its title (and legend or period) with a fixed 8px to the svg */
 .chart-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 8px; }
@@ -150,7 +258,6 @@ a { color: inherit; text-decoration: none; }
 .card-link { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: var(--text); font-weight: 500; cursor: pointer; text-underline-offset: 3px; }
 .card-link::after { content: ""; width: 12px; height: 12px; flex: none; background: currentColor; -webkit-mask: var(--chevron) center / 12px no-repeat; mask: var(--chevron) center / 12px no-repeat; }
 .card-link:hover { text-decoration: underline; }
-:root { --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4.5 2.5 8 6l-3.5 3.5' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 
 /* list rows: a rule between rows and none above the first. A rule on a rounded box curls up at both ends, so a row
    that carries a rule has square corners */
@@ -158,62 +265,112 @@ a { color: inherit; text-decoration: none; }
 .row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 10px 0; }
 .row + .row { border-top: 1px solid var(--rule); border-radius: 0; }
 
-/* KPIs as one divided strip: a label above a number, no icons, no tiles */
-.kpis { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
-.kpi { padding: 16px var(--card-pad); }
-.kpi + .kpi { border-left: 1px solid var(--border); }
-.kpi-label { color: var(--muted); }
-.kpi-value { margin-top: 6px; font-size: var(--fs-kpi); line-height: 1.15; font-weight: 500; letter-spacing: -0.01em; }
+/* ---------- KPI cells (DIRECTION §8) ----------
+   One bordered container, one 2×2 grid, split by band rules — not four separate cards. */
+.kpi-strip, .kpis {
+  border: 1px solid var(--border); border-radius: var(--radius-card);
+  display: grid; grid-template-columns: 1fr 1fr;
+}
+.kpi-cell, .kpi {
+  padding: 16px 18px;
+  border-right: 1px solid var(--rule-strong);
+  border-bottom: 1px solid var(--rule-strong);
+}
+.kpi-cell:nth-child(2n), .kpi:nth-child(2n) { border-right: none; }
+.kpi-cell:nth-child(n+3), .kpi:nth-child(n+3) { border-bottom: none; }
+.kpi-label { font-family: var(--font-mono); font-size: var(--fs-kicker); letter-spacing: var(--tracking-kicker); text-transform: uppercase; color: var(--faint); }
+.kpi-value { font-size: var(--fs-kpi); font-weight: 800; letter-spacing: -0.01em; margin: 6px 0 4px; }
 .kpi-value small { font-size: 0.55em; color: var(--muted); font-weight: 400; margin-left: 2px; }
-.delta { margin-top: 4px; font-size: var(--fs-small); color: var(--muted); }
-.delta .up { color: var(--positive); } .delta .down { color: var(--negative); }
-/* KPIs as the chart's tabs: the selected one carries a 2px rule and an ink label; the others keep a grey label and
-   their value in ink at a lighter weight (a grey value reads as disabled). When the tabs are the per-entity
-   breakdown, add .entities: nothing changes but the rule */
-.kpis[role="tablist"] .kpi { position: relative; cursor: pointer; }
-.kpis[role="tablist"] .kpi[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent); }
-.kpis[role="tablist"]:not(.entities) .kpi[aria-selected="true"] .kpi-label { color: var(--text); }
-.kpis[role="tablist"]:not(.entities) .kpi[aria-selected="false"] .kpi-value { color: var(--text); font-weight: 400; }
+.kpi-caption { font-size: var(--fs-meta); color: var(--muted); font-family: var(--font-sans); }
+/* Only a bad-direction change gets a colour (DIRECTION §13); "signal"/"up"/"rise" here mean that. */
+.kpi-caption .signal, .delta .up, .delta .down, .kpi-caption .dot { color: var(--negative); }
+.kpi-caption .dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--negative); margin-right: 5px; }
+.delta { margin-top: 4px; font-family: var(--font-mono); font-size: var(--fs-meta); color: var(--muted); }
 
-/* ---------- tables ---------- */
+/* ---------- meters (DIRECTION §8: "thick + thin") ----------
+   A meter is two bars: the thick bar (10px) carries this period's share, the thin bar (2px)
+   beneath it carries the comparison. Exactly one row per list gets .lead (the top-ranked item). */
+.meter-thick { height: 10px; border-radius: 2px; background: var(--rule); position: relative; overflow: hidden; margin-top: 8px; }
+.meter-thick > span { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--border-strong); }
+.meter-thick.lead > span { background: var(--accent); }
+:root[data-theme="light"] .meter-thick.lead > span { background: var(--selected-fill); }
+.meter-thin { height: 2px; margin-top: 3px; border-radius: 1px; background: var(--rule); position: relative; overflow: hidden; }
+.meter-thin > span { position: absolute; inset: 0 auto 0 0; background: var(--faint); }
+/* legacy single-bar meter (spend against a limit, in Alerts' .limit-cell and Access's .cap only —
+   scoped to those two wrappers so it never collides with an unrelated same-named .meter elsewhere,
+   such as Overview's rank-list meter wrapper, DIRECTION §8): a 4px fill on a 1px track */
+.limit-cell .meter, .cap .meter { position: relative; width: 100%; max-width: 160px; margin-top: 6px; height: 4px; background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat; }
+.limit-cell .meter > span, .cap .meter > span { position: absolute; inset: 0 auto 0 0; max-width: 100%; background: var(--text); }
+.limit-cell .meter.over > span, .cap .meter.over > span { background: var(--negative); }
+
+/* ---------- tables (DIRECTION §8) ----------
+   No zebra, no header fill band — the header's only separation is the one heavier rule. */
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
-th { height: 36px; padding: 0 12px; text-align: left; font-weight: 600; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border); white-space: nowrap; }
+th { height: 36px; padding: 0 12px; text-align: left; font-family: var(--font-mono); font-weight: 500; font-size: var(--fs-kicker); letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); border-bottom: 1px solid var(--rule-strong); white-space: nowrap; }
 /* cells share one baseline, so a figure never sits 2px below the name beside it; the row height comes from padding */
-td { padding: calc((var(--row-height) - 20px) / 2) 12px; border-bottom: 1px solid var(--rule); vertical-align: baseline; }
+td { padding: calc((var(--row-height) - 20px) / 2) 12px; font-size: var(--fs-body); color: var(--text); border-bottom: 1px solid var(--rule); vertical-align: baseline; }
 tbody tr:last-child td { border-bottom: 0; }
-/* no hover that changes the fill; a row that drives a detail pane takes the nav pill's fill when selected */
-tbody tr[aria-selected="true"] td { background: var(--active); }
+/* no hover that changes the fill; a row that drives a detail pane takes the active-nav fill when selected */
+tbody tr[aria-selected="true"] td { background: var(--raised); }
 th.n, td.n { text-align: right; }
-td .sub { display: block; font-size: var(--fs-small); color: var(--muted); }
+td .sub { display: block; font-size: var(--fs-meta); color: var(--muted); }
 .truncate { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[lang="ko"] th { letter-spacing: 0; text-transform: none; font-size: 12px; }
 
-/* status pill: a pale tint with dark ink of the same hue, one per row */
-.pill { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: var(--radius-chip); font-size: var(--fs-small); font-weight: 500; background: var(--pill-neutral-bg); color: var(--pill-neutral-ink); white-space: nowrap; }
-.pill.pos { background: var(--pill-positive-bg); color: var(--pill-positive-ink); }
-.pill.neg { background: var(--pill-negative-bg); color: var(--pill-negative-ink); }
-.pill.warn { background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
+/* status pill: by DIRECTION §13 only a bad-direction state carries colour. .neg is the only hue;
+   .warn and .pos (an older vocabulary some pages still pass) read as plain ink, .pos a touch bolder
+   — the same "ink marks it" device as a selected chip, never a second colour. */
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-chip); font-family: var(--font-mono); font-size: var(--fs-kicker); letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.pill.neg { color: var(--negative); border-color: var(--negative); }
+.pill.warn { color: var(--muted); }
+.pill.pos { color: var(--text); border-color: var(--text); font-weight: 600; }
+:root[lang="ko"] .pill { letter-spacing: 0; text-transform: none; }
 
-/* ---------- controls ---------- */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: var(--control-height); padding: 0 14px; border-radius: var(--radius-control); border: 1px solid transparent; background: var(--secondary-bg); color: var(--text); font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color var(--t-hover) ease, opacity var(--t-hover) ease, transform var(--t-press) var(--ease-out); }
-.btn:hover { background: color-mix(in srgb, var(--secondary-bg) 85%, var(--text)); }
+/* ---------- controls (DIRECTION §6-7) ----------
+   Borders, stated once: dashed var(--border-strong) on choice/action controls (buttons, segmented,
+   pills, chips); solid var(--border) on free-text entry and card/panel edges; solid
+   var(--border-strong) only for the frame and a heavier band rule. A dashed control's selected
+   state switches to a solid fill, never a solid border. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: var(--control-height); padding: 0 16px; border-radius: var(--radius-control);
+  font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase;
+  border: 1px dashed var(--border-strong); background: transparent; color: var(--text);
+  white-space: nowrap; cursor: pointer;
+  transition: background-color var(--t-hover) ease, opacity var(--t-hover) ease, transform var(--t-press) var(--ease-out);
+}
+.btn:hover { background: var(--raised); }
 .btn:active { transform: translateY(1px); }
-.btn[disabled] { cursor: not-allowed; opacity: 0.6; transform: none; }
-.btn.primary { background: var(--primary); color: var(--primary-ink); }
-.btn.primary:hover { background: color-mix(in srgb, var(--primary) 85%, var(--surface)); }
-/* a primary that is not ready yet reads as not ready, not as a muddy primary */
-.btn.primary[disabled] { background: var(--secondary-bg); color: var(--muted); opacity: 1; }
-.btn.outline { background: var(--surface); border-color: var(--control); }
-.btn.outline:hover { background: var(--raised); }
-.btn.ghost { background: transparent; }
-.btn.ghost:hover { background: var(--raised); }
-.btn.danger { background: var(--surface); border-color: var(--control); color: var(--negative); }
+.btn[disabled] { color: var(--faint); border-color: var(--border); cursor: not-allowed; transform: none; background: transparent; }
+/* the one filled primary per screen: lime fill in dark, black fill in light */
+.btn.primary, .btn-primary { border-style: solid; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+:root[data-theme="light"] .btn.primary, :root[data-theme="light"] .btn-primary { background: var(--selected-fill); color: var(--selected-ink); border-color: var(--selected-fill); }
+.btn.primary:hover, .btn-primary:hover { background: color-mix(in srgb, var(--accent) 85%, var(--ground)); }
+:root[data-theme="light"] .btn.primary:hover, :root[data-theme="light"] .btn-primary:hover { background: color-mix(in srgb, var(--selected-fill) 85%, var(--ground)); }
+.btn.primary[disabled], .btn-primary[disabled] { background: var(--raised); color: var(--faint); border-color: var(--border); opacity: 1; }
+/* "secondary" and "outline" are the same dashed control (DIRECTION's .btn-secondary) */
+.btn.secondary, .btn.outline, .btn-secondary { background: transparent; border-style: dashed; border-color: var(--border-strong); color: var(--text); }
+.btn.secondary:hover, .btn.outline:hover, .btn-secondary:hover { background: var(--raised); }
+.btn.ghost, .btn-ghost { background: transparent; border: none; padding: 0 2px; height: auto; color: var(--muted); }
+.btn.ghost:hover, .btn-ghost:hover { background: transparent; color: var(--text); }
+.btn.danger { background: transparent; border-color: var(--border-strong); color: var(--negative); }
+.btn.danger:hover { background: var(--raised); }
+
 .field { display: grid; gap: 8px; }
-.field label { font-weight: 500; }
-.field .hint { color: var(--muted); font-size: var(--fs-small); }
-.input { width: 100%; height: var(--field-height); padding: 0 12px; border: 1px solid var(--control); border-radius: var(--radius-control); background: var(--surface); }
+.field label { display: block; font-size: var(--fs-body); font-weight: 500; color: var(--text); }
+.field .hint { color: var(--muted); font-size: var(--fs-meta); }
+/* free-text entry: solid border, never dashed */
+.input, .field input, .field select, .field textarea {
+  width: 100%; height: var(--field-height); padding: 0 12px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-control);
+  font-family: var(--font-sans); font-size: var(--fs-body);
+}
 .input::placeholder { color: var(--faint); }
-.input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); border-radius: var(--radius-control); }
+.input:focus-visible, .field input:focus-visible, .field select:focus-visible {
+  outline: none; border-color: var(--border-strong); box-shadow: 0 0 0 1px var(--border-strong); border-radius: var(--radius-control);
+}
 /* The browser paints a filled field its own bright blue (dark text on it in light, unreadable). An inset
    shadow covers that fill with the field's own colour, so a saved email looks like any other field. */
 input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus {
@@ -222,47 +379,73 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
   transition: background-color 9999s ease-out 0s;
 }
 input:autofill { background: var(--surface); color: var(--text); }
+
+/* select-pill: a GwSelect in "pill" mode (filter bars) reads as a dashed mono control, not a field */
+.select-pill {
+  height: 32px; padding: 0 10px 0 12px;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-control);
+  background: transparent; width: auto;
+  display: inline-flex; align-items: center; gap: 8px;
+  font-family: var(--font-mono); font-size: var(--fs-meta); letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--text);
+}
+.select-pill:focus-visible { box-shadow: 0 0 0 1px var(--border-strong); }
+
+/* tabs: an underline choice, kept for pages that have not moved to .segmented */
 .tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--border); margin-bottom: var(--gap); }
-.tabs a { position: relative; padding: 10px 0; color: var(--muted); transition: color var(--t-hover) ease; }
-.tabs a[aria-selected="true"] { color: var(--text); }
-.tabs a[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--accent); }
-/* as wide as its options; full width only on a narrow phone */
-.segmented { display: inline-flex; width: max-content; max-width: 100%; padding: 2px; border-radius: var(--radius-control); background: var(--raised); }
-.segmented button { white-space: nowrap; height: 28px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; color: var(--muted); cursor: pointer; }
-.segmented button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--control); font-weight: 600; }
+.tabs a, .tabs button { position: relative; padding: 10px 0; border: 0; background: none; color: var(--muted); font-size: var(--fs-body); cursor: pointer; transition: color var(--t-hover) ease; }
+.tabs a[aria-selected="true"], .tabs button[aria-selected="true"] { color: var(--text); }
+.tabs a[aria-selected="true"]::after, .tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--text); }
+.tabs .count { margin-left: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* segmented control (DIRECTION §7): dashed options, the selected one a solid ink fill, never both */
+.segmented { display: inline-flex; width: max-content; max-width: 100%; gap: 6px; }
+.segmented .seg, .segmented button {
+  height: 32px; padding: 0 14px;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-control);
+  font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--muted); background: transparent; white-space: nowrap; cursor: pointer;
+}
+.segmented .seg.selected, .segmented button[aria-pressed="true"] {
+  border-style: solid; background: var(--selected-fill); color: var(--selected-ink); font-weight: 600;
+}
+
+/* chips (DIRECTION §7): dashed, the selected one a solid ink border + raised fill */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 32px; padding: 0 12px;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-chip);
+  font-family: var(--font-mono); font-size: 12px; color: var(--muted);
+  background: transparent; cursor: pointer; white-space: nowrap;
+}
+.chip:hover { background: var(--raised); }
+.chip.selected, .chip[aria-pressed="true"] { border-style: solid; border-width: 1.5px; border-color: var(--text); color: var(--text); background: var(--raised); font-weight: 600; }
+.chip.add, .chip.new-app { color: var(--faint); } /* "+ New app" stays dashed, never selected */
+.chip svg { width: 12px; height: 12px; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; }
+
 .switch { flex: none; appearance: none; width: 32px; height: 20px; border-radius: 999px; background: var(--switch-off); position: relative; cursor: pointer; transition: background-color var(--t-ui) ease; }
-/* the knob is white on light; on dark the "on" track is white, so the knob turns black there (tokens below) */
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--switch-knob); transition: transform var(--t-ui) var(--ease-out), background-color var(--t-ui) ease; }
 .switch:checked { background: var(--accent); } .switch:checked::after { transform: translateX(12px); background: var(--switch-knob-on); }
+:root[data-theme="light"] .switch:checked { background: var(--selected-fill); }
 
-/* empty and loading states keep the frame; a loading value is a flat grey bar at its real size, with no shimmer */
-.empty { display: grid; place-items: center; min-height: 96px; padding: 16px; border: 1px dashed var(--control); border-radius: var(--radius-control); color: var(--muted); text-align: center; }
+/* empty and loading states keep the frame; the empty-state box is in the dashed family (§6) */
+.empty { display: grid; place-items: center; min-height: 96px; padding: 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius-control); color: var(--muted); text-align: center; }
 .skeleton { background: var(--raised); border-radius: var(--radius-chip); }
 
-/* ---------- phone: the navigation folds away and the canvas takes the width ---------- */
-.menu-toggle { display: none; }
+/* a warning: the card's own fill with a thick edge in the one hue that ever carries meaning here */
+.callout { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: inset 3px 0 0 var(--negative); color: var(--text); border-radius: var(--radius-control); }
+/* a thick rule beside a thin one, as a section divider (Settings and Sign-in only) */
+.rule-pair { border: 0; height: 3px; margin: 0; background: linear-gradient(var(--text), var(--text)) left top / 56px 3px no-repeat, linear-gradient(var(--border), var(--border)) left top / 100% 1px no-repeat; }
+
+/* ---------- phone: cards fall to one column ---------- */
 @media (max-width: 860px) {
-  .app { grid-template-columns: minmax(0, 1fr); }
-  /* the menu opens as a full-screen sheet */
-  .sidebar { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 20; background: var(--surface); transform: translateX(-100%); transition: transform var(--t-ui) var(--ease-out); }
-  .sidebar.open { transform: none; }
-  .menu-toggle { display: inline-flex; }
-  .canvas { padding: 16px; }
   .grid > * { grid-column: 1 / -1 !important; }
-  .kpis { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .kpi + .kpi { border-left: 0; }
-  .kpi:nth-child(n + 3) { border-top: 1px solid var(--border); }
-  .kpi:nth-child(2n) { border-left: 1px solid var(--border); }
-  /* an odd count leaves no half-empty row: the last cell takes the full width */
-  .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  /* KPI tabs in a 2-up grid: the selected cell takes a fill, never an underline floating mid-grid */
-  .kpis[role="tablist"] .kpi[aria-selected="true"] { background: var(--active); }
-  .kpis[role="tablist"] .kpi[aria-selected="true"]::after { content: none; }
-  .title-row { flex-wrap: wrap; align-items: flex-start; }
+  .kpi-strip, .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .title-row, .page-head-row { flex-wrap: wrap; align-items: flex-start; }
 }
 @media (max-width: 480px) {
   .segmented { display: flex; width: 100%; }
-  .segmented button { flex: 1; }
+  .segmented .seg, .segmented button { flex: 1; }
 }
 /* A form button is sized from --field-height, including in the setup wizard and sign-in (their own
    CSS reads this token), so raising it here gives every one of them a 44px touch target on phone,
@@ -277,23 +460,14 @@ input:autofill { background: var(--surface); color: var(--text); }
 
 /* ---------- technical-manual parts (shared; pages use these, never their own copies) ---------- */
 /* a label above a figure, and nothing else: never on sentences, buttons or panel titles */
-.micro { font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.micro { font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
 /* Korean has no capitals, and wide tracking breaks its syllable blocks */
 :root[lang="ko"] .micro, :root[lang="ko"] th { letter-spacing: 0; text-transform: none; font-size: 12px; }
-/* a warning: the panel's own fill with a thick orange edge, never a filled block */
-.callout { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: inset 3px 0 0 var(--signal); color: var(--text); border-radius: var(--radius-control); }
-/* spend against a limit: a 4px fill on a 1px track; .over turns the fill orange.
-   <div class="meter" :class="{ over }"><span :style="{ width: pct + '%' }" /></div> */
-.meter { position: relative; width: 100%; max-width: 160px; margin-top: 6px; height: 4px; background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat; }
-.meter > span { position: absolute; inset: 0 auto 0 0; max-width: 100%; background: var(--text); }
-.meter.over > span { background: var(--signal); }
-/* a thick rule beside a thin one, as a section divider (Settings and Sign-in only) */
-.rule-pair { border: 0; height: 3px; margin: 0; background: linear-gradient(var(--text), var(--text)) left top / 56px 3px no-repeat, linear-gradient(var(--border), var(--border)) left top / 100% 1px no-repeat; }
 
 /* phone: every control is at least 44px to touch */
 @media (max-width: 640px) {
-  :root { --control-height: 44px; --fs-title: 32px; }
-  .segmented button { height: 40px; }
+  :root { --control-height: 44px; --fs-title: 32px; --fs-h1: 32px; }
+  .segmented .seg, .segmented button { height: 40px; }
   .switch { overflow: visible; }
   .switch::before { content: ""; position: absolute; inset: -12px -6px; }
   .card-link { padding-block: 12px; margin-block: -12px; }

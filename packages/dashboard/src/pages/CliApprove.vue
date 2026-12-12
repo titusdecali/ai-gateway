@@ -111,7 +111,7 @@ async function onCancel() {
 <template>
   <GwShell plain>
     <section class="cli">
-      <h1>{{ t('Approve a sign-in from your terminal') }}</h1>
+      <h1 class="page-title">{{ t('Approve a sign-in from your terminal') }}</h1>
 
       <form v-if="!request" class="card" novalidate @submit.prevent="onCheck">
         <label for="cli-code" class="label">{{ t('Type the code your terminal shows') }}</label>
@@ -163,7 +163,7 @@ async function onCancel() {
 
 <style scoped>
 .cli { width: min(480px, 100%); margin: 72px auto 0; }
-h1 { font-size: var(--fs-title); line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
+/* h1 weight/size/tracking: the shared h1.page-title rule in styles/app.css (A/DIRECTION.md §2). */
 .card { display: grid; gap: 12px; margin-top: 24px; padding: var(--card-pad); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
 .label { font-weight: 500; }
 /* a code typed and compared by eye: mono, large, spaced (the sheet allows mono for IDs and codes) */
@@ -174,7 +174,9 @@ h1 { font-size: var(--fs-title); line-height: 32px; font-weight: 600; letter-spa
 .actions { display: flex; align-items: center; gap: 20px; margin-top: 4px; }
 .cancel::after { content: none; }
 .result { display: flex; align-items: center; gap: 8px; font-weight: 500; }
-.dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--positive); }
+/* "Approved": a one-time confirmation, not a live indicator — plain ink, not green (A/DIRECTION.md
+   §13, no --positive token; same convention as GwAttemptTrail's .ok .dot). */
+.dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--text); }
 .error { color: var(--negative); }
 code { font-family: var(--font-mono); font-size: 13px; }
 @media (max-width: 640px) {

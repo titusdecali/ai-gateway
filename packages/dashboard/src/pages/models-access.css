@@ -94,8 +94,8 @@
 .ma .check-grid input { width: 16px; height: 16px; margin: 0; accent-color: var(--text); }
 .ma .tier-hint { color: var(--muted); font-size: var(--fs-small); }
 .ma .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.ma .chip { height: 26px; padding: 0 10px; border: 1px solid var(--control); border-radius: var(--radius-chip); background: var(--surface); color: var(--text); font-size: var(--fs-small); cursor: pointer; }
-.ma .chip:hover { background: var(--raised); }
+/* the chip itself is the shared dashed .chip (styles/app.css); only the smaller size here is local */
+.ma .chip { height: 26px; padding: 0 10px; }
 .ma .plain-list { margin: 0; padding-left: 18px; color: var(--muted); }
 .ma .danger-block { display: grid; gap: 8px; }
 .ma .danger-block p { color: var(--muted); }

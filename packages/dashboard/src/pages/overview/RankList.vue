@@ -4,12 +4,14 @@ import GwProviderIcon from '../../components/GwProviderIcon.vue'
 import { count, money, plural } from '../../format'
 import { t } from '../../i18n'
 
-// One ranked list of the overview: apps, who called or models, by spend or by calls.
-// Each row: the name, the ranked figure on the right with the other figure under it, and a 3px bar
-// on a hairline track under the name, as long as its share of the top row (grey, the top row in
-// ink). A row may carry a second line under its name. A list of
-// apps can be chosen from: each row's square is its colour in the chart by app, and the
-// chosen row is the one that chart draws thicker.
+// One ranked list of the overview: apps, who called or models, by spend or by calls (card .03-.05,
+// A/DIRECTION.md §8). Each row: the name, the ranked figure on the right with the other figure under
+// it, and a thick+thin meter under the name (§8 "Meters"): the thick 10px bar is this row's share of
+// the list's top row by the sort metric; the thin 2px bar under it is the row's share of the *other*
+// figure's top (spend share vs. calls share — two related ratios in one glance, never a fabricated
+// "previous period per row", which the gateway does not send per app/caller/model). Exactly the top
+// row gets `.lead` on its thick bar. A list of apps can be chosen from: each row's square is its
+// colour in the chart by app, and the chosen row is the one that chart draws thicker.
 export interface RankRow {
   key: string; label: string; spend: number; calls: number
   /** Its colour in the chart, as a CSS value. */ colour?: string
@@ -30,7 +32,10 @@ const props = withDefaults(defineProps<{
   selectable?: boolean
   /** Set for the model list: each row starts with its provider's mark. */
   icons?: boolean
-}>(), { titleHint: undefined, note: undefined, loading: false, selected: null, selectable: false, icons: false })
+  /** This card's index mark (".03", ".04", ".05"), placed inline after "All N" so it never floats
+   * over that control (BUILD.md's fix to A/mockup.html §8). */
+  index?: string
+}>(), { titleHint: undefined, note: undefined, loading: false, selected: null, selectable: false, icons: false, index: undefined })
 
 const emit = defineEmits<{ select: [key: string] }>()
 
@@ -40,18 +45,20 @@ const expanded = ref(false)
 
 const sorted = computed(() => [...props.rows].sort((a, b) => b[props.by] - a[props.by] || a.label.localeCompare(b.label)))
 const shown = computed(() => (expanded.value ? sorted.value : sorted.value.slice(0, FIRST_ROWS)))
+const other = computed<'spend' | 'calls'>(() => (props.by === 'spend' ? 'calls' : 'spend'))
 const top = computed(() => Math.max(0, ...props.rows.map((r) => r[props.by])))
+const otherTop = computed(() => Math.max(0, ...props.rows.map((r) => r[other.value])))
 
-function share(r: RankRow): string {
-  return top.value > 0 ? `${(r[props.by] / top.value) * 100}%` : '0%'
+function share(r: RankRow, by: 'spend' | 'calls', of: number): string {
+  return of > 0 ? `${(r[by] / of) * 100}%` : '0%'
 }
 
-function main(r: RankRow): string {
+function mainFigure(r: RankRow): string {
   return props.by === 'spend' ? money(r.spend) : count(r.calls)
 }
 
-function other(r: RankRow): string {
-  return props.by === 'spend' ? plural(r.calls, 'call') : money(r.spend)
+function otherFigure(r: RankRow): string {
+  return other.value === 'spend' ? money(r.spend) : plural(r.calls, 'call')
 }
 
 function onRow(r: RankRow) {
@@ -64,12 +71,15 @@ function onToggle() {
 </script>
 
 <template>
-  <section class="panel rank" :aria-busy="loading || undefined">
-    <header>
-      <h2 :title="titleHint">{{ title }}</h2>
-      <button v-if="!loading && rows.length > FIRST_ROWS" type="button" class="card-link" :aria-expanded="expanded" @click="onToggle">
-        {{ expanded ? t('Top {n}', { n: FIRST_ROWS }) : t('All {n}', { n: rows.length }) }}
-      </button>
+  <section class="card rank" :aria-busy="loading || undefined">
+    <header class="card-head">
+      <h2 class="card-title" :title="titleHint">{{ title }}</h2>
+      <span class="head-right">
+        <button v-if="!loading && rows.length > FIRST_ROWS" type="button" class="card-link" :aria-expanded="expanded" @click="onToggle">
+          {{ expanded ? t('Top {n}', { n: FIRST_ROWS }) : t('All {n}', { n: rows.length }) }}
+        </button>
+        <span v-if="index" class="card-index inline">{{ index }}</span>
+      </span>
     </header>
     <ol v-if="loading" class="rows">
       <li v-for="i in FIRST_ROWS" :key="i" class="row"><span class="skeleton name-bar" /><span class="skeleton num-bar" /></li>
@@ -90,11 +100,18 @@ function onToggle() {
             <span v-if="selectable" class="swatch" aria-hidden="true" :style="r.colour ? { background: r.colour } : undefined" />
             <span class="label" :title="r.label"><GwProviderIcon v-if="icons" :name="r.key" class="lead-icon" />{{ r.label }}</span>
             <span v-if="r.sub" class="sub">{{ r.sub }}</span>
-            <span class="track" aria-hidden="true"><span class="fill" :class="{ lead: r[by] === top && top > 0 }" :style="{ width: share(r) }" /></span>
+            <span class="meter" aria-hidden="true">
+              <!-- .meter-thick/.meter-thin as divs: app.css gives them an explicit height, which a
+                   bare inline span ignores (and collapses to nothing) without display:block. The
+                   fill inside stays a <span>: app.css's rule is the child combinator ".meter-thick >
+                   span", matched by element type, not by a class. -->
+              <div class="meter-thick" :class="{ lead: r[by] === top && top > 0 }"><span :style="{ width: share(r, by, top) }" /></div>
+              <div class="meter-thin"><span :style="{ width: share(r, other, otherTop) }" /></div>
+            </span>
           </span>
           <span class="figures num">
-            <span class="main">{{ main(r) }}</span>
-            <span class="other">{{ other(r) }}</span>
+            <span class="main">{{ mainFigure(r) }}</span>
+            <span class="other">{{ otherFigure(r) }}</span>
           </span>
         </component>
       </li>
@@ -105,10 +122,15 @@ function onToggle() {
 
 <style scoped>
 .rank { display: flex; flex-direction: column; }
-.note { padding-top: 12px; color: var(--muted); font-size: var(--fs-small); }
+.head-right { display: flex; align-items: center; gap: 12px; }
+/* inline, after "All N": an absolute mark here would sit on top of that control (BUILD.md's fix to
+   A/mockup.html §8). Scoped to this component, since app.css's .card-index is defined for the
+   default (absolute) placement other cards use. */
+.card-index.inline { position: static; top: auto; right: auto; }
+.note { padding-top: 12px; color: var(--muted); font-size: 12px; }
 .rows { display: grid; }
 li + li .item { border-top: 1px solid var(--rule); }
-.item { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 48px; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.item { display: flex; align-items: flex-start; gap: 16px; width: 100%; min-height: 52px; padding: 8px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 button.item { cursor: pointer; }
 button.item:hover .label { text-decoration: underline; text-underline-offset: 3px; }
 .name { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; row-gap: 6px; flex: 1; min-width: 0; }
@@ -116,18 +138,16 @@ button.item:hover .label { text-decoration: underline; text-underline-offset: 3p
 .lead-icon { margin-right: 8px; }
 .swatch { grid-column: 1; width: 10px; height: 10px; border-radius: 3px; background: var(--chart-muted); }
 .chosen .swatch { outline: 1px solid var(--text); outline-offset: 2px; }
-.chosen .label { font-weight: 500; }
-.sub { grid-column: 2; margin-top: -4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-small); line-height: 16px; }
-/* a thick fill on a full-width hairline, so each share reads against the whole (r1-visual D4a) */
-.track { grid-column: 1 / -1; height: 3px; background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat; }
-.name:not(:has(.swatch)) .label, .name:not(:has(.swatch)) .sub, .name:not(:has(.swatch)) .track { grid-column: 1 / -1; }
-.fill { display: block; height: 3px; background: var(--chart-muted); }
-.fill.lead { background: var(--text); }
+.chosen .label { font-weight: 600; }
+.sub { grid-column: 2; margin-top: -4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; line-height: 16px; }
+/* margin-top: app.css only carries .meter-thick/.meter-thin (the two bars); the wrapper's own
+   spacing is this component's to set. */
+.meter { grid-column: 1 / -1; margin-top: 8px; }
+.name:not(:has(.swatch)) .label, .name:not(:has(.swatch)) .sub, .name:not(:has(.swatch)) .meter { grid-column: 1 / -1; }
 .figures { display: grid; justify-items: end; flex: none; line-height: 18px; }
-.main { font-weight: 500; }
-.other { color: var(--muted); font-size: var(--fs-small); }
-.panel > header { margin-bottom: 12px; }
-.row { display: flex; justify-content: space-between; min-height: 48px; }
+.main { font-weight: 600; }
+.other { color: var(--muted); font-size: 12px; }
+.row { display: flex; justify-content: space-between; min-height: 52px; }
 .name-bar { width: 50%; height: 14px; }
 .num-bar { width: 56px; height: 14px; }
 </style>

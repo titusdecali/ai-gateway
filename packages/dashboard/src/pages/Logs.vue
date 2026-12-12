@@ -206,7 +206,8 @@ const emptyText = computed(() => {
   <GwShell>
     <div class="title-row">
       <div>
-        <h1>{{ t('Calls') }}</h1>
+        <div class="kicker">AI Gateway · {{ t('Watch') }}</div>
+        <h1 class="page-title">{{ t('Calls') }}</h1>
         <p class="sub" aria-live="polite">{{ t('{range}. Open a call to see its tries, rule hits and metadata.', { range: rangeText(filters) }) }}</p>
       </div>
       <a class="btn outline export" :href="exportHref" download>{{ t('Export CSV') }}</a>

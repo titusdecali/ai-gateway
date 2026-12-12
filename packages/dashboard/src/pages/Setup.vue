@@ -137,7 +137,7 @@ onMounted(load)
   <GwShell plain>
     <div class="title-row">
       <div>
-        <h1>{{ progress?.current === null ? t('Your gateway is ready') : t('Set up this gateway') }}</h1>
+        <h1 class="page-title">{{ progress?.current === null ? t('Your gateway is ready') : t('Set up this gateway') }}</h1>
         <p class="sub" aria-live="polite">{{ finding }}</p>
         <p v-if="progress && progress.current !== null && !showFacts" class="sub">{{ t('You can leave and come back. Finished steps stay done.') }}</p>
       </div>
@@ -203,8 +203,8 @@ onMounted(load)
 </template>
 
 <style scoped>
+/* h1 weight/size/tracking: the shared h1.page-title rule in styles/app.css (A/DIRECTION.md §2). */
 .title-row { margin: 16px 0 24px; }
-.title-row h1 { font-size: var(--fs-title); line-height: 1.15; font-weight: 700; letter-spacing: -0.04em; }
 .title-row .sub { margin-top: 4px; color: var(--muted); }
 .setup { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--gap); align-items: start; }
 .setup.solo { grid-template-columns: minmax(0, 728px); }
