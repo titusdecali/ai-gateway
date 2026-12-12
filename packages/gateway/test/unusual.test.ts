@@ -170,6 +170,17 @@ describe('evaluateUnusual', () => {
     expect(mail.sent).toHaveLength(0)
   })
 
+  test('a disabled admin does not receive the unusual-usage email', async () => {
+    const { deps, mail } = await setup()
+    const disabledAt = deps.now()
+    await deps.db.insertInto('users').values({ id: 'u2', email: 'disabled@example.com', name: 'Disabled', role: 'admin', created_at: T0, disabled_at: disabledAt } as never).execute()
+    await history(deps, [1, 1, 1, 1])
+    await spend(deps, inHour(0), 20)
+    await evaluateUnusual(deps, FROM)
+    const ns = mail.sent.find((x) => x.subject.endsWith('namespace billing.invoices'))!
+    expect(ns.to).toEqual(['ada@example.com'])
+  })
+
   test('setting enabled false does nothing', async () => {
     const { deps, mail } = await setup()
     await setSetting(deps.db, 'alerts.unusual', { enabled: false, multiplier: 3, floorUsd: 5 }, T0)

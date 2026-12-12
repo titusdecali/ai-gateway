@@ -213,7 +213,7 @@ async function recipientsOf(db: Db, rule: AlertRuleRow, scopeValue: string | nul
       ids.push(row?.owner_id ?? scopeValue)
     }
   }
-  const owners = ids.length === 0 ? [] : await db.selectFrom('users').select('email').where('id', 'in', ids).execute()
+  const owners = ids.length === 0 ? [] : await db.selectFrom('users').select('email').where('id', 'in', ids).where('disabled_at', 'is', null).execute()
   const out: string[] = []
   const seen = new Set<string>()
   for (const a of [...listed, ...owners.map((o) => o.email)]) {

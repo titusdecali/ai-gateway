@@ -329,6 +329,15 @@ test('a scope that cleared (no rows now, still in state) is seen as a recovery',
   expect((await evaluateRules(deps, FROM)).recoveries).toBe(1)
 })
 
+test('a disabled owner does not receive an email for an owner-scope rule with notifyOwner true', async () => {
+  const { deps, mail } = await setup()
+  await deps.db.updateTable('users').set({ disabled_at: T0 }).where('id', '=', 'u1').execute()
+  await createAlertRule(deps.db, rule({ scopeType: 'owner', scopeValue: 'u1', recipients: [], notifyOwner: true }), T0)
+  await spend(deps, 15, { actor_type: 'agent', actor_id: 'bot-a', owner_id: 'u1' })
+  expect((await evaluateRules(deps, FROM)).emails).toBe(0)
+  expect(mail.sent).toHaveLength(0)
+})
+
 test('notify_owner adds the agent owner email once, without duplicates', async () => {
   const { deps, mail } = await setup()
   await createAlertRule(deps.db, rule({ scopeType: 'actor', scopeValue: '*', recipients: ['ADA@example.com', 'boss@example.com'], notifyOwner: true }), T0)

@@ -68,6 +68,18 @@ test('an unknown email and a disabled user get the same answer and no email', as
   expect(await deps.db.selectFrom('login_codes').selectAll().execute()).toEqual([])
 })
 
+test('a wrong code answers 403 and its fix text mentions wait, and five wrong tries lock for 10 minutes', async () => {
+  const { deps, mail, advance } = await setup()
+  await client(deps).post('/signin/email', { email: 'ada@example.com' })
+  for (let i = 0; i < 5; i++) await client(deps).post('/signin/code', { email: 'ada@example.com', code: 'AAAA-AAAA' })
+  const locked = await client(deps).post('/signin/code', { email: 'ada@example.com', code: codeIn(mail.sent[0]!.text) })
+  expect(locked.status).toBe(403)
+  expect((await locked.json() as any).error.fix).toContain('wait 10 minutes')
+  advance(SIGNIN_CODE_TTL_MS + 1)
+  await client(deps).post('/signin/email', { email: 'ada@example.com' })
+  expect((await client(deps).post('/signin/code', { email: 'ada@example.com', code: codeIn(mail.sent[1]!.text) })).status).toBe(200)
+})
+
 test('a code works once, a wrong code fails, and an expired code fails', async () => {
   const { deps, mail, advance } = await setup()
   const c = client(deps)

@@ -103,7 +103,7 @@ export function createAdminApp(deps: Deps, extend: ((app: AdminApp) => void)[] =
   app.post('/signin/code', async (c) => {
     const body = await readBody(c, z.strictObject({ email, code: z.string().min(1).max(40) }))
     const userId = await useSigninCode(deps, body.email, body.code)
-    if (!userId) throw fail('forbidden', 'The code is not right, or it has expired.', 'Ask for a new code and try again.')
+    if (!userId) throw fail('forbidden', 'The code is not right, or it has expired.', 'Ask for a new code and try again. After 5 wrong tries, wait 10 minutes.')
     await startSession(deps, c, userId)
     await rememberAddress(deps, c.req.header('origin'))
     return c.json({ ok: true })

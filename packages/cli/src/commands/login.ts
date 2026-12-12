@@ -30,7 +30,9 @@ function cleanUrl(text: string, insecureHttp: boolean): string {
   if (u.protocol === 'http:' && !LOCAL_HOSTS.has(u.hostname) && !insecureHttp) {
     throw new UsageError('The gateway address starts with http://, so your session would cross the network in clear text.', 'Use https://. For a gateway on this machine use localhost. To allow it anyway, add --insecure-http.')
   }
-  return u.origin + u.pathname.replace(/\/+$/, '')
+  // Strip "/admin" and anything after it so people who paste a dashboard URL get the gateway base.
+  const path = u.pathname.replace(/\/admin(\/.*)?$/, '')
+  return u.origin + path.replace(/\/+$/, '')
 }
 
 function sameOrigin(candidate: unknown, base: string): boolean {

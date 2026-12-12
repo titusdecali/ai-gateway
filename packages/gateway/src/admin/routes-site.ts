@@ -13,7 +13,7 @@ import { readBody, requireRole } from './session'
 // The Settings page: the dashboard address, the email service, and single sign-on. No route returns a secret,
 // only its last four characters. A value set on the server wins and cannot be changed here.
 
-const SERVICE_NAME: Record<SiteEmailService, string> = { resend: 'Resend', postmark: 'Postmark' }
+const SERVICE_NAME: Record<string, string> = { resend: 'Resend', postmark: 'Postmark', cloudflare: 'Cloudflare', ses: 'Amazon SES', smtp: 'SMTP' }
 const SSO_NAME: Record<SsoProvider, string> = { google: 'Google', microsoft: 'Microsoft', okta: 'Okta' }
 // Keys and client secrets are a few hundred characters at most. This stops a pasted page from being stored.
 const MAX_SECRET_LENGTH = 2000
@@ -31,6 +31,12 @@ function testEmailAdvice(service: string, e: unknown): { message: string; fix: s
   }
   if (text === 'HTTP 422' || text === 'HTTP 400') {
     return { message: `${service} did not accept the From address.`, fix: `Use a From address on a domain you verified with ${service}.` }
+  }
+  if (text.startsWith('Cloudflare: E_SENDER_') || text === 'Cloudflare: E_EMAIL_SENDING_NOT_READY') {
+    return { message: 'Cloudflare did not send the email, because the From domain is not set up for sending.', fix: 'Set up the From domain under Email Service > Email Sending in the Cloudflare dashboard, then try again.' }
+  }
+  if (text === 'Cloudflare: E_RECIPIENT_NOT_ALLOWED' || text === 'Cloudflare: E_RECIPIENT_PLAN_RESTRICTED') {
+    return { message: 'Cloudflare did not send the email to this address.', fix: 'Cloudflare sends only to addresses verified in your account until the domain is set up for sending and the account is on Workers Paid.' }
   }
   return { message: `${service} did not send the email (${text || 'unknown error'}).`, fix: 'Try again later.' }
 }

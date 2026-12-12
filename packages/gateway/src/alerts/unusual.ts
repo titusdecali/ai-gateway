@@ -119,13 +119,13 @@ async function raise(deps: UnusualDeps, from: string | null, f: Found, result: {
 
 /** Every admin, plus the owner when the key is an agent actor. */
 async function recipientsOf(db: Db, f: Found): Promise<string[]> {
-  const admins = await db.selectFrom('users').select('email').where('role', '=', 'admin').orderBy('email').execute()
+  const admins = await db.selectFrom('users').select('email').where('role', '=', 'admin').where('disabled_at', 'is', null).orderBy('email').execute()
   const out = admins.map((a) => a.email)
   if (f.kind === 'actor') {
     const row = await db.selectFrom('call_logs').select(['actor_type', 'owner_id'])
       .where('actor_id', '=', f.key).where('time', '>=', f.hourStart).where('time', '<', f.hourEnd).limit(1).executeTakeFirst()
     if (row?.actor_type === 'agent' && row.owner_id) {
-      const owner = await db.selectFrom('users').select('email').where('id', '=', row.owner_id).executeTakeFirst()
+      const owner = await db.selectFrom('users').select('email').where('id', '=', row.owner_id).where('disabled_at', 'is', null).executeTakeFirst()
       if (owner) out.push(owner.email)
     }
   }

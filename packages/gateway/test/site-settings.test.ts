@@ -4,6 +4,7 @@ import { getSetting } from '../src/settings'
 import { readSiteSecret, siteSource } from '../src/site'
 import { envMasterKey, newMasterKeyBase64 } from '../src/vault'
 import { rotateMasterKey } from '../src/vault-rotate'
+import { cloudflareSender } from '../src/email/cloudflare'
 import { client } from './admin-helpers'
 import { makeDeps } from './helpers'
 
@@ -128,6 +129,20 @@ test('rotating the master key moves the saved secrets too', async () => {
   const newKey = await envMasterKey(newMasterKeyBase64())
   expect(await rotateMasterKey(deps.db, deps.masterKey, newKey)).toMatchObject({ rewrapped: 1 })
   expect(await readSiteSecret(deps.db, newKey, 'email')).toBe(RESEND_KEY)
+})
+
+test('a Cloudflare sender reports the domain setup error', async () => {
+  const { deps } = await makeDeps()
+  deps.site = siteSource({ publicUrl: null, email: cloudflareSender({ send: async () => { throw Object.assign(new Error('x'), { code: 'E_SENDER_DOMAIN_NOT_CONFIGURED' }) } }), emailFrom: 'alerts@example.com', oidc: {} })
+  await ensureInstance(deps.db, deps.now())
+  const admin2 = client(deps, { origin: ORIGIN })
+  await admin2.post('/setup', owner)
+
+  const res = await admin2.post('/settings/email/test')
+  expect(res.status).toBe(502)
+  const { error } = await res.json() as any
+  expect(error.message.startsWith('Cloudflare')).toBe(true)
+  expect(error.fix).toContain('Email Sending')
 })
 
 test('only an admin can read or change these settings', async () => {

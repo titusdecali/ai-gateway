@@ -81,6 +81,17 @@ describe('gw login', () => {
     }
   })
 
+  it('strips trailing "/admin" from the URL so the gateway base is clean', async () => {
+    const routes = { 'POST /admin/api/cli/login': json({ deviceCode: 'd', userCode: 'ABCD2345', verifyUrl: 'https://gw.example.com/admin/cli', intervalSeconds: 2 }), 'POST /admin/api/cli/login/poll': approved }
+    const t = makeEnv(routes)
+    expect(await run(['login', '--url', 'https://gw.example.com/admin/'], t.env)).toBe(0)
+    // The request goes to the gateway base + path, not /admin/admin/...
+    expect(t.calls[0]!.origin).toBe('https://gw.example.com')
+    expect(t.calls[0]!.path).toBe('/admin/api/cli/login')
+    const file = join(t.env.configDir, 'session.json')
+    expect(JSON.parse(readFileSync(file, 'utf8')).url).toBe('https://gw.example.com')
+  })
+
   it('uses the saved address when --url is missing', async () => {
     const t = makeEnv({ 'POST /admin/api/cli/login': start, 'POST /admin/api/cli/login/poll': approved })
     signIn(t.env, { url: 'https://saved.test' })

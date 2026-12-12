@@ -98,21 +98,24 @@ export async function sendSigninCode(deps: Pick<Deps, 'db' | 'now' | 'email' | '
   const code = randomCode()
   await deps.db.insertInto('login_codes').values({ code_hash: await signinHash(email, code), email, purpose: 'signin', data: null, created_at: now, expires_at: now + SIGNIN_CODE_TTL_MS, used_at: null }).execute()
   const shown = `${code.slice(0, 4)}-${code.slice(4)}`
-  if (!deps.email || !deps.emailFrom) {
+  // Read once: on Node the shared deps can change (an admin removes the email service) while the send runs.
+  const sender = deps.email
+  if (!sender || !deps.emailFrom) {
     console.log(`AI Gateway sign-in code for ${email}: ${shown} (email is not set up, so the code is printed here)`)
     return
   }
   const minutes = SIGNIN_CODE_TTL_MS / 60_000
   // The send runs in the background. A known and an unknown email then take the same time to answer.
-  deps.defer(deps.email.send({
+  deps.defer(sender.send({
       from: deps.emailFrom, to: [email], subject: `[AI Gateway] Your sign-in code: ${shown}`,
       text: `Your AI Gateway sign-in code is ${shown}\n\nIt works once and for ${minutes} minutes. If you did not ask for it, ignore this email.`,
       html: `<p>Your AI Gateway sign-in code is <strong>${escapeHtml(shown)}</strong></p><p>It works once and for ${minutes} minutes. If you did not ask for it, ignore this email.</p>`,
   }).then(() => {
-    console.log(`AI Gateway sign-in code: emailed to ${email} through ${deps.email!.name}.`)
+    console.log(`AI Gateway sign-in code: emailed to ${email} through ${sender.name}.`)
   }, (e: unknown) => {
-    // The caller got its answer already. The log names the cause: an EmailError message is a status or an error code, never a secret.
-    console.error(`AI Gateway sign-in code: the email to ${email} failed (${e instanceof Error ? e.message : 'unknown error'}).`)
+    // The caller got its answer already. The code goes to the log, as when email is not set up, so the operator
+    // can pass it on: a person with no password has no other way in. An EmailError message is a status or an error code.
+    console.error(`AI Gateway sign-in code for ${email}: ${shown} (the email failed: ${e instanceof Error ? e.message : 'unknown error'})`)
   }))
 }
 
