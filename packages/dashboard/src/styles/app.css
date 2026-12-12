@@ -201,6 +201,8 @@ td .sub { display: block; font-size: var(--fs-small); color: var(--muted); }
 .btn[disabled] { cursor: not-allowed; opacity: 0.6; transform: none; }
 .btn.primary { background: var(--primary); color: var(--primary-ink); }
 .btn.primary:hover { background: color-mix(in srgb, var(--primary) 85%, var(--surface)); }
+/* a primary that is not ready yet reads as not ready, not as a muddy primary */
+.btn.primary[disabled] { background: var(--secondary-bg); color: var(--muted); opacity: 1; }
 .btn.outline { background: var(--surface); border-color: var(--control); }
 .btn.outline:hover { background: var(--raised); }
 .btn.ghost { background: transparent; }

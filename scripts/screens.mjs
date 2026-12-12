@@ -184,6 +184,12 @@ if (ONLY === 'all' || ONLY === 'pages') {
   await page.getByRole('button', { name: 'Turn on and ask' }).click()
   await page.locator('.ask-drawer figure').waitFor({ timeout: 15000 })
   await shoot(page, 'page-ask')
+  // "Generate report" on the Overview writes its report into the same drawer, as the first answer.
+  await page.getByRole('button', { name: 'New chat' }).click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Generate report' }).click()
+  await page.locator('.ask-drawer .turns .heading').first().waitFor({ timeout: 15000 })
+  await shoot(page, 'page-ask-report')
   await ctx.close()
   await stop(gw)
 }

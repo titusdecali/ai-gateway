@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from 'vue'
 import type { AskChart } from '../api'
-import { askState, canAsk, chartValue, closeAsk, EXAMPLES, MAX_QUESTION, newChat, openAsk, rangeText, send, turnOnAndAsk } from '../ask'
+import { askState, canAsk, chartValue, closeAsk, costText, coverText, EXAMPLES, MAX_QUESTION, newChat, openAsk, send, turnOnAndAsk } from '../ask'
 import { Charts } from '../charts'
-import { money } from '../format'
 import { t } from '../i18n'
 import { blocks } from '../report-text'
 import { session } from '../session'
@@ -17,7 +16,8 @@ import GwButton from './GwButton.vue'
 // closes it, and focus goes back to the button that opened it. The conversation lives in ask.ts.
 //
 // An answer is plain text drawn as lines and "- " bullets with the page's own elements, never as
-// HTML, and at most one chart: a bar list (one series), a line (charts.ts), or a table.
+// HTML, and at most one chart: a bar list (one series), a line (charts.ts), or a table. The Overview's
+// "Generate report" writes its report here too, as an answer with headings (ask.ts askReport).
 
 const input = ref<HTMLInputElement | null>(null)
 const closeButton = ref<HTMLButtonElement | null>(null)
@@ -148,6 +148,7 @@ function onChartEl(el: Element | ComponentPublicInstance | null) {
         <li v-for="(turn, i) in askState.turns" :key="i" :class="turn.role">
           <p v-if="turn.role === 'user'">{{ turn.content }}</p>
           <template v-else>
+            <p v-if="turn.plan?.fallback" class="muted">{{ t('The dates in your question were not clear, so this covers the last 30 days.') }}</p>
             <template v-for="(b, n) in blocks(turn.content)" :key="n">
               <ul v-if="b.kind === 'list'"><li v-for="(item, k) in b.items" :key="k"><template v-for="(s, j) in item" :key="j"><strong v-if="s.bold">{{ s.text }}</strong><template v-else>{{ s.text }}</template></template></li></ul>
               <p v-else :class="{ heading: b.kind === 'heading' }"><template v-for="(s, j) in b.spans" :key="j"><strong v-if="s.bold">{{ s.text }}</strong><template v-else>{{ s.text }}</template></template></p>
@@ -175,12 +176,13 @@ function onChartEl(el: Element | ComponentPublicInstance | null) {
               </div>
             </figure>
             <p class="by">
-              <span v-if="turn.model">{{ t('{model} · {cost}', { model: turn.model, cost: money(turn.costUsd) }) }}</span>
-              <span v-if="turn.range" class="num">{{ rangeText(turn.range) }}</span>
+              <span v-if="turn.model">{{ t('{model} · {cost}', { model: turn.model, cost: costText(turn.costUsd) }) }}</span>
+              <span v-if="turn.range">{{ coverText(turn) }}</span>
             </p>
           </template>
         </li>
         <li v-if="askState.busy === 'ask'" class="assistant waiting" role="status">{{ t('Reading the numbers') }}</li>
+        <li v-else-if="askState.busy === 'report'" class="assistant waiting" role="status">{{ t('Writing the report') }}</li>
       </ol>
 
       <p v-if="askState.error" class="error" role="alert">{{ askState.error.message }} <span class="muted">{{ askState.error.fix }}</span></p>
@@ -199,7 +201,7 @@ function onChartEl(el: Element | ComponentPublicInstance | null) {
         :disabled="askState.busy !== null"
       />
       <GwButton v-if="off" variant="primary" type="submit" :busy="askState.busy === 'turn-on'">{{ t('Turn on and ask') }}</GwButton>
-      <GwButton v-else variant="primary" type="submit" :busy="askState.busy === 'ask'" :disabled="!askState.draft.trim()">{{ t('Ask') }}</GwButton>
+      <GwButton v-else variant="primary" type="submit" :busy="askState.busy === 'ask' || askState.busy === 'report'" :disabled="!askState.draft.trim()">{{ t('Ask') }}</GwButton>
     </form>
   </div>
 </template>
@@ -230,7 +232,8 @@ function onChartEl(el: Element | ComponentPublicInstance | null) {
 .turns > li.user { justify-self: end; max-width: 88%; padding: 8px 12px; border-radius: var(--radius-card); background: var(--raised); }
 .turns ul { display: grid; gap: 4px; padding-left: 18px; list-style: disc; }
 .heading { font-weight: 600; }
-.by { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: var(--fs-small); }
+.heading:not(:first-child) { margin-top: 8px; }
+.by { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-family: var(--font); font-size: var(--fs-small); }
 .waiting { color: var(--muted); }
 .error { color: var(--negative); }
 .chart { display: grid; gap: 8px; margin: 4px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-card); min-width: 0; }
@@ -255,6 +258,7 @@ td.num, th.num { text-align: right; }
 @media (max-width: 640px) {
   .ask-drawer { width: 100vw; border-left: 0; }
   .close { width: 44px; height: 44px; }
+  .link { min-height: 44px; padding: 0 8px; font-size: var(--fs-body); }
   .ask-form { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 }
 </style>

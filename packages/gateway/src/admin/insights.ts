@@ -11,16 +11,16 @@
 import { costOf } from '../cost'
 import type { CatalogModelRow, UserRow } from '../db/types'
 import { describeError, fail } from '../errors'
-import { newLogDraft, writeLog, type LogDraft } from '../logs'
+import { newLogDraft, updateLog, writeLog, type LogDraft } from '../logs'
 import type { Deps } from '../pipeline'
 import { TIMEOUTS } from '../pipeline'
 import { ProviderError } from '../providers/types'
 import { tierPlan, usableKeys, usableModels } from '../routing'
 import { getSetting } from '../settings'
-import { blockedByCaps } from '../budgets'
+import { blockedByCaps, reachedCap } from '../budgets'
 import { decryptSecret } from '../vault'
 import { z } from 'zod'
-import { filterValues, grouped, MAX_SPAN_MS, overview, type GroupBy, type GroupMetric, type GroupRow, type Overview, type ReportFilter } from './reports'
+import { FILTER_LOOKBACK_MS, filterValues, grouped, MAX_SPAN_MS, overview, type GroupBy, type GroupMetric, type GroupRow, type Overview, type ReportFilter } from './reports'
 
 export const INSIGHTS_NAMESPACE = 'gateway.insights'
 /**
@@ -61,7 +61,8 @@ export function facts(o: Overview, f: ReportFilter, names: Map<string, string>, 
   const when = (ms: number) => (hourly ? new Date(ms).toISOString().slice(0, 13) + ':00Z' : day(ms))
   return JSON.stringify({
     generatedAt: new Date(now).toISOString(),
-    range: { from: day(f.from), to: day(Math.min(f.to, now)), days: round((f.to - f.from) / DAY_MS, 1) },
+    // `to` is not included, so the last day is the one before it; a range that runs into the future ends today.
+    range: { from: day(f.from), to: day(Math.min(f.to - 1, now)), days: round((Math.min(f.to, now) - f.from) / DAY_MS, 1) },
     filter: {
       namespace: f.namespace ?? f.namespaceExact ?? null, actor: f.actor ?? null, owner: f.owner ?? null,
       provider: f.provider ?? null, model: f.model ?? null, tier: f.tier ?? null, status: f.status ?? null,
@@ -116,7 +117,10 @@ async function candidates(deps: Deps, settings: InsightsSettings, now: number): 
   return { list: list.slice(0, MAX_TRIES), keys }
 }
 
-/** Calls made by this person in the last hour. Read from the log, so there is no second counter to keep right. */
+/**
+ * Calls made by this person in the last hour. Read from the log, so there is no second counter to keep right.
+ * A call's row is written before the call is made (see ask()), so calls still running are counted too.
+ */
 async function usedThisHour(deps: Deps, userId: string, now: number): Promise<number> {
   const row = await deps.db.selectFrom('call_logs').select((eb) => eb.fn.countAll().as('n'))
     .where('namespace', '=', INSIGHTS_NAMESPACE).where('actor_id', '=', userId).where('time', '>=', now - HOUR_MS).executeTakeFirst()
@@ -126,6 +130,20 @@ async function usedThisHour(deps: Deps, userId: string, now: number): Promise<nu
 async function names(deps: Deps): Promise<Map<string, string>> {
   const rows = await deps.db.selectFrom('users').select(['id', 'name']).limit(500).execute()
   return new Map(rows.map((r) => [r.id, r.name]))
+}
+
+/**
+ * Refuses the call when a spending limit that covers it is reached: the whole gateway, the namespace
+ * gateway.insights (or a parent), this person, or this person as an owner. The same rules and the
+ * same measure as checkBudgets, so the gateway's own calls stop where every app's calls stop.
+ * The dashboard reads the reset time from the message (ask.ts askError), so keep the ISO time in it.
+ */
+async function checkCaps(deps: Deps, user: UserRow, now: number): Promise<void> {
+  const reached = await reachedCap(deps.db, { namespace: INSIGHTS_NAMESPACE, actorId: user.id, owner: user.id }, now)
+  if (!reached) return
+  const reset = new Date(reached.hit.resetAt).toISOString().slice(0, 19) + 'Z'
+  const what = reached.rule.scope_type === 'all' ? 'the whole gateway' : reached.hit.scopeText
+  throw fail('budget_exceeded', `The spending limit for ${what} is reached, so Ask is paused until ${reset}.`, 'An admin can raise the limit on the Alerts and limits page.')
 }
 
 /** Asks the model, trying the next candidate when one fails, and writes one log row per try. */
@@ -140,23 +158,35 @@ async function ask(deps: Deps, user: UserRow, purpose: 'report' | 'chat' | 'plan
   const now = deps.now()
   const settings = await getSetting(deps.db, 'insights')
   if (!settings.enabled) throw fail('forbidden', 'Insights are turned off.', 'An admin turns them on in Settings.')
-  if (await usedThisHour(deps, user.id, now) + (opts.reserve ?? 0) >= MAX_PER_HOUR) {
+  await checkCaps(deps, user, now)
+
+  // The first try's row is written now, before the count, and filled in when the call ends. Parallel
+  // requests (several tabs, a script) then see each other's rows, so they cannot all pass the limit.
+  // It reads 'aborted' until then: true if the gateway stops before the call ends.
+  const first: LogDraft = newLogDraft(now)
+  Object.assign(first, { namespace: INSIGHTS_NAMESPACE, purpose, actor_type: 'human', actor_id: user.id, status: 'aborted' })
+  await writeLog(deps.db, first, now)
+  const unreserve = () => deps.db.deleteFrom('call_logs').where('id', '=', first.id).execute()
+  if (await usedThisHour(deps, user.id, now) + (opts.reserve ?? 0) > MAX_PER_HOUR) {
+    await unreserve()
     throw fail('rate_limited', `You asked for ${MAX_PER_HOUR} answers in the last hour.`, 'Wait a few minutes and try again.')
   }
   const { list, keys } = await candidates(deps, settings, now)
   if (list.length === 0) {
+    await unreserve()
     throw fail('no_model_available', settings.model ? `The insights model "${settings.model}" cannot be used right now.` : 'No model is available for insights.', 'An admin picks another model in Settings, or adds a provider key and approves a model.')
   }
-  for (const model of list) {
+  for (const [i, model] of list.entries()) {
     const started = deps.now()
     const key = keys.get(model.provider)!
-    const log: LogDraft = newLogDraft(started)
+    const log: LogDraft = i === 0 ? first : newLogDraft(started)
+    if (i === 0) log.time = started
     Object.assign(log, {
       namespace: INSIGHTS_NAMESPACE, purpose, actor_type: 'human', actor_id: user.id,
       provider: model.provider, provider_key_label: key.label, model: model.id,
     })
     const write = async () => {
-      try { await writeLog(deps.db, log, deps.now()) } catch (e) { console.error(`gateway: could not write the log row of an insights call. ${describeError(e)}`) }
+      try { await (i === 0 ? updateLog : writeLog)(deps.db, log, deps.now()) } catch (e) { console.error(`gateway: could not write the log row of an insights call. ${describeError(e)}`) }
     }
     try {
       const apiKey = await decryptSecret(deps.masterKey, key)
@@ -189,12 +219,16 @@ async function context(deps: Deps, f: ReportFilter): Promise<string> {
   return facts(o, f, people, deps.now())
 }
 
-export async function writeReport(deps: Deps, user: UserRow, f: ReportFilter, language: Language = 'en'): Promise<Answer> {
+/** The days a filter covers, both included, as YYYY-MM-DD. `to` is not included; a range into the future ends today. */
+const daysOf = (f: { from: number; to: number }, now: number) => ({ from: day(f.from), to: day(Math.max(f.from, Math.min(f.to - 1, now))) })
+
+export async function writeReport(deps: Deps, user: UserRow, f: ReportFilter, language: Language = 'en'): Promise<Answer & { range: { from: string; to: string } }> {
   const data = await context(deps, f)
-  return ask(deps, user, 'report', [
+  const answer = await ask(deps, user, 'report', [
     { role: 'system', content: `${RULES}\n\n${REPORT_TASK}${IN_LANGUAGE[language]}` },
     { role: 'user', content: `The report data:\n${data}` },
   ])
+  return { ...answer, range: daysOf(f, deps.now()) }
 }
 
 export async function answerQuestion(deps: Deps, user: UserRow, f: ReportFilter, chat: ChatMessage[], language: Language = 'en'): Promise<Answer> {
@@ -320,13 +354,22 @@ const CHART_BLOCK = /```chart[^\n]*\n?([\s\S]*?)```/g
 /** A chart block the model started and did not close (cut off by the output limit). */
 const OPEN_CHART_BLOCK = /```chart[\s\S]*$/
 
-/** Takes every ```chart block out of the text. The first one is validated; an invalid one is dropped. */
-export function splitChart(answer: string): { text: string; chart: AskChart | null } {
+/** What the gateway keeps of the model's chart when it draws the numbers itself: the kind and the title. */
+export interface ChartHint { type: AskChart['type'] | null; title: string }
+
+/**
+ * Takes every ```chart block out of the text. The first one is validated; an invalid one is dropped.
+ * `hint` holds the first block's type and title even when the rest of it is broken, or null with no block.
+ */
+export function splitChart(answer: string): { text: string; chart: AskChart | null; hint: ChartHint | null } {
   const blocks = [...answer.matchAll(CHART_BLOCK)].map((m) => m[1] ?? '')
   const text = answer.replace(CHART_BLOCK, '').replace(OPEN_CHART_BLOCK, '').trim()
-  if (blocks.length === 0) return { text, chart: null }
-  const parsed = chartSchema.safeParse(firstObject(blocks[0]!))
-  return { text, chart: parsed.success ? parsed.data : null }
+  if (blocks.length === 0) return { text, chart: null, hint: null }
+  const raw = firstObject(blocks[0]!) as { type?: unknown; title?: unknown } | null
+  const type = z.enum(['bar', 'line', 'table']).safeParse(raw?.type)
+  const hint = { type: type.success ? type.data : null, title: typeof raw?.title === 'string' ? raw.title.trim().slice(0, MAX_CHART_TITLE) : '' }
+  const parsed = chartSchema.safeParse(raw)
+  return { text, chart: parsed.success ? parsed.data : null, hint }
 }
 
 const PLAN_PROMPT = [
@@ -343,29 +386,84 @@ const PLAN_PROMPT = [
 const ASK_TASK = [
   'Answer the last question from the JSON. Lead with the answer. Use at most 120 words, in plain sentences or "- " bullets, with no headings and no tables in the text.',
   'Use only the numbers in the JSON. When the JSON does not answer the question, say so in one sentence.',
+  'When the plan has "unmatched", say that no such app, caller, owner, model or provider exists (name the kind and the value), list the closest names from "knownNames", and give no total for it.',
   'When a chart helps, end with one fenced block: a line with ```chart, one JSON object, then a line with ```. The object has this shape:',
   '{"type":"bar"|"line"|"table","title":string,"unit":"usd"|"calls"|"percent","labels":string[],"series":[{"name":string,"values":number[]}]}',
   `At most ${MAX_CHART_LABELS} labels and ${MAX_CHART_SERIES} series, each series with one number per label. Use bar for a breakdown, line for days in order, table for several figures per row. Percent values go from 0 to 100.`,
 ].join('\n')
 
+type FilterKind = keyof AskPlan['filter']
+const FILTER_KINDS: readonly FilterKind[] = ['app', 'caller', 'owner', 'model', 'provider']
+
+/** What the plan counted, for the answer's foot line. Callers and owners are named by name, not id. */
+export interface AskPlanShown {
+  groupBy: GroupBy | null
+  metric: GroupMetric
+  filter: AskPlan['filter']
+  /** Filter values that match no name in the log. They were left out of the numbers. */
+  unmatched: AskPlan['filter']
+  /** True when the plan could not be read and the last FALLBACK_DAYS days were used. */
+  fallback: boolean
+}
+
 export interface AskAnswer extends Answer {
   chart: AskChart | null
   /** The days the numbers cover, both included. */
   range: { from: string; to: string }
+  plan: AskPlanShown
 }
 
-/** Turns names into ids: a person is named by name in the chat, but the log holds their id. */
-function personId(value: string, people: Map<string, string>): string {
-  const lower = value.toLowerCase()
-  for (const [id, name] of people) if (name.toLowerCase() === lower) return id
-  return value
-}
+type Known = Awaited<ReturnType<typeof filterValues>>
 
-async function knownValues(deps: Deps, people: Map<string, string>): Promise<string> {
-  const v = await filterValues(deps.db, deps.now())
+function knownValues(v: Known, people: Map<string, string>): string {
   const cap = (list: string[]) => list.slice(0, PLAN_KNOWN_VALUES)
   const named = (ids: string[]) => cap(ids.map((id) => people.get(id) ?? id))
   return JSON.stringify({ apps: cap(v.namespaces), callers: named(v.actors), owners: named(v.owners), models: cap(v.models), providers: cap(v.providers) })
+}
+
+/** The names of one kind the log holds, as people read them (a person by name). */
+function namesOf(kind: FilterKind, v: Known, people: Map<string, string>): string[] {
+  const named = (ids: string[]) => ids.map((id) => people.get(id) ?? id)
+  return ({ app: v.namespaces, caller: named(v.actors), owner: named(v.owners), model: v.models, provider: v.providers })[kind].slice(0, PLAN_KNOWN_VALUES)
+}
+
+/**
+ * Matches each filter value of the plan against the names in the log, without regard to case. A value
+ * the log does not hold matches nothing, so its totals would read as $0, a false answer. Such a value
+ * is left out of the query and returned in `unmatched`, and the answer says no such name exists.
+ * - app: a namespace, or the parent of some ("support" covers "support.chat", as the Overview filter does).
+ * - caller, owner: a person by name or id (even with no calls: their zero is true), or an id in the log.
+ * - model: a model id, or the end of exactly one ("claude-haiku-5.5"). provider: a provider name.
+ * `query` holds the values for the query (people as ids); `shown` the same values as people read them.
+ */
+export function matchFilter(filter: AskPlan['filter'], v: Known, people: Map<string, string>): { query: AskPlan['filter']; shown: AskPlan['filter']; unmatched: AskPlan['filter'] } {
+  const out = { query: {} as AskPlan['filter'], shown: {} as AskPlan['filter'], unmatched: {} as AskPlan['filter'] }
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+  const person = (value: string, ids: string[]): string | undefined => {
+    for (const [id, name] of people) if (same(name, value) || same(id, value)) return id
+    return ids.find((id) => same(id, value))
+  }
+  for (const kind of FILTER_KINDS) {
+    const value = filter[kind]
+    if (value === undefined) continue
+    let found: string | undefined
+    if (kind === 'app') {
+      const lower = value.toLowerCase()
+      found = v.namespaces.find((n) => same(n, value))
+        ?? v.namespaces.find((n) => n.toLowerCase().startsWith(`${lower}.`))?.slice(0, value.length)
+    } else if (kind === 'caller' || kind === 'owner') {
+      found = person(value, kind === 'caller' ? v.actors : v.owners)
+    } else if (kind === 'model') {
+      const ends = v.models.filter((m) => m.toLowerCase().endsWith(`/${value.toLowerCase()}`))
+      found = v.models.find((m) => same(m, value)) ?? (ends.length === 1 ? ends[0] : undefined)
+    } else {
+      found = v.providers.find((p) => same(p, value))
+    }
+    if (found === undefined) { out.unmatched[kind] = value; continue }
+    out.query[kind] = found
+    out.shown[kind] = kind === 'caller' || kind === 'owner' ? people.get(found) ?? found : found
+  }
+  return out
 }
 
 function groupedFacts(rows: GroupRow[], by: GroupBy, people: Map<string, string>): string {
@@ -376,22 +474,78 @@ function groupedFacts(rows: GroupRow[], by: GroupBy, people: Map<string, string>
   })))
 }
 
+/** The series name of a chart the gateway draws from grouped rows, in the page language. */
+const METRIC_NAME: Record<Language, Record<GroupMetric, string>> = {
+  en: { spend: 'Spend', calls: 'Calls', errors: 'Failed or blocked calls' },
+  ko: { spend: '지출', calls: '호출', errors: '실패하거나 차단된 호출' },
+}
+
+/**
+ * The chart for a breakdown, drawn from the grouped rows themselves, so every figure is the data and
+ * not the model's copy of it. Only the model's kind of chart and its title are kept. Days run oldest first.
+ */
+export function chartFromRows(rows: GroupRow[], by: GroupBy, metric: GroupMetric, hint: ChartHint, people: Map<string, string>, language: Language): AskChart | null {
+  if (rows.length === 0) return null
+  const named = by === 'caller' || by === 'owner'
+  const kept = rows.slice(0, MAX_CHART_LABELS)
+  // A line joins days in order. Across apps or people it would draw a trend that is not there.
+  const type = hint.type === null || (hint.type === 'line' && by !== 'day') ? (by === 'day' ? 'line' : 'bar') : hint.type
+  return {
+    type, title: hint.title, unit: metric === 'spend' ? 'usd' : 'calls',
+    labels: kept.map((r) => (named ? people.get(r.key) ?? r.key : r.key).slice(0, MAX_CHART_LABEL)),
+    series: [{ name: METRIC_NAME[language][metric], values: kept.map((r) => (metric === 'spend' ? round(r.spend) : metric === 'calls' ? r.calls : r.errors)) }],
+  }
+}
+
+/**
+ * Every number in the facts JSON, rounded to 2 decimals. A rate (a key ending in "Rate") is added
+ * as a percent too, since a chart in percent shows 0.25 as 25.
+ */
+function numbersIn(json: string): Set<number> {
+  const out = new Set<number>()
+  const walk = (v: unknown, key: string) => {
+    if (typeof v === 'number') {
+      out.add(round(v, 2))
+      if (/rate$/i.test(key)) out.add(round(v * 100, 2))
+    } else if (Array.isArray(v)) {
+      for (const x of v) walk(x, key)
+    } else if (v && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) walk(x, k)
+    }
+  }
+  walk(JSON.parse(json), '')
+  return out
+}
+
+/** The model's own chart is kept only when every value is a number from the data it was given. */
+export function chartMatchesFacts(chart: AskChart, factsJson: string): boolean {
+  const known = numbersIn(factsJson)
+  return chart.series.every((s) => s.values.every((v) => known.has(round(v, 2))))
+}
+
 export async function askQuestion(deps: Deps, user: UserRow, chat: ChatMessage[], language: Language = 'en'): Promise<AskAnswer> {
   const recent = chat.slice(-MAX_CHAT_MESSAGES)
   const people = await names(deps)
   const now = deps.now()
+  const recentValues = await filterValues(deps.db, now)
 
   const planned = await ask(deps, user, 'plan', [
-    { role: 'system', content: `${PLAN_PROMPT}\n\nToday (UTC): ${day(now)}\nKnown values: ${await knownValues(deps, people)}` },
+    { role: 'system', content: `${PLAN_PROMPT}\n\nToday (UTC): ${day(now)}\nKnown values: ${knownValues(recentValues, people)}` },
     ...recent.slice(-PLAN_CHAT_MESSAGES),
   ], { maxOutputTokens: PLAN_MAX_OUTPUT_TOKENS, temperature: 0, reserve: 1 })
   const plan = parsePlan(planned.text, now)
 
+  // The known values above cover the filter bar's look-back. A plan that reaches further back is
+  // matched against names from its own range too, so an app that stopped calling still matches.
+  const values = Object.keys(plan.filter).length > 0 && plan.from < now - FILTER_LOOKBACK_MS
+    ? await filterValues(deps.db, now, plan.from) : recentValues
+  const matched = matchFilter(plan.filter, values, people)
+  const unmatchedKinds = Object.keys(matched.unmatched) as FilterKind[]
+
   const f: ReportFilter = {
     from: plan.from, to: plan.to, flagged: false,
-    namespace: plan.filter.app, model: plan.filter.model, provider: plan.filter.provider,
-    actor: plan.filter.caller === undefined ? undefined : personId(plan.filter.caller, people),
-    owner: plan.filter.owner === undefined ? undefined : personId(plan.filter.owner, people),
+    namespace: matched.query.app, model: matched.query.model, provider: matched.query.provider,
+    actor: matched.query.caller, owner: matched.query.owner,
   }
   const [o, rows] = await Promise.all([
     overview(deps.db, f),
@@ -399,9 +553,17 @@ export async function askQuestion(deps: Deps, user: UserRow, chat: ChatMessage[]
       : grouped(deps.db, f, plan.groupBy, plan.metric, plan.groupBy === 'day' ? MAX_CHART_LABELS : MAX_GROUP_ROWS),
   ])
   const shown = plan.groupBy === 'day' && rows ? [...rows].reverse() : rows
+  const factsJson = facts(o, f, people, now)
+  const planJson = {
+    metric: plan.metric, groupBy: plan.groupBy, filter: matched.shown, usedDefaultRange: plan.fallback,
+    ...(unmatchedKinds.length ? {
+      unmatched: matched.unmatched,
+      knownNames: Object.fromEntries(unmatchedKinds.map((k) => [k, namesOf(k, values, people)])),
+    } : {}),
+  }
   const data = [
-    `The report data:\n${facts(o, f, people, now)}`,
-    `The question's plan: ${JSON.stringify({ metric: plan.metric, groupBy: plan.groupBy, filter: plan.filter, usedDefaultRange: plan.fallback })}`,
+    `The report data:\n${factsJson}`,
+    `The question's plan: ${JSON.stringify(planJson)}`,
     ...(shown && plan.groupBy ? [`The grouped rows (by ${plan.groupBy}, at most ${plan.groupBy === 'day' ? MAX_CHART_LABELS : MAX_GROUP_ROWS}):\n${groupedFacts(shown, plan.groupBy, people)}`] : []),
   ].join('\n\n')
 
@@ -409,11 +571,14 @@ export async function askQuestion(deps: Deps, user: UserRow, chat: ChatMessage[]
     { role: 'system', content: `${RULES}\n\n${ASK_TASK}${IN_LANGUAGE[language]}\n\n${data}` },
     ...recent,
   ])
-  const { text, chart } = splitChart(answer.text)
-  const today = startOfDay(now)
-  const lastDay = plan.to - DAY_MS
+  const split = splitChart(answer.text)
+  // A breakdown is drawn from its rows. Without one, the model's chart stays only when its numbers are the data's.
+  const chart = shown && plan.groupBy
+    ? (split.hint ? chartFromRows(shown, plan.groupBy, plan.metric, split.hint, people, language) : null)
+    : split.chart && chartMatchesFacts(split.chart, factsJson) ? split.chart : null
   return {
-    text, chart, model: answer.model, costUsd: round(planned.costUsd + answer.costUsd, 8),
-    range: { from: day(plan.from), to: day(lastDay <= today ? lastDay : Math.max(plan.from, today)) },
+    text: split.text, chart, model: answer.model, costUsd: round(planned.costUsd + answer.costUsd, 8),
+    range: daysOf(plan, now),
+    plan: { groupBy: plan.groupBy, metric: plan.metric, filter: matched.shown, unmatched: matched.unmatched, fallback: plan.fallback },
   }
 }

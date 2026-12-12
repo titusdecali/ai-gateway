@@ -171,8 +171,26 @@ export interface AskChart {
   series: { name: string; values: number[] }[]
 }
 
+/** One filter of an Ask plan, by kind. Callers and owners are people's names. */
+export interface AskFilter { app?: string; caller?: string; owner?: string; model?: string; provider?: string }
+
+/** What the gateway counted for an Ask answer. `fallback`: the dates could not be read, so it is the last 30 days. */
+export interface AskPlan {
+  groupBy: 'day' | 'app' | 'caller' | 'owner' | 'model' | 'provider' | null
+  metric: 'spend' | 'calls' | 'errors'
+  filter: AskFilter
+  /** Filter values that match no name. They were left out of the numbers. */
+  unmatched: AskFilter
+  fallback: boolean
+}
+
 /** The answer of POST /insights/ask. `range` holds the days the numbers cover, both included, as YYYY-MM-DD. */
 export interface AskAnswer {
   text: string; chart: AskChart | null; model: string; costUsd: number
   range: { from: string; to: string }
+  /** Missing from gateways before it was added. */
+  plan?: AskPlan
 }
+
+/** The answer of POST /insights/report. `range` is missing from gateways before it was added. */
+export interface ReportAnswer { text: string; model: string; costUsd: number; range?: { from: string; to: string } }

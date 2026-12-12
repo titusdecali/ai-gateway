@@ -21,13 +21,21 @@ export function newLogDraft(time: number): LogDraft {
   }
 }
 
+const toRow = (draft: LogDraft, now: number): CallLogRow => ({
+  ...draft,
+  latency_ms: now - draft.time,
+  attempts: JSON.stringify(draft.attempts),
+  attempt_count: draft.attempts.length,
+  metadata: draft.metadata ? JSON.stringify(draft.metadata) : null,
+  rule_hits: draft.rule_hits.length > 0 ? JSON.stringify(draft.rule_hits) : null,
+})
+
 export async function writeLog(db: Db, draft: LogDraft, now: number): Promise<void> {
-  await db.insertInto('call_logs').values({
-    ...draft,
-    latency_ms: now - draft.time,
-    attempts: JSON.stringify(draft.attempts),
-    attempt_count: draft.attempts.length,
-    metadata: draft.metadata ? JSON.stringify(draft.metadata) : null,
-    rule_hits: draft.rule_hits.length > 0 ? JSON.stringify(draft.rule_hits) : null,
-  }).execute()
+  await db.insertInto('call_logs').values(toRow(draft, now)).execute()
+}
+
+/** Rewrites a row that writeLog wrote earlier (same id), for a call logged before it was made. */
+export async function updateLog(db: Db, draft: LogDraft, now: number): Promise<void> {
+  const { id, ...rest } = toRow(draft, now)
+  await db.updateTable('call_logs').set(rest).where('id', '=', id).execute()
 }

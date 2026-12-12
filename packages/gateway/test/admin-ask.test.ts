@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { INSIGHTS_NAMESPACE, MAX_PER_HOUR, parsePlan, splitChart } from '../src/admin/insights'
+import { chartMatchesFacts, INSIGHTS_NAMESPACE, matchFilter, MAX_PER_HOUR, parsePlan, splitChart } from '../src/admin/insights'
 import { setSetting } from '../src/settings'
 import { signedIn } from './admin-helpers'
 import { makeDeps, seed } from './helpers'
@@ -94,11 +94,11 @@ test('a valid chart block is returned parsed and taken out of the text', async (
 })
 
 test('an invalid chart block is dropped, and the text stays', async () => {
-  expect(splitChart('Text.\n```chart\n{"type":"pie","title":"x","unit":"usd","labels":["a"],"series":[{"name":"s","values":[1]}]}\n```')).toEqual({ text: 'Text.', chart: null })
+  expect(splitChart('Text.\n```chart\n{"type":"pie","title":"x","unit":"usd","labels":["a"],"series":[{"name":"s","values":[1]}]}\n```')).toEqual({ text: 'Text.', chart: null, hint: { type: null, title: 'x' } })
   expect(splitChart('Text.\n```chart\n{"type":"bar","title":"x","unit":"usd","labels":["a","b"],"series":[{"name":"s","values":[1]}]}\n```').chart).toBeNull()
   expect(splitChart('Text.\n```chart\nnot json\n```').chart).toBeNull()
   // Cut off by the output limit: the half block is removed too.
-  expect(splitChart('Text.\n```chart\n{"type":"bar"')).toEqual({ text: 'Text.', chart: null })
+  expect(splitChart('Text.\n```chart\n{"type":"bar"')).toEqual({ text: 'Text.', chart: null, hint: null })
   // Too many labels and series are clamped, long text is cut.
   const many = { type: 'line', title: 't'.repeat(500), unit: 'calls', labels: Array.from({ length: 40 }, (_, i) => `d${i}`), series: Array.from({ length: 5 }, (_, i) => ({ name: `s${i}`, values: Array(40).fill(1) })) }
   const clamped = splitChart('```chart\n' + JSON.stringify(many) + '\n```').chart!
@@ -156,4 +156,106 @@ test('the plan is clamped to tomorrow, 400 days back, and at least one day', () 
   // A fenced plan with empty filter values and unknown keys is read.
   const fenced = parsePlan('```json\n' + plan({ filter: { app: 'billing', model: '', extra: 'x' }, metric: null }) + '\n```', now)
   expect(fenced).toMatchObject({ filter: { app: 'billing' }, metric: 'spend', fallback: false })
+})
+
+test('the answer says what the plan counted, and a plan that failed says so', async () => {
+  const p = provider(plan({ groupBy: 'app', metric: 'calls', filter: { app: 'BILLING', caller: 'ada' } }), 'One call.')
+  const { c } = await setup(p)
+  const body = (await (await c.post('/insights/ask', question('Billing calls by Ada?'))).json()) as any
+  // "BILLING" is the parent of billing.invoice-summary, so it is kept in the log's own case.
+  expect(body.plan).toEqual({ groupBy: 'app', metric: 'calls', filter: { app: 'billing', caller: 'Ada' }, unmatched: {}, fallback: false })
+
+  const bad = provider('no plan', 'Spend was $4.25.')
+  const { c: c2 } = await setup(bad)
+  expect(((await (await c2.post('/insights/ask', question('Spend this week?'))).json()) as any).plan.fallback).toBe(true)
+})
+
+test('a filter value that matches no name is left out, and the answer model is told it does not exist', async () => {
+  const p = provider(plan({ filter: { app: 'bakery', model: 'claude-haiku-5.5' } }), 'No app named bakery.')
+  const { c } = await setup(p)
+  const body = (await (await c.post('/insights/ask', question('What did bakery spend?'))).json()) as any
+  expect(body.plan).toMatchObject({ filter: { model: 'openrouter/anthropic/claude-haiku-5.5' }, unmatched: { app: 'bakery' } })
+  const system = p.sent[1].messages[0].content as string
+  expect(system).toContain('"unmatched":{"app":"bakery"}')
+  expect(system).toContain('"knownNames":{"app":["billing.invoice-summary","support.chat"]}')
+  // The totals are the whole range, not a false $0 for an app that does not exist.
+  expect(system).toContain('"spendUsd":4.25')
+  expect(system).toContain('When the plan has "unmatched"')
+})
+
+test('matching ignores case, reads people by name, and a model by the end of its id', () => {
+  const v = { namespaces: ['support.chat', 'Billing'], actors: ['u1', 'triage-bot'], owners: ['u1'], models: ['openrouter/a/m-1', 'openai/m-1', 'openai/m-2'], providers: ['openrouter'] }
+  const people = new Map([['u1', 'Ada'], ['u2', 'Bo']])
+  const m = matchFilter({ app: 'billing', caller: 'TRIAGE-BOT', owner: 'bo', model: 'm-2', provider: 'OpenRouter' }, v, people)
+  expect(m.query).toEqual({ app: 'Billing', caller: 'triage-bot', owner: 'u2', model: 'openai/m-2', provider: 'openrouter' })
+  expect(m.shown).toMatchObject({ owner: 'Bo' })
+  // "m-1" ends two ids, so it matches none. "support.c" is not a whole part of a name.
+  expect(matchFilter({ model: 'm-1', app: 'support.c' }, v, people).unmatched).toEqual({ model: 'm-1', app: 'support.c' })
+})
+
+test('a breakdown chart is drawn from the rows, not from the numbers the model typed', async () => {
+  const typed = { type: 'line', title: 'Spend by app', unit: 'percent', labels: ['x'], series: [{ name: 'S', values: [99] }] }
+  const p = provider(plan({ groupBy: 'app' }), `Billing leads.\n\`\`\`chart\n${JSON.stringify(typed)}\n\`\`\``)
+  const { c } = await setup(p)
+  const body = (await (await c.post('/insights/ask', { ...question('Spend by app?'), language: 'ko' })).json()) as any
+  // A line across apps would draw a trend that is not there, so it becomes bars.
+  expect(body.chart).toEqual({
+    type: 'bar', title: 'Spend by app', unit: 'usd',
+    // The plan call is in the log by now, so it is a row too.
+    labels: ['billing.invoice-summary', 'support.chat', INSIGHTS_NAMESPACE], series: [{ name: '지출', values: [3, 1.25, 0.0015] }],
+  })
+  // No chart block: no chart.
+  const none = provider(plan({ groupBy: 'caller' }), 'Ada spent most.')
+  const { c: c2 } = await setup(none)
+  expect(((await (await c2.post('/insights/ask', question('Who spent most?'))).json()) as any).chart).toBeNull()
+})
+
+test('without a breakdown, the model chart stays only when every value is in the data', () => {
+  const facts = JSON.stringify({ totals: { spendUsd: 4.25, errorRate: 0.125 }, spendPerDay: [['2023-11-13', 1.25], ['2023-11-14', 3]] })
+  const chart = (values: number[]) => ({ type: 'bar' as const, title: 't', unit: 'usd' as const, labels: values.map(String), series: [{ name: 's', values }] })
+  expect(chartMatchesFacts(chart([3, 1.25, 4.2500001]), facts)).toBe(true)
+  expect(chartMatchesFacts(chart([12.5]), facts)).toBe(true) // the error rate as a percent
+  expect(chartMatchesFacts(chart([3, 1.52]), facts)).toBe(false) // two digits swapped
+})
+
+test('the facts end on the last day of the range, not the day after', async () => {
+  const p = provider(plan({ from: '2023-11-06', to: '2023-11-12' }), 'x')
+  const { c } = await setup(p)
+  await c.post('/insights/ask', question('Spend last week?'))
+  const facts = JSON.parse((p.sent[1].messages[0].content as string).split('The report data:\n')[1]!.split('\n\n')[0]!)
+  expect(facts.range).toEqual({ from: '2023-11-06', to: '2023-11-12', days: 7 })
+})
+
+test('a spending limit for the whole gateway stops Ask and reports before any model call', async () => {
+  const p = provider(plan(), 'x')
+  const { deps, c, now } = await setup(p)
+  await deps.db.insertInto('alert_rules').values({
+    id: 'cap1', name: 'All', kind: 'cap', scope_type: 'all', scope_value: null, metric: 'spend', time_window: 'day',
+    threshold: 2, recipients: '[]', notify_owner: 0, enabled: 1, created_at: now,
+  }).execute()
+  for (const res of [await c.post('/insights/ask', question('Spend?')), await c.post('/insights/report', { filter: {} })]) {
+    expect(res.status).toBe(429)
+    const error = ((await res.json()) as any).error
+    expect(error.code).toBe('budget_exceeded')
+    expect(error.message).toBe('The spending limit for the whole gateway is reached, so Ask is paused until 2023-11-15T00:00:00Z.')
+  }
+  expect(p.sent).toHaveLength(0)
+  // A limit on another app does not stop it.
+  await deps.db.updateTable('alert_rules').set({ scope_type: 'namespace', scope_value: 'billing' }).execute()
+  expect((await c.post('/insights/ask', question('Spend?'))).status).toBe(200)
+})
+
+test('parallel questions cannot pass the hourly limit, and each call is one log row', async () => {
+  const p = provider('Spend was $4.25.')
+  const { deps, c, now, rows } = await setup(p)
+  const row = await deps.db.selectFrom('call_logs').selectAll().where('id', '=', 'l1').executeTakeFirstOrThrow()
+  for (let i = 0; i < MAX_PER_HOUR - 2; i++) await deps.db.insertInto('call_logs').values({ ...row, id: `i${i}`, request_id: `i${i}`, namespace: INSIGHTS_NAMESPACE, time: now - 1000 }).execute()
+  const answers = await Promise.all(Array.from({ length: 5 }, () => c.post('/insights/report', { filter: {} })))
+  expect(answers.filter((r) => r.status === 200)).toHaveLength(2)
+  expect(answers.filter((r) => r.status === 429)).toHaveLength(3)
+  expect(p.sent).toHaveLength(2)
+  // The refused ones left no row; the two calls each filled the row written before them.
+  const mine = (await rows()).filter((r) => r.purpose === 'report')
+  expect(mine.map((r) => r.status)).toEqual(['ok', 'ok'])
+  expect(mine.every((r) => r.model === 'openrouter/anthropic/claude-haiku-5.5' && r.attempt_count === 1)).toBe(true)
 })

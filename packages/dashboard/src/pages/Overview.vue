@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, ApiError } from '../api'
+import { askReport, canAsk } from '../ask'
 import GwAttemptTrail from '../components/GwAttemptTrail.vue'
 import GwFilters from '../components/GwFilters.vue'
 import GwProviderIcon from '../components/GwProviderIcon.vue'
@@ -14,7 +15,6 @@ import { t } from '../i18n'
 import { actorName, appLabel, INSIGHTS_NAMESPACE, loadAgentOwners, LOCAL_USAGE_LINES, loadPeople, matchedCalls, shownError, type LogDetail, type Person, type LogPage, type Overview } from '../reports'
 import { session } from '../session'
 import { onShow } from '../use-load'
-import InsightsPanel from './overview/InsightsPanel.vue'
 import RankList, { type RankRow } from './overview/RankList.vue'
 import SpendChart from './overview/SpendChart.vue'
 import UsageLine from './overview/UsageLine.vue'
@@ -54,9 +54,6 @@ const loadedAt = ref(0)
 let loadId = 0
 
 const compare = ref(true)
-// The report panel reads the same numbers as this page: it gets the page's own query.
-const reportOpen = ref(false)
-const reportFilter = ref<Record<string, string>>({})
 const isAdmin = computed(() => session.state?.user?.role === 'admin')
 const chartKind = ref<'line' | 'namespace'>('line')
 const namespaceShape = ref<'lines' | 'bars'>('lines')
@@ -159,11 +156,11 @@ function onFirst() {
 
 /**
  * The background read (use-load.ts onShow): on coming back, on the tab coming back into view, and on
- * its timer. A read still running, or an open report panel, skips this turn: the report was written
- * from the numbers shown. The limit line reads again too, since a limit may have been set meanwhile.
+ * its timer. A read still running skips this turn. The limit line reads again too, since a limit may
+ * have been set meanwhile.
  */
 function onAgain() {
-  if (loading.value || reportOpen.value) return
+  if (loading.value) return
   void load(true)
   void loadCaps()
 }
@@ -176,13 +173,12 @@ onMounted(() => {
   onBeforeUnmount(() => mq.removeEventListener('change', onWidthChange))
 })
 
+/** Writes a report on this page's numbers into the Ask drawer, where questions about it go below it. */
 function onReport() {
-  reportFilter.value = apiQuery(filters.value, Date.now())
-  reportOpen.value = true
-}
-
-function onReportClose() {
-  reportOpen.value = false
+  const range = rangeText(filters.value)
+  // A preset's name starts with a capital ("Last 30 days"). Inside the sentence it does not.
+  const inSentence = filters.value.range === 'custom' ? range : range.charAt(0).toLowerCase() + range.slice(1)
+  void askReport(apiQuery(filters.value, Date.now()), t('Report on {range}', { range: inSentence }))
 }
 
 function onCompare(e: Event) {
@@ -265,7 +261,7 @@ const namespaceRows = computed<RankRow[]>(() => (data.value?.topNamespaces ?? []
 })))
 // The gateway's report calls are not an app anyone made, so the list says what they are.
 const reportsNote = computed(() => (namespaceRows.value.some((r) => r.key === INSIGHTS_NAMESPACE)
-  ? t('Reports written by a model come from the "Generate report" button on this page. Each report is a paid call, so it is counted here like an app.')
+  ? t('Reports and Ask answers are paid AI calls, so they are counted here like an app.')
   : undefined))
 // An automated app's row names its owner on a second line. Owners come from the access keys, which
 // only admins can read; anyone else sees the row without it.
@@ -316,7 +312,7 @@ const now = Date.now()
       <h1>{{ t('Overview') }}</h1>
       <div class="title-actions">
         <RouterLink class="card-link" :to="{ path: '/logs', query: logsQuery }">{{ t('View these calls') }}</RouterLink>
-        <button type="button" class="btn outline" @click="onReport">{{ t('Generate report') }}</button>
+        <button v-if="canAsk()" type="button" class="btn outline" @click="onReport">{{ t('Generate report') }}</button>
       </div>
     </div>
 
@@ -492,7 +488,6 @@ const now = Date.now()
         </div>
       </details>
     </template>
-    <InsightsPanel :open="reportOpen" :filter="reportFilter" :range-text="rangeText(filters)" :is-admin="isAdmin" @close="onReportClose" />
   </GwShell>
 </template>
 

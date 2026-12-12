@@ -30,7 +30,7 @@ const MAX_OWNERS = 100
 const OWN_CALLS_CHUNK = 50
 const MAX_PROVIDERS = 50
 /** The filter bar looks back this far, and lists at most this many values per field. */
-const FILTER_LOOKBACK_MS = 90 * DAY_MS
+export const FILTER_LOOKBACK_MS = 90 * DAY_MS
 const FILTER_LIST_CAP = 500
 /** The failed-attempts count reads at most this many rows, newest first. Their JSON is parsed in code. */
 export const ATTEMPT_SCAN_CAP = 50_000
@@ -394,8 +394,8 @@ export async function hasMoreThan(db: Db, f: ReportFilter, n: number): Promise<b
 
 // ---- Filter bar ----
 
-export async function filterValues(db: Db, now: number) {
-  const since = now - FILTER_LOOKBACK_MS
+/** `since` defaults to the filter bar's look-back. Ask passes an earlier one for a question about an older range. */
+export async function filterValues(db: Db, now: number, since = now - FILTER_LOOKBACK_MS) {
   const distinct = async (column: 'namespace' | 'actor_id' | 'owner_id' | 'provider' | 'model') => {
     const rows = await db.selectFrom('call_logs').select(column).distinct()
       .where('time', '>=', since).where(column, 'is not', null)

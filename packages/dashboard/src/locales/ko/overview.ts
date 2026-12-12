@@ -179,4 +179,6 @@ export default {
   "Ask a follow-up": "이어서 질문하기",
   "Report on {range}": "{range} 리포트",
   "No limit on total spend.": "전체 지출에 한도가 없습니다.",
+  "Reports and Ask answers are paid AI calls, so they are counted here like an app.": "보고서와 질문 답변은 유료 AI 호출이므로 여기에서 앱처럼 집계됩니다.",
+  "Reports and Ask": "보고서와 질문",
 } satisfies Record<string, string>

@@ -120,9 +120,11 @@ function limitLink(tok: GatewayToken) {
 /** A link inside a clickable row: follow the link, do not also open the row's panel. */
 function onLinkClick(e: Event) { e.stopPropagation() }
 
+// The Limits column shows only when some key is narrowed; a column of empty cells is noise.
+const anyLimits = computed(() => rows.value.some((r) => limitsText(r) !== ''))
 const columns = computed<GwColumn<Row>[]>(() => [
   { key: 'label', label: t('Access key'), phone: 'main', width: '30%' },
-  { key: 'limits', label: t('Limits'), format: (r) => limitsText(r) },
+  ...(anyLimits.value ? [{ key: 'limits', label: t('Limits'), format: (r: Row) => limitsText(r) } as GwColumn<Row>] : []),
   { key: 'caps', label: t('Spending limit'), phone: 'main', width: '32%', format: (r) => caps(r) },
 ])
 /** The phone's second line: who holds the key, then only what is not the default (a state other than active, a limit). */

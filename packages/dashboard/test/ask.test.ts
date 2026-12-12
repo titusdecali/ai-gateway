@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { askFollowUp, askState, canAsk, chartValue, closeAsk, history, newChat, openAsk, rangeText, resetAsk, safeChart, send, turnOnAndAsk } from '../src/ask'
+import { ApiError } from '../src/api'
+import { askError, askReport, askState, canAsk, chartValue, closeAsk, costText, coverText, history, newChat, openAsk, rangeText, resetAsk, safeChart, send, turnOnAndAsk } from '../src/ask'
 import { session } from '../src/session'
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -52,6 +53,28 @@ describe('formatting', () => {
   it('writes the range as two days, or one', () => {
     expect(rangeText({ from: '2026-11-12', to: '2026-12-11' })).toBe('12 Nov to 11 Dec')
     expect(rangeText({ from: '2026-12-11', to: '2026-12-11' })).toBe('11 Dec')
+  })
+})
+
+describe('the foot line', () => {
+  it('says "free" and "less than a cent" instead of tiny figures', () => {
+    expect(costText(0)).toBe('free')
+    expect(costText(0.000048)).toBe('less than a cent')
+    expect(costText(0.0062)).toBe('$0.0062')
+    expect(costText(1.5)).toBe('$1.50')
+  })
+
+  it('names the range and the filters the answer counted', () => {
+    const plan = { groupBy: null, metric: 'spend' as const, filter: { app: 'billing', caller: 'Ada' }, unmatched: {}, fallback: false }
+    expect(coverText({ range: { from: '2026-12-01', to: '2026-12-07' }, plan })).toBe('1 Dec to 7 Dec · app billing · caller Ada')
+    expect(coverText({ range: { from: '2026-12-01', to: '2026-12-07' } })).toBe('1 Dec to 7 Dec')
+  })
+
+  it('writes a reached spending limit with its reset time', () => {
+    const e = askError(new ApiError(429, 'budget_exceeded', 'The spending limit for the whole gateway is reached, so Ask is paused until 2026-12-13T00:00:00Z.', 'x'))
+    expect(e.message).toMatch(/^The spending limit for the whole gateway is reached, so Ask is paused until \S.*\.$/)
+    expect(e.fix).toBe('An admin can raise the limit on the Alerts and limits page.')
+    expect(askError(new ApiError(429, 'rate_limited', 'Too many.', 'Wait.')).message).toBe('Too many.')
   })
 })
 
@@ -108,13 +131,28 @@ describe('the conversation', () => {
     expect(askState.turns).toHaveLength(2)
   })
 
-  it('a report follow-up joins the conversation and opens the drawer', () => {
-    vi.stubGlobal('fetch', vi.fn(async () => json(200, { enabled: true, model: null })))
-    askFollowUp({ label: 'Report on 1 Dec to 7 Dec', text: '## Summary\nSpend was $3.', model: 'm', costUsd: 0.01 })
+  it('"Generate report" opens the drawer and writes the full report into the conversation', async () => {
+    const report = { text: '## Summary\nSpend was $3.', model: 'm', costUsd: 0.01, range: { from: '2026-12-01', to: '2026-12-07' } }
+    const fetchMock = vi.fn(async (url: string) => json(200, url.endsWith('/report') ? report : { enabled: true, model: null }))
+    vi.stubGlobal('fetch', fetchMock)
+    await askReport({ from: '1' }, 'Report on 1 Dec to 7 Dec')
     expect(askState.open).toBe(true)
+    const [, init] = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/report')) as unknown as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toEqual({ filter: { from: '1' }, language: 'en' })
+    expect(askState.turns[1]).toMatchObject({ role: 'assistant', content: report.text, range: report.range })
     expect(history(askState.turns)).toEqual([{ role: 'user', content: 'Report on 1 Dec to 7 Dec' }, { role: 'assistant', content: '## Summary\nSpend was $3.' }])
     closeAsk()
     expect(askState.open).toBe(false)
+  })
+
+  it('with Ask off, the report waits for an admin to turn it on', async () => {
+    const fetchMock = vi.fn(async (url: string) => json(200, url.endsWith('/report') ? { text: 'R', model: 'm', costUsd: 0 } : url.endsWith('/insights') ? { enabled: false, model: null } : { ok: true }))
+    vi.stubGlobal('fetch', fetchMock)
+    await askReport({}, 'Report')
+    expect(askState.turns).toHaveLength(0)
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/report'))).toBe(false)
+    await turnOnAndAsk()
+    expect(askState.turns.map((x) => x.content)).toEqual(['Report', 'R'])
   })
 
   it('is for admins and viewers, not engineers', () => {

@@ -71,22 +71,34 @@ export async function checkBudgets(
     throw budgetError({ window: 'month', scopeText: 'this token', resetAt: nextWindowStart(now, 'month') })
   }
 
-  const owner = ownerOf(token)
+  const reached = await reachedCap(db, { namespace: req.namespace, actorId: token.actorId, owner: ownerOf(token) }, now, rules)
+  if (reached) throw budgetError(reached.hit)
+}
+
+/**
+ * The first whole-gateway, namespace, actor or owner cap rule that covers a call and is reached, or null.
+ * checkBudgets reads caps through this, and so do the gateway's own model calls (admin/insights.ts),
+ * which have no token but must stop at the same limits.
+ */
+export async function reachedCap(
+  db: Db, call: { namespace: string; actorId: string; owner: string | null }, now: number, rules?: AlertRuleRow[],
+): Promise<{ rule: AlertRuleRow; hit: BudgetHit } | null> {
   for (const rule of rules ?? await loadCapRules(db)) {
-    const text = coverText(rule, token, req.namespace, owner)
+    const text = coverText(rule, call.actorId, call.namespace, call.owner)
     if (text === null) continue
     const from = windowStart(now, rule.time_window)
     const to = nextWindowStart(now, rule.time_window)
     const used = await usedBy(db, rule, text.value, from, to, text.exact)
-    if (used >= rule.threshold) throw budgetError(hitFor(rule, now, text.text))
+    if (used >= rule.threshold) return { rule, hit: hitFor(rule, now, text.text) }
   }
+  return null
 }
 
 /**
  * What a cap rule means for this call: the value to measure and the words for the error.
  * Null when the rule does not cover this call, and for provider and model rules.
  */
-function coverText(rule: AlertRuleRow, token: AuthedToken, namespace: string, owner: string | null): { value: string | null; text: string; exact?: true } | null {
+function coverText(rule: AlertRuleRow, actorId: string, namespace: string, owner: string | null): { value: string | null; text: string; exact?: true } | null {
   const v = rule.scope_value
   switch (rule.scope_type) {
     case 'all':
@@ -100,8 +112,8 @@ function coverText(rule: AlertRuleRow, token: AuthedToken, namespace: string, ow
       return { value: name, text: `namespace "${name}"`, ...(v === '*' ? { exact: true as const } : {}) }
     }
     case 'actor':
-      if (v === null || (v !== '*' && v !== token.actorId)) return null
-      return { value: token.actorId, text: `actor "${token.actorId}"` }
+      if (v === null || (v !== '*' && v !== actorId)) return null
+      return { value: actorId, text: `actor "${actorId}"` }
     case 'owner':
       if (v === null || owner === null || (v !== '*' && v !== owner)) return null
       return { value: owner, text: `owner "${owner}"` }

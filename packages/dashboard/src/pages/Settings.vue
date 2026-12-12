@@ -118,7 +118,7 @@ async function onSaveRetention() {
   }
 }
 
-// ---- reports written by a model (insights) ----
+// ---- reports and Ask, written by a model (insights) ----
 interface Insights { enabled: boolean; model: string | null }
 const AUTO = 'auto'
 const insights = ref<Insights | null>(null)
@@ -130,7 +130,7 @@ const insightSaved = ref<Insights | null>(null)
 const insightNote = computed(() => {
   const v = insightSaved.value
   if (!v) return ''
-  return v.enabled ? t('On. Reports use {model}. Open one from the Overview page.', { model: v.model ?? t('fast and smart models') }) : t('Off. No report can be written.')
+  return v.enabled ? t('On. Reports and Ask use {model}.', { model: v.model ?? t('fast and smart models') }) : t('Off. Reports and Ask are off.')
 })
 const insightError = ref<ApiError | null>(null)
 
@@ -177,7 +177,7 @@ function onInsightModel(value: string) {
 // The sentence is translated whole, then split where the app name goes, so the name can be set in the mono face.
 const NAME_MARK = '\u0000'
 const insightsText = computed(() => {
-  const parts = t('The "Generate report" button on the Overview page, and the questions under it. Each answer is a call the gateway pays for, logged under {namespace}. It sends the page\'s numbers and names (apps, people, automated apps, models) to the model\'s provider. It never sends prompt or answer text.', { namespace: NAME_MARK }).split(NAME_MARK)
+  const parts = t('The Generate report button on the Overview page, and the Ask button on every page. Each answer is a paid AI call, logged under {namespace}. It sends usage numbers and names (apps, people, automated apps, models) to the model\'s provider. It never sends prompt or answer text.', { namespace: NAME_MARK }).split(NAME_MARK)
   return [parts[0] ?? '', parts.slice(1).join('')]
 })
 
@@ -252,12 +252,12 @@ function onRetry() {
       <hr v-if="isAdmin && !loadError" class="rule-pair" />
       <section v-if="isAdmin" class="settings-row" aria-labelledby="s-insights">
         <div class="label-col">
-          <h2 id="s-insights">{{ t('Reports written by a model') }}</h2>
+          <h2 id="s-insights">{{ t('Reports and Ask') }}</h2>
           <p>{{ insightsText[0] }}<code class="mono">gateway.insights</code>{{ insightsText[1] }}</p>
         </div>
         <div class="panel kv">
           <div class="kv-row">
-            <span class="k" id="insights-label">{{ t('Reports') }}</span>
+            <span class="k" id="insights-label">{{ t('Reports and Ask') }}</span>
             <input type="checkbox" role="switch" class="switch" aria-labelledby="insights-label" :checked="insights?.enabled ?? false" :disabled="!insights || insightBusy" @change="onInsightsToggle" />
           </div>
           <div class="kv-row">

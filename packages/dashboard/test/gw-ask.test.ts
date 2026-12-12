@@ -46,6 +46,23 @@ describe('GwAsk', () => {
     expect(w.findAll('.bars li')).toHaveLength(2)
     expect(w.text()).toContain('$3.00')
     expect(w.text()).toContain('12 Nov to 11 Dec')
+    expect(w.text()).toContain('m · $0.01')
+    w.unmount()
+  })
+
+  it('says when the dates were not clear, and what the answer counted', async () => {
+    settings(true)
+    askState.turns = [
+      { role: 'user', content: 'Spend?' },
+      { role: 'assistant', content: 'Spend was $4.', model: 'm', costUsd: 0.00004, range: { from: '2026-11-12', to: '2026-12-11' },
+        plan: { groupBy: null, metric: 'spend', filter: { app: 'support' }, unmatched: {}, fallback: true } },
+    ]
+    askState.open = true
+    const w = mount(GwAsk, { attachTo: document.body })
+    await nextTick()
+    expect(w.text()).toContain('The dates in your question were not clear, so this covers the last 30 days.')
+    expect(w.get('.by').text()).toContain('m · less than a cent')
+    expect(w.get('.by').text()).toContain('12 Nov to 11 Dec · app support')
     w.unmount()
   })
 
