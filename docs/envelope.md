@@ -104,9 +104,9 @@ Use this with an OpenAI SDK. Point the SDK's base URL at `https://gateway.exampl
 
 | Header | Required | Meaning |
 |---|---|---|
-| `X-GW-Namespace` | yes | The namespace. |
-| `X-GW-Request-Id` | yes | A new UUID for every call. Set it per request, not once per client. |
-| `X-GW-Tier` | one of tier or model | The tier. When it is set, the `model` field in the body is ignored. The SDK still needs some value there. |
+| `X-GW-Namespace` | yes, unless the token allows exactly one namespace | The namespace. A token for one app fills it in. |
+| `X-GW-Request-Id` | no | A new UUID for every call. Set it per request, not once per client. Without it the gateway makes one, and a retried call is not recognized as the same call. |
+| `X-GW-Tier` | one of tier or model | The tier. When it is set, the `model` field in the body is ignored. A tier name in the `model` field (`"model": "fast-smart"`) works too, and a token limited to one tier uses it on its own. `GET /v1/models` lists the tiers first. |
 | `X-GW-Purpose` | no | The purpose text. |
 
 ```

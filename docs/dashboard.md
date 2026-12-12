@@ -1,35 +1,39 @@
 # The dashboard
 
-The dashboard is at `/admin`. This page covers the parts that are not obvious from the screen: the Overview page, written reports, the language, and the theme.
+The dashboard is at `/admin`. This page covers the parts that are not obvious from the screen: the Overview page, Ask and reports, the language, and the theme.
 
 ## Overview
 
 The Overview page answers "what did we spend, and where did it go?" for one date range.
 
-- **Totals.** Spend, calls, error rate, and fallback rate for the range.
+- **Totals.** Spend for the range, and calls with how many were blocked.
 - **Vs previous.** Each total shows its change against the range of the same length just before it. Seven days are compared with the seven days before them. Turn it off with the **Vs previous** switch.
-- **Highlights.** Small cards name the largest changes, for example spend that is above the previous range, an error rate that went up, or one model that takes most of the spend. A card appears only when there is something to say.
-- **Usage over time.** A line of spend or calls per day (or per hour on a short range). A dashed line shows the previous range. The page reads new numbers every 15 seconds while its tab is visible.
-- **By namespace.** One line per namespace, or bars side by side per day. Pick with the two buttons above the chart. The chart names the eight namespaces with the most spend. The rest are added up as "N more namespaces". Calls with no registered namespace are shown as "No namespace".
-- **Rank lists.** Namespaces, actors (people and agents), and models, by spend or by calls.
+- **Highlights.** Boxed cells name the largest changes, for example an error rate that went up, or one model that takes most of the spend. A cell appears only when there is something to say. With no limit on total spend, a line under Spend links to set one.
+- **Usage over time.** A line of spend or calls per day (or per hour on a short range). A dashed line shows the previous range.
+- **By app.** One line per app, or bars side by side per day. The chart names the eight apps with the most spend. The rest are added up as "N more apps".
+- **Rank lists.** Apps, callers (people and automated apps, with the app's owner), and models, by spend.
 
 Filters are stored in the address, so a link to the page shows the same view.
 
-## Reports
+Every page you opened stays in memory, so going back to it is instant. The page on screen fetches newer numbers when you come back to it, when the browser tab comes back into view, and every 60 seconds. It skips that while you have unsaved changes in a form.
 
-A report is a short text about the numbers on the Overview page: what changed against the previous range, where the money goes, and what to check next. Under the report, a person can ask questions about the same numbers.
+## Ask and reports
 
-Reports are **off by default.** An admin turns them on in **Settings**, and may pick the model. With no model picked, the gateway uses the `fast-smart` tier, then `cheapest`.
+**Ask** is on every page: the Ask button at the bottom of the sidebar (on a phone, the icon in the top bar), or the `/` key. It opens a panel on the right. Ask a question about spend, calls, apps, people or models, for any date range. The answer is short, with a chart or a table when that helps. Under each answer: the model, the cost, the date range, and the filters it used. When the dates in the question were not clear, the answer says it covers the last 30 days. A name that matches nothing gets a plain "no app named ..." answer.
+
+**Generate report** on the Overview page writes a longer report on the page's numbers into the same panel: what changed against the previous range, where the money goes, and what to check next. Follow-up questions go below it.
+
+Both are **off by default.** An admin turns on **Reports and Ask** in **Settings**, and may pick the model. With no model picked, the gateway uses the `fast-smart` model choice, then `cheapest`.
 
 What to know before you turn it on:
 
-- **It costs money.** A model writes each report and each answer. The call is logged under the namespace `gateway.insights`, with the person who asked as the caller. A report on a mid-priced model costs about one cent.
-- **It sends data to a provider.** The gateway sends the page's numbers and names to the model's provider: namespaces, people, agents, models, spend, and counts. It sends no prompt or answer text. The gateway does not hold any.
-- **A model wrote it.** A report can state a wrong figure. Check a figure against the page before you act on it.
-- **Limits.** Each person may ask for 30 answers an hour. A question is at most 2,000 characters. Viewers and up may ask. Only an admin may turn reports on or off.
-- **Nothing is kept.** Closing the panel clears the report and the questions. The log keeps only the usual row for each call.
+- **It costs money.** Each question is two model calls: one reads the question, one answers. A report is one call. Each call is logged under the app `gateway.insights`, with the person who asked as the caller. A spending limit on the whole gateway, or on `gateway.insights`, pauses Ask and reports too.
+- **It sends data to a provider.** The gateway sends usage numbers and names to the model's provider: apps, people, automated apps, models, spend, and counts. It sends no prompt or answer text. The gateway does not hold any.
+- **A model wrote it.** A sentence can state a wrong figure. A chart for a breakdown is drawn from the gateway's own numbers. Check a figure before you act on it.
+- **Limits.** Each person may make 60 model calls an hour (30 questions). A question is at most 2,000 characters. Viewers and admins may ask. Engineers do not see Ask. Only an admin may turn it on or off.
+- **Nothing is kept.** The conversation lasts while the dashboard is open. "New chat" or signing out clears it. The log keeps only the usual row for each call.
 
-The report is written in the dashboard's language.
+Answers are written in the dashboard's language.
 
 ## Language
 
@@ -41,7 +45,7 @@ To add or fix Korean text, edit the files in `packages/dashboard/src/locales/ko/
 
 ## Theme
 
-The dashboard is dark by default. The button at the top right switches between dark and light. **Settings** also has "Follow the system". The choice is kept in the browser.
+The dashboard is dark by default. The button at the top right opens a menu: System, Light, or Dark. System follows the computer's setting. The choice is kept in the browser.
 
 ## After an upgrade
 

@@ -34,7 +34,7 @@ You need a free Cloudflare account and a key from your AI provider. If you do no
 
    ![Step 3: choose the models](docs/screenshots/setup-3-models.jpg)
 
-6. **Connect your first app.** Give it a name, such as "Website chat". You get an access key for it. Copy the key and give it to whoever builds the app. Press **Send a test message** to check that everything works.
+6. **Connect your first app.** Give it a name, such as "Website chat", and press **Create app and send a test message**. You get an access key and the gateway address. Paste both into any app that asks for an OpenAI key and address, or give them to whoever builds the app. The app gets a $20 monthly spending limit, which you can change.
 
    ![Step 4: connect your first app](docs/screenshots/setup-5-done.jpg)
 
@@ -62,7 +62,7 @@ Want a coding agent to do the setup? Paste [SETUP_PROMPT.md](SETUP_PROMPT.md) in
 
 ![The Calls page with one call opened](docs/screenshots/page-logs-detail.jpg)
 
-**Give each app its own access key, with a spending limit.** The Access page shows every key and warns you about keys that can spend without a limit.
+**Give each app its own access key, with a spending limit.** The Access page adds an app the same way setup does, and shows every key with how much of its limit it has used.
 
 ![Access keys and their spending limits](docs/screenshots/page-access-tokens.jpg)
 
@@ -70,13 +70,17 @@ Want a coding agent to do the setup? Paste [SETUP_PROMPT.md](SETUP_PROMPT.md) in
 
 ![Model choices](docs/screenshots/page-models-tiers.jpg)
 
-**Get an email before spending gets out of hand.** Alerts email you when spending passes an amount you set. A spending limit also blocks calls until the next day or month. Emails need an email service, Resend or Postmark. Add it on the **Settings** page: paste its key and a From address, and press **Save and send a test email** to see one arrive. See [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
+**Get an email before spending gets out of hand.** Alerts email you when spending passes an amount you set. A spending limit also blocks calls until the next day or month, and shows how much of it is used. Emails need an email service, Resend or Postmark. Add it on the **Settings** page: paste its key and a From address, and press **Save and send a test email** to see one arrive. See [docs/budgets-and-alerts.md](docs/budgets-and-alerts.md).
 
 ![Alerts and spending limits](docs/screenshots/page-alerts.jpg)
 
 The dashboard works on phones and in Korean and English.
 
 <img src="docs/screenshots/setup-5-done-phone.jpg" alt="Setup on a phone" width="260">
+
+**Ask about your usage.** Press **Ask** (or `/`) on any page and type a question, such as "What did we spend this week, by app?". The answer comes with a chart when that helps. It uses your own provider keys, and an admin turns it on in **Settings**. See [docs/dashboard.md](docs/dashboard.md).
+
+![Ask: a question answered with a chart](docs/screenshots/page-ask.jpg)
 
 ## For developers
 

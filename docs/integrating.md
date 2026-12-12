@@ -96,7 +96,7 @@ An app needs three changes: the address, the token, and a namespace on every cal
 
 | The app uses | Change |
 |---|---|
-| An OpenAI SDK | Set the base URL to `https://gateway.example.com/v1`, use the gateway token as the API key, and add the headers `X-GW-Namespace`, `X-GW-Tier`, and `X-GW-Request-Id`. |
+| An OpenAI SDK, or an app with "OpenAI key" and "address" boxes | Set the base URL to `https://gateway.example.com/v1` and use the gateway token as the API key. For the model, use a tier such as `fast-smart`. With a token for one app, that is all. A token for several apps also needs the header `X-GW-Namespace`. Add `X-GW-Request-Id` so retries are recognized. |
 | TypeScript | Use the helper in `packages/sdk-ts`: `createGateway({ baseUrl, token })`, then `gw.run({ namespace, tier, messages })`. |
 | Python | Use the helper in `packages/sdk-py`: `Gateway(url, token)`, then `gw.run(namespace=..., tier=..., messages=...)`. |
 | Anything else | Send `POST /v1/run` with JSON. |
