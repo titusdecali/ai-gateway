@@ -94,7 +94,13 @@
   --pill-neutral-bg: transparent; --pill-neutral-ink: var(--muted);
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* --ease-in-out: for motion that resizes something in place (B10's meter fill), not entering/exiting.
+     A colour/background crossfade (B9, B10's .over swap) uses the plain `ease` keyword, not either
+     curve above — don't "fix" that to the UI curve in a later edit. */
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --t-press: 120ms; --t-hover: 150ms; --t-ui: 200ms;
+  /* exit a little faster than enter (B1); B3's exit already reuses --t-press above */
+  --t-exit: 180ms;
 
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4.5 2.5 8 6l-3.5 3.5' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   /* the grid ground's crosshair ticks (DIRECTION §3), one per theme since the stroke colour differs */
@@ -300,7 +306,12 @@ h1.page-title, .title-row h1 {
    scoped to those two wrappers so it never collides with an unrelated same-named .meter elsewhere,
    such as Overview's rank-list meter wrapper, DIRECTION §8): a 4px fill on a 1px track */
 .limit-cell .meter, .cap .meter { position: relative; width: 100%; max-width: 160px; margin-top: 6px; height: 4px; background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat; }
-.limit-cell .meter > span, .cap .meter > span { position: absolute; inset: 0 auto 0 0; max-width: 100%; background: var(--text); }
+/* the fill morphs to a new share instead of snapping: always full-width, scaled down from the left
+   edge (transform/opacity only, no layout) — the 3 call sites pass a 0-1 scale, not a width */
+.limit-cell .meter > span, .cap .meter > span {
+  position: absolute; inset: 0 auto 0 0; width: 100%; transform-origin: left; background: var(--text);
+  transition: transform 220ms var(--ease-in-out), background-color 200ms ease;
+}
 .limit-cell .meter.over > span, .cap .meter.over > span { background: var(--negative); }
 
 /* ---------- tables (DIRECTION §8) ----------
@@ -405,6 +416,9 @@ input:autofill { background: var(--surface); color: var(--text); }
   border: 1px dashed var(--border-strong); border-radius: var(--radius-control);
   font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase;
   color: var(--muted); background: transparent; white-space: nowrap; cursor: pointer;
+  /* a press crossfades to the selected fill rather than snapping; `ease`, not `--ease-out`, per the
+     colour-change rule above */
+  transition: background-color 120ms ease, color 120ms ease;
 }
 .segmented .seg.selected, .segmented button[aria-pressed="true"] {
   border-style: solid; background: var(--selected-fill); color: var(--selected-ink); font-weight: 600;

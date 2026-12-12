@@ -224,6 +224,39 @@ function onRetry() {
 
 // ---- headline ----
 const totals = computed(() => data.value?.totals ?? null)
+
+/** The headline figure's own element: the one-shot flash below targets it directly via WAAPI. */
+const heroFigure = ref<HTMLElement | null>(null)
+let heroFlash: Animation | null = null
+let heroFlashAt = 0
+/** A page left open on a high-traffic gateway must not flicker on every background refresh. */
+const HERO_FLASH_THROTTLE_MS = 10_000
+
+// Flashes the headline figure, but only on a real change: never on the first load (prev is
+// undefined/null until a load has landed once) and never when the figure didn't actually move.
+watch(() => totals.value?.spend, (next, prev) => {
+  if (prev == null || next == null || next === prev) return
+  flashHero()
+})
+
+/**
+ * A one-shot wash over the headline figure, via element.animate() (WAAPI) so it fires exactly once
+ * per real change rather than needing a reflow-hack CSS class. app.css's reduced-motion rule only
+ * kills CSS transitions/animations, so this checks prefers-reduced-motion itself and skips entirely
+ * when it matches — the figure already shows the new value either way.
+ */
+function flashHero() {
+  if (!heroFigure.value || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const now = Date.now()
+  if (now - heroFlashAt < HERO_FLASH_THROTTLE_MS) return
+  heroFlashAt = now
+  heroFlash?.cancel()
+  const ease = getComputedStyle(heroFigure.value).getPropertyValue('--ease-out').trim() || 'ease-out'
+  heroFlash = heroFigure.value.animate(
+    [{ opacity: 0.35 }, { opacity: 0 }],
+    { duration: 600, easing: ease, pseudoElement: '::after' },
+  )
+}
 /** Every call the filter matched: counted calls plus rejected ones. Rejected calls never reach a model. */
 const attempted = computed(() => (totals.value ? totals.value.calls + totals.value.rejected : 0))
 /**
@@ -397,7 +430,7 @@ const now = Date.now()
           <span class="card-index">.01</span>
           <div class="lead">
             <span class="kicker">{{ t('Spend') }}</span>
-            <span v-if="totals" class="hero-figure num">{{ money(totals.spend) }}</span>
+            <span v-if="totals" ref="heroFigure" class="hero-figure num">{{ money(totals.spend) }}</span>
             <span v-else class="skeleton money-bar" />
             <span v-if="changes" class="change" :class="changes.spend.tone">
               <span aria-hidden="true">{{ ARROW[changes.spend.dir] }}</span> {{ changeText(changes.spend) }} <span class="vs">{{ spendBeforeText }}</span>
@@ -588,7 +621,10 @@ const now = Date.now()
 .lead > .kicker { margin-bottom: 2px; }
 /* app.css's .hero-figure sets size/weight only; its own line-height and gap to "vs previous" below
    are this card's to set (coordinator review: they were crowding at the default line-height). */
-.hero-figure { line-height: 1; margin: 2px 0 8px; }
+.hero-figure { line-height: 1; margin: 2px 0 8px; position: relative; }
+/* the one-shot flash on a real spend change (script's flashHero): this ::after only sizes and
+   colours the wash; its opacity is driven by element.animate(), never a CSS transition. */
+.hero-figure::after { content: ''; position: absolute; inset: 0; background: var(--highlight); opacity: 0; pointer-events: none; border-radius: var(--radius-chip); }
 .kpi-body { display: grid; gap: 6px; min-width: 0; }
 .no-cap { margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 16px; }
 .no-cap .card-link { font-size: 12px; }

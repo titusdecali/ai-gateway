@@ -59,7 +59,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside))
         <path d="M6 13.5h4M8 11v2.5" />
       </svg>
     </button>
-    <span v-if="open" class="menu" role="menu" :aria-label="t('Theme')">
+    <span class="menu" :class="{ open }" role="menu" :aria-label="t('Theme')">
       <button
         v-for="o in OPTIONS" :key="o.value" type="button" role="menuitemradio" class="item"
         :aria-checked="choice === o.value" @click="onPick(o.value)"
@@ -76,7 +76,24 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside))
 .theme-toggle { flex: none; width: 32px; height: 32px; padding: 0; color: var(--muted); }
 .theme-toggle:hover, .theme-toggle[aria-expanded="true"] { color: var(--text); }
 .theme-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
-.menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; display: grid; min-width: 140px; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); box-shadow: var(--shadow-float); }
+.menu {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; display: grid; min-width: 140px; padding: 4px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); box-shadow: var(--shadow-float);
+  /* kept mounted (no v-if) so this retargets as a plain CSS transition instead of a remounting
+     keyframe. Exit is quicker than enter (reuses --t-press); visibility flips at the end of the
+     exit only, so the menu stays out of the tab order and hit-testing the instant it starts fading. */
+  transform-origin: top right;
+  transform: scale(0.97);
+  opacity: 0;
+  visibility: hidden;
+  transition: transform var(--t-press) var(--ease-out), opacity var(--t-press) var(--ease-out), visibility 0s var(--t-press);
+}
+.menu.open {
+  transform: scale(1);
+  opacity: 1;
+  visibility: visible;
+  transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out), visibility 0s;
+}
 .item { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 8px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .item:hover, .item:focus-visible { background: var(--raised); }
 .tick { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }

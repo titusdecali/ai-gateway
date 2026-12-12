@@ -245,10 +245,11 @@ function onTabKey(e: KeyboardEvent) {
 function limitCell(r: AlertRule): string {
   return usageText(r) ?? limitText(r.metric, r.threshold, r.window)
 }
-/** The meter's fill, capped at a full bar; null draws no meter. */
-function meterWidth(r: AlertRule): string | null {
+/** The meter's fill as a 0-1 share of the track, capped at a full bar; null draws no meter. The
+ * meter animates this as a transform, not a width. */
+function meterScale(r: AlertRule): number | null {
   const pct = usagePercent(r)
-  return pct === null ? null : `${Math.min(pct, 100)}%`
+  return pct === null ? null : Math.min(pct, 100) / 100
 }
 // The meter turns orange from here, so a limit that is nearly reached stands out before it blocks.
 const METER_WARN_PCT = 80
@@ -635,7 +636,7 @@ function onRetryUnusual() { void loadUnusual() }
           <template #cell-threshold="{ row }">
             <span class="limit-cell">
               <span class="nowrap">{{ limitCell(row) }}</span>
-              <span v-if="meterWidth(row) !== null" class="meter" :class="{ over: meterOver(row) }" aria-hidden="true"><span :style="{ width: meterWidth(row) ?? '0%' }" /></span>
+              <span v-if="meterScale(row) !== null" class="meter" :class="{ over: meterOver(row) }" aria-hidden="true"><span :style="{ transform: `scaleX(${meterScale(row) ?? 0})` }" /></span>
             </span>
           </template>
           <template #cell-enabled="{ row }">
@@ -770,7 +771,7 @@ function onRetryUnusual() { void loadUnusual() }
           <p class="sentence">{{ rowSentence(editing) }}</p>
           <div v-if="usageText(editing)" class="limit-cell wide">
             <span>{{ usageText(editing) }}</span>
-            <span class="meter" :class="{ over: meterOver(editing) }" aria-hidden="true"><span :style="{ width: meterWidth(editing) ?? '0%' }" /></span>
+            <span class="meter" :class="{ over: meterOver(editing) }" aria-hidden="true"><span :style="{ transform: `scaleX(${meterScale(editing) ?? 0})` }" /></span>
           </div>
           <p class="muted">
             {{ admins.length ? t('Only an admin can change this. Admins: {names}.', { names: adminsText }) : t('Only an admin can change this.') }}

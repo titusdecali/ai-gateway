@@ -359,6 +359,9 @@ const test = reactive({ prompt: '', namespace: '', model: '', purpose: '' })
 const testing = ref(false)
 const testResult = ref<RuleTestResult | null>(null)
 const testError = ref<ApiError | string | null>(null)
+// Bumped on every run and bound as the verdict's :key, so a second "Run test" press always remounts
+// it and replays the reveal, even though testResult is otherwise patched in place.
+const testRunSeq = ref(0)
 const nsOptions = computed<GwOption[]>(() => namespaces.value.map((n) => ({ value: n, label: n })))
 const testModelOptions = computed<GwOption[]>(() => models.value.map((m) => ({ value: m.id, label: m.id })))
 const hasJudged = computed(() => judgedRules.value.length > 0)
@@ -381,6 +384,8 @@ async function onRunTest() {
         messages: [{ role: 'user', content: test.prompt }],
       },
     })
+    // A new key only once the new result is in, so the verdict's entrance plays with the new text.
+    testRunSeq.value++
   } catch (e) {
     testResult.value = null
     testError.value = e instanceof ApiError ? e : t('The test did not run.')
@@ -560,7 +565,7 @@ function onRetry() {
               {{ typeof testError === 'string' ? testError : testError.message }} <span v-if="typeof testError !== 'string'" class="fix">{{ testError.fix }}</span>
             </p>
             <template v-else-if="testResult">
-              <p class="verdict">
+              <p class="verdict" :key="testRunSeq">
                 <span class="pill" :class="testResult.blockedBy ? 'neg' : 'pos'">{{ testResult.blockedBy ? t('Would block') : t('Would pass') }}</span>
                 <span v-if="testResult.blockedBy">{{ t('by {rule}', { rule: ruleName(testResult.blockedBy) }) }}</span>
                 <span class="took num">{{ duration(testResult.ms) }}</span>
@@ -794,7 +799,13 @@ function onRetry() {
 .run-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cost-note { color: var(--muted); font-size: 13px; line-height: 19px; flex: 1; min-width: 160px; }
 .result { display: grid; gap: 8px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--rule); }
-.verdict { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.verdict {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+@starting-style {
+  .verdict { opacity: 0; transform: translateY(4px); }
+}
 .took { margin-left: auto; color: var(--muted); }
 .small { font-size: 13px; line-height: 19px; }
 .hits { display: grid; }

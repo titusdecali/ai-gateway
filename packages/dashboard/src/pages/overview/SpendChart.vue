@@ -200,7 +200,9 @@ const ariaLabel = computed(() => {
 svg { display: block; width: 100%; overflow: visible; }
 .grid line { stroke: var(--grid-line); stroke-width: 1; }
 .axis text { fill: var(--faint); font-size: 11px; font-family: var(--font-mono); }
-.line { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+/* opacity only: every line transitions together (same press, same reaction), never staggered.
+   stroke-width on .chosen stays instant — an SVG presentation attribute, not transform/opacity. */
+.line { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; transition: opacity 180ms var(--ease-out); }
 .line.chosen { stroke-width: 2.5; }
 .line.dim { opacity: 0.55; }
 /* bars fade less than lines: a faint bar loses its colour, and the colour is how a bar is named */

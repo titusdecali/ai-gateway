@@ -9,7 +9,18 @@ import { t } from '../i18n'
 //   <GwAttemptTrail :attempts="row.attempts" />
 // `compact` drops the provider part of each model name ("claude-haiku-4-5", not
 // "anthropic/claude-haiku-4-5") for narrow rows. The full name stays in the spoken text and the tooltip.
-const props = withDefaults(defineProps<{ attempts: CallAttempt[]; compact?: boolean }>(), { compact: false })
+// `drawIn`: the dots and lines draw in, in try order, instead of appearing all at once. Opt-in and
+// off by default — this component also sits in Overview's ranked list and the setup wizard's test
+// call, surfaces seen far more often, where an entrance animation would be unwanted motion. Only
+// LogDetail's call panel turns it on, once per call the panel's data load finishes loading.
+const props = withDefaults(defineProps<{ attempts: CallAttempt[]; compact?: boolean; drawIn?: boolean }>(), { compact: false, drawIn: false })
+
+/** Stagger offset for the i-th dot+line pair: 40ms to the second pair, 25ms for each pair after.
+ * Capped at 110ms so the last dot (110ms + its 190ms animation) finishes inside the ~300ms budget. */
+function delayMs(i: number): number {
+  if (i <= 0) return 0
+  return Math.min(40 + (i - 1) * 25, 110)
+}
 
 function shown(a: CallAttempt): string {
   return props.compact ? a.model.slice(a.model.indexOf('/') + 1) : a.model
@@ -41,9 +52,15 @@ function spoken(a: CallAttempt): string {
 </script>
 
 <template>
-  <ol class="trail" :aria-label="t('Tries, in order')">
+  <ol class="trail" :class="{ 'draw-in': drawIn }" :aria-label="t('Tries, in order')">
     <li v-if="attempts.length === 0" class="none">{{ t('No provider was called.') }}</li>
-    <li v-for="(a, i) in attempts" :key="i" :class="a.status === 200 && !a.error ? 'ok' : 'failed'" :title="tip(a)">
+    <li
+      v-for="(a, i) in attempts"
+      :key="i"
+      :class="a.status === 200 && !a.error ? 'ok' : 'failed'"
+      :title="tip(a)"
+      :style="drawIn ? { '--stagger': `${delayMs(i)}ms` } : undefined"
+    >
       <span class="visually-hidden">{{ spoken(a) }}</span>
       <span aria-hidden="true" class="dot" />
       <span aria-hidden="true" class="model">{{ shown(a) }}</span>
@@ -64,4 +81,19 @@ li + li::before { content: ""; width: 14px; height: 1px; margin: 0 8px; backgrou
 .failed .model { color: var(--muted); }
 .status { color: var(--negative); font-size: 12px; font-variant-numeric: tabular-nums; }
 .none { color: var(--muted); }
+
+/* B7: draws in, in try order — opt-in via drawIn, so this never fires on the frequent surfaces
+   (Overview, the setup wizard's test call) that render this component without it. */
+.draw-in .dot {
+  animation: dot-in 190ms var(--ease-out, ease) backwards;
+  animation-delay: var(--stagger, 0ms);
+}
+@keyframes dot-in { from { opacity: 0; transform: scale(0.6); } }
+.draw-in li + li::before {
+  transform-origin: left;
+  animation: line-in 160ms var(--ease-out, ease) backwards;
+  animation-delay: var(--stagger, 0ms);
+}
+@keyframes line-in { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .draw-in .dot, .draw-in li + li::before { animation: none; } }
 </style>

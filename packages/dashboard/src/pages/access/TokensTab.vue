@@ -48,8 +48,9 @@ function who(tok: GatewayToken): string {
 
 // The rule's own reading of the current window, added by the gateway. Null for a "*" (each one) rule.
 type Rule = AlertRule & { current?: number | null }
-/** One spending limit in the cell. A rule that watches exactly this key's scope also has a meter. */
-interface CapEntry { text: string; meter?: { width: string; over: boolean; text: string } }
+/** One spending limit in the cell. A rule that watches exactly this key's scope also has a meter.
+ * `scale` is the fill's share of the track, 0-1 — the meter animates it as a transform, not a width. */
+interface CapEntry { text: string; meter?: { scale: number; over: boolean; text: string } }
 
 // At this share of the limit the meter turns orange: close enough to act before calls stop.
 const METER_WARN_PCT = 80
@@ -84,7 +85,7 @@ function ruleEntry(r: Rule): CapEntry {
   if (typeof r.current === 'number' && r.threshold > 0) {
     const pct = (r.current / r.threshold) * 100
     const current = r.metric === 'spend' ? money(r.current) : count(r.current)
-    entry.meter = { width: `${Math.min(pct, 100)}%`, over: pct >= METER_WARN_PCT, text: withApp(t(METER_TEXT[r.window], { current, limit: amountText(r.metric, r.threshold) })) }
+    entry.meter = { scale: Math.min(pct, 100) / 100, over: pct >= METER_WARN_PCT, text: withApp(t(METER_TEXT[r.window], { current, limit: amountText(r.metric, r.threshold) })) }
   }
   return entry
 }
@@ -210,7 +211,7 @@ const anyNoLimit = computed(() => rows.value.some((r) => r.state === 'Active' &&
           <span v-for="(e, i) in capEntries(row)" :key="i" class="cap">
             <template v-if="e.meter">
               <span class="num">{{ e.meter.text }}</span>
-              <span class="meter" :class="{ over: e.meter.over }" aria-hidden="true"><span :style="{ width: e.meter.width }" /></span>
+              <span class="meter" :class="{ over: e.meter.over }" aria-hidden="true"><span :style="{ transform: `scaleX(${e.meter.scale})` }" /></span>
             </template>
             <span v-else>{{ e.text }}</span>
           </span>

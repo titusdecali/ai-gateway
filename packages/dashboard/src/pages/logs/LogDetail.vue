@@ -129,7 +129,7 @@ const metadata = computed(() => {
       <!-- One try that answered is already in the sentence above. A lone failed try keeps its reason. -->
       <section v-if="row.attempts.length > 1 || failedAttempts.length" aria-labelledby="attempts-title">
         <h3 id="attempts-title">{{ t('Tries') }}</h3>
-        <GwAttemptTrail :attempts="row.attempts" />
+        <GwAttemptTrail :key="row.id" :attempts="row.attempts" draw-in />
         <ul v-if="failedAttempts.length" class="attempt-errors">
           <li v-for="(a, i) in failedAttempts" :key="i">
             <span class="code num">{{ a.status === 0 ? t('no answer') : a.status }}</span>

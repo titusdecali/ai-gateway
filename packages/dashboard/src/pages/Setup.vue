@@ -95,10 +95,33 @@ async function load() {
 const router = useRouter()
 const stepsEl = ref<HTMLElement | null>(null)
 
+/**
+ * Resolves once `el`'s step-body reveal has settled, so focus doesn't land mid-grow. Falls back to
+ * a timeout: the reveal is skipped under `prefers-reduced-motion` and while a model switch holds
+ * focus (`.no-anim`), and then no `transitionend` for `grid-template-rows` ever fires.
+ */
+function afterReveal(el: Element): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      el.removeEventListener('transitionend', onEnd)
+      resolve()
+    }
+    const onEnd = (e: Event) => {
+      if (e.target === el && (e as TransitionEvent).propertyName === 'grid-template-rows') finish()
+    }
+    el.addEventListener('transitionend', onEnd)
+    setTimeout(finish, 240)
+  })
+}
+
 /** Keyboard users land in the step that just opened, not on the button they pressed. */
 async function focusCurrent() {
   await nextTick()
   const current = stepsEl.value?.querySelector('[aria-current="step"] .step-body')
+  if (current) await afterReveal(current)
   const target = current?.querySelector<HTMLElement>('input, button, select, textarea')
   target?.focus()
 }
@@ -161,11 +184,11 @@ onMounted(load)
             <div class="step-head">
               <span class="step-idx" aria-hidden="true">{{ stepIndex(i) }}</span>
               <h2>{{ s.title }}</h2>
-              <span v-if="s.status === 'done'" class="step-state micro">{{ t('Done') }}</span>
+              <span v-if="s.status === 'done'" class="step-state micro" :class="{ 'no-anim': anyModelSwitchFocused() }">{{ t('Done') }}</span>
             </div>
             <p v-if="s.status === 'done' && !isOpen(s.id)" class="step-summary">{{ summary(s) }}</p>
             <p v-else-if="s.status === 'locked'" class="step-summary">{{ t(LOCKED_TEXT[s.id]) }}</p>
-            <div v-if="isOpen(s.id) && input" class="step-body">
+            <div v-if="isOpen(s.id) && input" class="step-body" :class="{ 'no-anim': anyModelSwitchFocused() }">
               <StepClaim v-if="s.id === 'claim'" @done="onClaimDone" />
               <StepKey v-else-if="s.id === 'key'" @done="onKeyDone" />
               <StepModels v-else-if="s.id === 'models'" :keys="input.keys" :models="input.models" @changed="onModelsChangedEvent" />
@@ -220,10 +243,35 @@ onMounted(load)
 [data-status="current"] .step-idx { color: var(--text); font-weight: 700; }
 [data-status="current"] h2 { font-weight: 700; }
 [data-status="locked"] h2 { color: var(--muted); }
-.step-state { flex: none; }
+.step-state {
+  flex: none;
+  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+}
+/* a model switch flipping done/current back and forth while it holds focus (toggling several
+   models fast) must not replay this on every flip; it lands once the person is done toggling. */
+.step-state.no-anim { transition: none; }
+@starting-style {
+  .step-state { opacity: 0; transform: scale(0.9); }
+}
 .step-summary { margin: 4px 0 0 34px; color: var(--muted); }
 [data-status="done"] .step-summary { color: var(--text); }
-.step-body { margin: 16px 0 4px 34px; }
+/* grid-template-rows is the one layout property in this batch (flagged, see DECISIONS): each
+   step's content height is unknown and variable, which clip-path can't reserve space for. The
+   fields fade in starting partway into the grow, so the two read as one open gesture. */
+.step-body {
+  margin: 16px 0 4px 34px;
+  display: grid;
+  grid-template-rows: 1fr;
+  overflow: hidden;
+  transition: grid-template-rows 200ms var(--ease-out);
+}
+.step-body.no-anim { transition: none; }
+.step-body > * { transition: opacity 140ms var(--ease-out) 60ms; }
+.step-body.no-anim > * { transition: none; }
+@starting-style {
+  .step-body { grid-template-rows: 0fr; }
+  .step-body > * { opacity: 0; }
+}
 .title-bar { display: inline-block; width: 200px; height: 14px; }
 .load-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; }
 .facts { display: grid; gap: 12px; padding: 22px 4px 0; }

@@ -40,7 +40,7 @@ const stops = computed(() => (props.expiresAt === null
       <p><strong>{{ title }}</strong></p>
       <GwCopy :text="token" :label="t('Copy access key')" />
     </div>
-    <code class="kr-value" data-testid="new-token">{{ token }}</code>
+    <code class="kr-value wash" data-testid="new-token">{{ token }}</code>
     <p class="callout" role="note">{{ t('Copy this access key now and keep it somewhere safe. It is shown only once.') }}</p>
     <p class="muted">{{ stops }}</p>
     <div class="kr-address">
@@ -63,4 +63,15 @@ const stops = computed(() => (props.expiresAt === null
 .kr-address { padding-top: 10px; border-top: 1px solid var(--border); }
 .kr-value { font-family: var(--font-mono); font-size: 13px; word-break: break-all; user-select: all; }
 .kicker { margin: 0; }
+/* B4: a one-shot wash over the new key's secret, firing once on mount — never again for that key. */
+.kr-value.wash { position: relative; }
+.kr-value.wash::after {
+  content: ""; position: absolute; inset: 0; border-radius: 2px; pointer-events: none;
+  background: var(--highlight); opacity: 0.3;
+  animation: wash-out 400ms var(--ease-out, ease) forwards;
+}
+@keyframes wash-out { to { opacity: 0; } }
+/* the animation is zeroed globally (app.css), but its base opacity:0.3 would otherwise persist
+   as a permanent tint with no animation to clear it, so reduced motion sets it to 0 explicitly. */
+@media (prefers-reduced-motion: reduce) { .kr-value.wash::after { opacity: 0; } }
 </style>

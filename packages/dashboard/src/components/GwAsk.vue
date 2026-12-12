@@ -125,6 +125,7 @@ function onChartEl(el: Element | ComponentPublicInstance | null) {
 </script>
 
 <template>
+  <Transition name="ask-drawer">
   <div v-if="askState.open" class="ask-drawer" role="dialog" :aria-label="t('Ask')" @keydown="onDrawerKey">
     <header class="head">
       <h2>{{ t('Ask') }}</h2>
@@ -144,7 +145,7 @@ function onChartEl(el: Element | ComponentPublicInstance | null) {
         </div>
       </div>
 
-      <ol class="turns" :aria-label="t('Questions and answers')" aria-live="polite">
+      <TransitionGroup tag="ol" name="turn" class="turns" :aria-label="t('Questions and answers')" aria-live="polite">
         <li v-for="(turn, i) in askState.turns" :key="i" :class="turn.role">
           <p v-if="turn.role === 'user'">{{ turn.content }}</p>
           <template v-else>
@@ -181,9 +182,9 @@ function onChartEl(el: Element | ComponentPublicInstance | null) {
             </p>
           </template>
         </li>
-        <li v-if="askState.busy === 'ask'" class="assistant waiting" role="status">{{ t('Reading the numbers') }}</li>
-        <li v-else-if="askState.busy === 'report'" class="assistant waiting" role="status">{{ t('Writing the report') }}</li>
-      </ol>
+        <li v-if="askState.busy === 'ask'" key="waiting-ask" class="assistant waiting" role="status">{{ t('Reading the numbers') }}</li>
+        <li v-else-if="askState.busy === 'report'" key="waiting-report" class="assistant waiting" role="status">{{ t('Writing the report') }}</li>
+      </TransitionGroup>
 
       <p v-if="askState.error" class="error" role="alert">{{ askState.error.message }} <span class="muted">{{ askState.error.fix }}</span></p>
     </div>
@@ -204,6 +205,7 @@ function onChartEl(el: Element | ComponentPublicInstance | null) {
       <GwButton v-else variant="primary" type="submit" :busy="askState.busy === 'ask' || askState.busy === 'report'" :disabled="!askState.draft.trim()">{{ t('Ask') }}</GwButton>
     </form>
   </div>
+  </Transition>
 </template>
 
 <style scoped>
@@ -211,10 +213,15 @@ function onChartEl(el: Element | ComponentPublicInstance | null) {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 30; width: 420px; max-width: 100vw;
   display: flex; flex-direction: column; background: var(--ground); color: var(--text);
   border-left: 1px solid var(--border-strong); box-shadow: var(--shadow-float);
-  animation: ask-in var(--t-ui, 200ms) var(--ease-out, ease);
 }
-@keyframes ask-in { from { transform: translateX(24px); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .ask-drawer { animation: none; } }
+/* close reverses open (B1): same path, exit 20ms quicker — "already decided to leave." A real
+   <Transition> (not v-if alone) so Vue cancels and reverses a reopen mid-close natively, instead
+   of a keyframe restarting from zero. --t-exit lands in app.css via Batch B; the var() fallback
+   keeps this correct either way. */
+.ask-drawer-enter-active { transition: transform var(--t-ui, 200ms) var(--ease-out, ease), opacity var(--t-ui, 200ms) var(--ease-out, ease); }
+.ask-drawer-leave-active { transition: transform var(--t-exit, 180ms) var(--ease-out, ease), opacity var(--t-exit, 180ms) var(--ease-out, ease); }
+.ask-drawer-enter-from, .ask-drawer-leave-to { transform: translateX(24px); opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .ask-drawer-enter-active, .ask-drawer-leave-active { transition: none; } }
 .head { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px var(--card-pad); border-bottom: 1px solid var(--border); }
 .head h2 { flex: 1; font-size: 16px; line-height: 24px; font-weight: 600; }
 .link { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; text-underline-offset: 3px; }
@@ -236,6 +243,15 @@ function onChartEl(el: Element | ComponentPublicInstance | null) {
 .chip:hover { color: var(--text); border-color: var(--text); }
 .turns { display: grid; gap: 14px; padding: 0; list-style: none; }
 .turns > li { display: grid; gap: 8px; min-width: 0; }
+/* B6: a new turn lands, then its chart grows in ~100ms after — one handoff, not two reveals.
+   The waiting line fades out as the real content fades in (turn-leave-active) rather than being
+   yanked by the v-else-if swap. A second question can't fire mid-answer (askState.busy), so
+   there's no interrupt case beyond the TransitionGroup's own retargeting. */
+.turn-enter-active { transition: transform 160ms var(--ease-out, ease), opacity 160ms var(--ease-out, ease); }
+.turn-enter-from { transform: translateY(6px); opacity: 0; }
+.turn-leave-active { transition: opacity 100ms var(--ease-out, ease); }
+.turn-leave-to { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .turn-enter-active, .turn-leave-active { transition: none; } }
 .turns > li.user { justify-self: end; max-width: 88%; padding: 8px 12px; border-radius: var(--radius-card); background: var(--raised); }
 .turns ul { display: grid; gap: 4px; padding-left: 18px; list-style: disc; }
 .heading { font-weight: 600; }
@@ -243,7 +259,14 @@ function onChartEl(el: Element | ComponentPublicInstance | null) {
 .by { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--faint); font-family: var(--font-mono); font-size: 12px; }
 .waiting { color: var(--muted); }
 .error { color: var(--negative); }
-.chart { display: grid; gap: 8px; margin: 4px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-card); min-width: 0; }
+.chart {
+  display: grid; gap: 8px; margin: 4px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-card); min-width: 0;
+  transform-origin: bottom;
+  animation-name: chart-in; animation-duration: 180ms; animation-timing-function: var(--ease-out, ease);
+  animation-delay: 100ms; animation-fill-mode: backwards;
+}
+@keyframes chart-in { from { transform: scaleY(0.92); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .chart { animation: none; } }
 figcaption { font-weight: 600; font-size: 14px; }
 .bars { display: grid; padding: 0; list-style: none; }
 .bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; row-gap: 4px; padding: 6px 0; }

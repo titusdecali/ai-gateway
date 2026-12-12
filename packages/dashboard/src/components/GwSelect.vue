@@ -154,7 +154,7 @@ onBeforeUnmount(hide)
       <span class="value" :class="{ placeholder: !selected }">{{ selected ? selected.label : t(placeholder) }}</span>
       <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
     </button>
-    <ul v-show="open" :id="listId" ref="list" class="list" role="listbox" :aria-labelledby="buttonId" tabindex="-1">
+    <ul :id="listId" ref="list" class="list" :class="{ open }" role="listbox" :aria-labelledby="buttonId" tabindex="-1">
       <li
         v-for="(o, i) in options"
         :id="optionId(i)"
@@ -188,6 +188,21 @@ onBeforeUnmount(hide)
 .list {
   position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none;
   max-height: 280px; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-float);
+  /* kept mounted (no v-show/v-if) so this retargets as a plain CSS transition instead of a
+     remounting keyframe: a second open mid-close just continues from the current scale/opacity.
+     Exit is quicker than enter (reuses --t-press); visibility flips at the end of the exit only,
+     so the list stays out of the tab order and hit-testing the instant it starts fading. */
+  transform-origin: top;
+  transform: scale(0.97);
+  opacity: 0;
+  visibility: hidden;
+  transition: transform var(--t-press) var(--ease-out), opacity var(--t-press) var(--ease-out), visibility 0s var(--t-press);
+}
+.list.open {
+  transform: scale(1);
+  opacity: 1;
+  visibility: visible;
+  transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out), visibility 0s;
 }
 li { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 8px; border-radius: var(--radius-control); cursor: pointer; }
 li.active { background: var(--raised); }
