@@ -1,6 +1,21 @@
 // Models page logic: the catalog list, and the forms that edit a model, a tier, and the thresholds.
 // Each form turns what was typed into the request body, or says which field is wrong.
+import type { SyncReport } from './api'
 import { t } from './i18n'
+
+/** True when a model list update failed because the provider refused the key (HTTP 401 or 403). */
+export const isKeyRejected = (error: string | null | undefined): boolean => !!error && (error.includes('401') || error.includes('403'))
+
+/** The providers whose last model list update failed with a refused key, sorted. */
+export function rejectedProviders(report: SyncReport | null | undefined): string[] {
+  return Object.entries(report?.providers ?? {}).filter(([, p]) => p.ok === false && isKeyRejected(p.error)).map(([id]) => id).sort()
+}
+
+/** "A", "A and B", "A, B and C". */
+export function listText(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? ''
+  return t('{list} and {last}', { list: items.slice(0, -1).join(', '), last: items[items.length - 1]! })
+}
 
 export interface CatalogRow {
   id: string

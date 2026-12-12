@@ -158,3 +158,21 @@ export interface RunAnswer {
 export function runCall(token: string, body: unknown): Promise<RunAnswer> {
   return request<RunAnswer>('/v1/run', { body, headers: { authorization: `Bearer ${token}` }, handle401: true })
 }
+
+/** GET /insights: whether reports and Ask are on, and the model they use (null: the Fast and smart model choice). */
+export interface InsightsSettings { enabled: boolean; model: string | null }
+
+/** A chart the model may add to an Ask answer. The gateway validates it; ask.ts checks it again before drawing. */
+export interface AskChart {
+  type: 'bar' | 'line' | 'table'
+  title: string
+  unit: 'usd' | 'calls' | 'percent'
+  labels: string[]
+  series: { name: string; values: number[] }[]
+}
+
+/** The answer of POST /insights/ask. `range` holds the days the numbers cover, both included, as YYYY-MM-DD. */
+export interface AskAnswer {
+  text: string; chart: AskChart | null; model: string; costUsd: number
+  range: { from: string; to: string }
+}

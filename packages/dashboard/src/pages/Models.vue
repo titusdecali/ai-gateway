@@ -10,6 +10,7 @@ import { pendingCount, TIER_NAMES, type CatalogRow } from '../models-logic'
 import { session } from '../session'
 import { modelsTabsFor, pickTab } from '../tabs'
 import { useLoad } from '../use-load'
+import KeysTab from './access/KeysTab.vue'
 import CatalogTab from './models/CatalogTab.vue'
 import TiersTab from './models/TiersTab.vue'
 import './models-access.css'
@@ -18,6 +19,8 @@ import './models-access.css'
 // The Tiers tab answers it. The first thing to do is often allow models that are not allowed yet, so
 // their count sits in the title row and on the Catalog tab, and one click opens the catalog already
 // filtered to them. The tab and the catalog filters live in the URL.
+// Provider keys are the third tab (admins only): they decide which models exist, so a rejected key
+// on the Model list is one click from where it is replaced.
 //
 // Layout at 1440: the canvas is 1120px wide (1440 - 256 sidebar - 2 x 32). Every block spans it.
 const route = useRoute()
@@ -37,9 +40,10 @@ const pending = computed(() => pendingCount(list.value))
 const tierCount = Object.keys(TIER_NAMES).length
 
 const finding = computed(() => {
+  if (tab.value === 'keys') return t('The keys the gateway uses to call providers. The gateway stores each one encrypted and never shows it again.')
   if (models.loading.value && !models.data.value) return ''
   if (models.error.value) return t('The model list did not load.')
-  if (list.value.length === 0) return t('The model list is empty. Add a provider key under Access, then sync.')
+  if (list.value.length === 0) return t('The model list is empty. Add a provider key on the Provider keys tab, then update the list.')
   if (pending.value > 0) {
     return pending.value === 1
       ? t('{n} model is not allowed yet. No call uses it until it is allowed.', { n: count(pending.value) })
@@ -94,8 +98,9 @@ function onRetry() { void models.reload() }
         <TiersTab v-if="tab === 'tiers'" :models="list" :is-admin="isAdmin" @changed="onChanged" />
         <CatalogTab
           v-else-if="tab === 'catalog'" :models="list" :loading="models.loading.value && !models.data.value" :error="models.error.value"
-          :is-admin="isAdmin" :status="status" :provider="provider" :q="q" @filter="onFilter" @changed="onChanged" @retry="onRetry"
+          :is-admin="isAdmin" :status="status" :provider="provider" :q="q" @filter="onFilter" @changed="onChanged" @retry="onRetry" @tab="onTab"
         />
+        <KeysTab v-else-if="tab === 'keys'" />
       </div>
     </div>
   </GwShell>

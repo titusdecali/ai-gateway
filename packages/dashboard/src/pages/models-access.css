@@ -28,10 +28,12 @@
 
 /* tiers: the tier name with its purpose under it, and the chain of models */
 .ma .tier-name { display: block; font-weight: 600; }
-.ma .tier-name .pill { margin-left: 8px; }
+.ma .tier-name .by-hand { margin-left: 8px; color: var(--muted); font-size: var(--fs-small); font-weight: 400; }
 .ma .tier-note { display: block; color: var(--muted); font-size: var(--fs-small); }
 .ma .chain { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.ma .chain .mono { overflow-wrap: anywhere; }
+.ma .chain { flex-wrap: wrap; }
+/* a model id breaks only at the <wbr> after its slash, never inside a word */
+.ma .chain .mono { overflow-wrap: normal; word-break: normal; }
 /* the same marks as the attempt trail: a filled dot for the model that answers, a hollow one for a fallback */
 .ma .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--text); box-sizing: border-box; }
 .ma .dot.on { background: var(--text); }
@@ -67,8 +69,11 @@
 .ma .check-line .switch { flex: none; margin: 0; }
 /* each failed provider gets its own line under the sync status */
 .ma .failed { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-top: 8px; }
-/* one line per provider's auto-approve state, shown when no provider is filtered, same layout as .failed */
+/* the one line naming every provider's new-model policy, and the switches its Change link opens */
 .ma .auto-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-top: 8px; }
+.ma .auto-switches { display: grid; gap: 8px; margin-top: 12px; }
+/* the one warning for every rejected provider key, above the list's update line */
+.ma .callout.rejected { margin-bottom: 16px; }
 .ma .feed { display: grid; gap: 8px; align-content: start; }
 .ma .panel .block-text { margin-top: 8px; max-width: 64ch; }
 .ma .pair-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin-top: 24px; }
@@ -110,6 +115,18 @@
   .ma .stack-sub { display: none; }
   /* parts of the second line may wrap, so a long name never widens the table */
   .ma .gw-table .phone-sub .pair { white-space: normal; }
+  /* Model choice: each row folds into one column, so the model id gets the full width and breaks only
+     after its slash. Order: the choice, what it is for, the model that answers, then its backups. */
+  .ma .tiers-table thead { display: none; }
+  .ma .tiers-table table, .ma .tiers-table tbody { display: block; }
+  .ma .tiers-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 2px; padding: 14px 0; border-bottom: 1px solid var(--rule); }
+  .ma .tiers-table tbody tr:last-child { border-bottom: 0; }
+  .ma .tiers-table tbody td { padding: 0; border: 0; }
+  .ma .tiers-table tbody td:first-child { display: contents; }
+  .ma .tiers-table .tier-name { order: 1; }
+  .ma .tiers-table .tier-note { order: 2; }
+  .ma .tiers-table tbody td:nth-child(2) { order: 3; margin-top: 6px; }
+  .ma .tiers-table .phone-sub { order: 4; }
 }
 /* a score and the mark after it (you, feed) stay on one line */
 .ma td.n { white-space: nowrap; }
@@ -133,6 +150,7 @@
 .ma .with-aside { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
 .ma .aside { display: grid; gap: 12px; }
 .ma .steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; list-style: decimal; }
+.ma .callout.no-model { margin-bottom: 12px; }
 .ma .notice-link { margin-left: 8px; color: inherit; font-weight: 500; text-underline-offset: 3px; }
 .ma .roles { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; }
 .ma .roles dt { font-weight: 500; }
@@ -146,3 +164,4 @@
 
 /* cells of different heights (a pill, a switch, two lines of text) line up on their middles */
 .ma .gw-table td { vertical-align: middle; }
+.ma .callout.key-rejected { margin: -4px 0 20px; }

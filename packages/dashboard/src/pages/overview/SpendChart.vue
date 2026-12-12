@@ -45,6 +45,8 @@ const TOP_STEPS = [1, 1.5, 2, 3, 4, 5, 6, 8, 10]
 const root = ref<HTMLElement | null>(null)
 const width = ref(720)
 const hover = ref<number | null>(null)
+/** Set on the first point at the chart: the hint under it has done its job and stays away (C5). */
+const pointed = ref(false)
 let observer: ResizeObserver | null = null
 
 onMounted(() => {
@@ -148,6 +150,7 @@ function onMove(e: MouseEvent) {
   const n = buckets.value.length
   const i = props.shape === 'bars' ? Math.floor(ratio * n) : Math.round(ratio * (n - 1))
   hover.value = Math.min(n - 1, Math.max(0, i))
+  pointed.value = true
 }
 
 function onLeave() {
@@ -179,7 +182,10 @@ const ariaLabel = computed(() => {
         <line v-if="hoverX !== null" class="cursor" :x1="hoverX" :x2="hoverX" :y1="PAD_TOP" :y2="HEIGHT - PAD_BOTTOM" />
       </template>
     </svg>
-    <p class="when" aria-hidden="true">{{ hoverWhen ?? (size === HOUR_MS ? t('Point at the chart to read one hour.') : t('Point at the chart to read one day.')) }}</p>
+    <p class="when" aria-hidden="true">
+      <template v-if="hoverWhen">{{ hoverWhen }}</template>
+      <span v-else-if="!pointed" class="hint">{{ size === HOUR_MS ? t('Point at the chart to read one hour.') : t('Point at the chart to read one day.') }}</span>
+    </p>
     <ul v-if="keyRows.length" class="legend" :aria-label="t('Key')">
       <li v-for="r in keyRows" :key="r.key" :class="{ chosen: r.key === selected }">
         <span class="key" aria-hidden="true" :style="{ background: r.colour }" />{{ r.name }}
@@ -201,6 +207,8 @@ svg { display: block; width: 100%; overflow: visible; }
 .bar.dim { opacity: 0.8; }
 .band { fill: var(--raised); }
 .cursor { stroke: var(--control); stroke-width: 1; }
+/* a touch screen has no pointer to hover with: the line keeps its height, the hint is not shown */
+@media (hover: none), (max-width: 640px) { .hint { visibility: hidden; } }
 .when { min-height: 20px; margin-top: 6px; color: var(--muted); font-size: var(--fs-small); font-family: var(--font-mono); }
 .legend { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 8px; color: var(--text); font-size: var(--fs-body); }
 .legend li { display: inline-flex; align-items: center; gap: 8px; }

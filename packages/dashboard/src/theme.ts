@@ -1,6 +1,6 @@
 // Light or dark. The dashboard opens dark (the look it was drawn for) until the person picks light,
-// dark, or "follow the system", with the button in the frame (GwThemeToggle) or the three-way
-// choice in Settings. The choice is not a secret, so it is kept in localStorage.
+// dark, or "follow the system" in the theme menu in the frame (GwThemeToggle).
+// The choice is not a secret, so it is kept in localStorage.
 import { ref } from 'vue'
 
 export type ThemeChoice = 'system' | 'light' | 'dark'
@@ -11,7 +11,7 @@ export function themeChoice(): ThemeChoice {
   return v === 'light' || v === 'system' ? v : 'dark'
 }
 
-/** The saved choice. Shared, so the frame button and the Settings page always agree. */
+/** The saved choice. Shared, so every copy of the frame menu shows the same tick. */
 export const choice = ref<ThemeChoice>(themeChoice())
 /** Whether the page is drawn dark right now. */
 export const isDark = ref(false)

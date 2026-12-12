@@ -166,7 +166,9 @@ export function parseOpenAI(body: unknown, header: (name: string) => string | un
   const namespace = checkNamespace(header('X-GW-Namespace') || defaults.namespace)
   // A tier wins over the model. SDKs always send some model name, so the model field is ignored when a tier is set.
   const tierName = header('X-GW-Tier') || defaults.tier
-  const { tier, model } = tierName ? checkTierOrModel(tierName, null) : checkTierOrModel(null, body.model)
+  // A model choice name in the model field ("model": "fast-smart") works too: many apps only have a model box.
+  const modelIsTier = typeof body.model === 'string' && TIERS.includes(body.model as Tier)
+  const { tier, model } = tierName ? checkTierOrModel(tierName, null) : modelIsTier ? checkTierOrModel(body.model, null) : checkTierOrModel(null, body.model)
   const requestIdHeader = header('X-GW-Request-Id')
   const requestId = requestIdHeader ? checkRequestId(requestIdHeader) : `auto-${crypto.randomUUID()}`
   const passthrough: Record<string, unknown> = {}

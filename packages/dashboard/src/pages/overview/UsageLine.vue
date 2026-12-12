@@ -27,6 +27,8 @@ const PAD_BOTTOM = 24
 const root = ref<HTMLElement | null>(null)
 const width = ref(720)
 const hover = ref<number | null>(null)
+/** Set on the first point at the chart: the hint under it has done its job and stays away (C5). */
+const pointed = ref(false)
 let observer: ResizeObserver | null = null
 
 onMounted(() => {
@@ -108,6 +110,7 @@ function onMove(e: MouseEvent) {
   const box = (e.currentTarget as SVGElement).getBoundingClientRect()
   const ratio = (e.clientX - box.left - PAD_LEFT) / innerW.value
   hover.value = Math.min(props.points.length - 1, Math.max(0, Math.round(ratio * (props.points.length - 1))))
+  pointed.value = true
 }
 
 function onLeave() {
@@ -150,7 +153,7 @@ const summary = computed(() => {
         <span><span class="key now-key" />{{ hovered.now ?? t('not yet') }}</span>
         <span v-if="compare"><span class="key before-key" />{{ hovered.before }}</span>
       </template>
-      <template v-else>{{ hourly ? t('Point at the chart to read one hour.') : t('Point at the chart to read one day.') }}</template>
+      <span v-else-if="!pointed" class="hint">{{ hourly ? t('Point at the chart to read one hour.') : t('Point at the chart to read one day.') }}</span>
     </p>
   </div>
 </template>
@@ -169,6 +172,8 @@ svg { display: block; width: 100%; overflow: visible; }
 .legend { display: block; margin-top: 6px; color: var(--muted); font-size: var(--fs-small); }
 .readout { display: flex; gap: 16px; min-height: 20px; margin-top: 6px; color: var(--muted); font-size: var(--fs-small); }
 .readout .when { color: var(--text); }
+/* a touch screen has no pointer to hover with: the line keeps its height, the hint is not shown */
+@media (hover: none), (max-width: 640px) { .hint { visibility: hidden; } }
 .key { display: inline-block; width: 12px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 2px solid var(--data); }
 .before-key { border-top: 1.25px dashed var(--muted); }
 .legend .before-key { margin-left: 16px; }

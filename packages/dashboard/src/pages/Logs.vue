@@ -10,6 +10,7 @@ import { apiQuery, csvHref, fromQuery, hasScope, rangeText, toQuery } from '../f
 import { count, DASH, duration, money, plural } from '../format'
 import { t } from '../i18n'
 import { actorName, loadPeople, matchedCalls, shownError, type LogListRow, type Person, type LogPage, type Overview } from '../reports'
+import { onShow } from '../use-load'
 import LogDetail from './logs/LogDetail.vue'
 import { logTime, statusMark } from './logs/log-text'
 
@@ -44,12 +45,15 @@ let loadId = 0
 /** The filters without the open row: a new row opened is not a new list. */
 const listKey = computed(() => JSON.stringify(toQuery(filters.value)))
 
-async function load() {
+/** `quiet` is the background refresh: the rows stay on screen while it loads, and a failure keeps them. */
+async function load(quiet = false) {
   const id = ++loadId
-  loading.value = true
-  error.value = null
-  moreError.value = null
-  total.value = null
+  if (!quiet) {
+    loading.value = true
+    error.value = null
+    moreError.value = null
+    total.value = null
+  }
   now.value = Date.now()
   const query = apiQuery(filters.value, now.value, { logsOnly: true })
   // The total comes from the overview numbers for the same filter. It costs one more request and
@@ -62,8 +66,9 @@ async function load() {
     if (id !== loadId) return
     rows.value = page.rows
     nextCursor.value = page.nextCursor
+    error.value = null
   } catch (e) {
-    if (id !== loadId) return
+    if (id !== loadId || quiet) return
     rows.value = []
     nextCursor.value = null
     error.value = shownError(e)
@@ -90,9 +95,14 @@ async function onLoadMore() {
   }
 }
 
-watch(listKey, load, { immediate: true })
+watch(listKey, () => load(), { immediate: true })
 onMounted(async () => {
   people.value = await loadPeople()
+})
+// Coming back to the page reloads the newest rows quietly, but only while one page is loaded: a
+// person who loaded more is reading further down, and a refresh would cut the list back.
+onShow(() => {}, () => {
+  if (!loading.value && !loadingMore.value && rows.value.length <= PAGE_SIZE) void load(true)
 })
 
 function onRetry() {
@@ -153,7 +163,7 @@ function actorText(r: LogListRow): string {
 
 function ownerText(r: LogListRow): string | null {
   const owner = name(r.owner_id)
-  return owner ? t('agent of {owner}', { owner }) : null
+  return owner ? t('automated app of {owner}', { owner }) : null
 }
 
 function tokensText(r: LogListRow): string {
@@ -241,8 +251,7 @@ const emptyText = computed(() => {
         <span v-if="row.attempt_count > 1" class="sub">{{ plural(row.attempt_count, 'try', 'tries') }}</span>
       </template>
       <template #cell-status="{ row }">
-        <span v-if="statusMark(row).tone === 'none'" class="ok"><span class="ok-dot" aria-hidden="true" />ok</span>
-        <span v-else class="pill" :class="statusMark(row).tone === 'neutral' ? null : statusMark(row).tone">{{ statusMark(row).text }}</span>
+        <span v-if="statusMark(row).tone !== 'none'" class="pill" :class="statusMark(row).tone === 'neutral' ? null : statusMark(row).tone">{{ statusMark(row).text }}</span>
       </template>
       <template #empty>
         <GwButton v-if="hasScope(filters)" variant="outline" @click="onClearFilters">{{ t('Clear filters') }}</GwButton>
@@ -253,6 +262,7 @@ const emptyText = computed(() => {
       <p v-if="moreError" class="more-error" role="alert">{{ moreError.message }} {{ moreError.fix }}</p>
       <GwButton v-if="nextCursor" variant="outline" :busy="loadingMore" @click="onLoadMore">{{ t('Load {n} more', { n: PAGE_SIZE }) }}</GwButton>
       <p v-else class="muted">{{ t('That is every call in this view.') }}</p>
+      <a class="card-link export-foot" :href="exportHref" download>{{ t('Export CSV') }}</a>
     </div>
 
     <LogDetail :id="openId" :people="people" @close="onClose" />
@@ -272,8 +282,12 @@ const emptyText = computed(() => {
 .dash { color: var(--muted); }
 .foot { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 20px 0 8px; }
 .more-error { color: var(--negative); }
+/* on a phone the export link moves to the foot: nobody exports a spreadsheet from a phone first */
+.export-foot { display: none; }
 @media (max-width: 640px) {
   .search { width: 100%; }
   .count { margin-left: 0; }
+  .title-row .export { display: none; }
+  .export-foot { display: inline-flex; }
 }
 </style>

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { api, type GatewayToken, type Namespace, type Page, type Role, type User } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
-import { DASH, money, shortTime } from '../../format'
+import { count, money, shortDate } from '../../format'
 import { tierName } from '../../models-logic'
-import { limitText, type AlertRule } from '../../alert-text'
+import { amountText, limitText, type AlertRule } from '../../alert-text'
 import { namespaceListText } from '../../token-form'
 import { useLoad } from '../../use-load'
 import TokenDetail from './TokenDetail.vue'
@@ -45,32 +46,89 @@ function who(tok: GatewayToken): string {
   return t('{agent}, owned by {owner}', { agent: tok.actor_id, owner })
 }
 
-/** Spending-limit rules from the Alerts page that cover every call this key makes. A rule on one app is left out. */
-function ruleCaps(tok: GatewayToken): AlertRule[] {
-  return (rules.data.value?.rules ?? []).filter((r) => r.enabled && r.kind === 'cap' && (
+// The rule's own reading of the current window, added by the gateway. Null for a "*" (each one) rule.
+type Rule = AlertRule & { current?: number | null }
+/** One spending limit in the cell. A rule that watches exactly this key's scope also has a meter. */
+interface CapEntry { text: string; meter?: { width: string; over: boolean; text: string } }
+
+// At this share of the limit the meter turns orange: close enough to act before calls stop.
+const METER_WARN_PCT = 80
+const METER_TEXT: Record<AlertRule['window'], string> = {
+  hour: '{current} of {limit} this hour', day: '{current} of {limit} today', month: '{current} of {limit} this month',
+}
+
+/** "billing.*" and "billing" both start at billing. */
+const patternBase = (p: string) => (p.endsWith('.*') ? p.slice(0, -2) : p)
+/** An app rule on `app` covers every app this key may call: each of its apps is `app` or under it. */
+function appRuleCovers(app: string, tok: GatewayToken): boolean {
+  return tok.allowed_namespaces.length > 0 && tok.allowed_namespaces.every((p) => {
+    if (p === '*') return false
+    const base = patternBase(p)
+    return base === app || base.startsWith(app + '.')
+  })
+}
+
+/** Spending-limit rules from the Alerts page that cover every call this key makes, an app's own limit included. */
+function ruleCaps(tok: GatewayToken): Rule[] {
+  return ((rules.data.value?.rules ?? []) as Rule[]).filter((r) => r.enabled && r.kind === 'cap' && (
     r.scopeType === 'all'
     || (r.scopeType === 'actor' && (r.scopeValue === '*' || r.scopeValue === tok.actor_id))
     || (r.scopeType === 'owner' && tok.owner_id !== null && (r.scopeValue === '*' || r.scopeValue === tok.owner_id))
-    || (r.scopeType === 'namespace' && r.scopeValue === '*')))
+    || (r.scopeType === 'namespace' && (r.scopeValue === '*' || (r.scopeValue !== null && appRuleCovers(r.scopeValue, tok))))))
+}
+
+function ruleEntry(r: Rule): CapEntry {
+  const app = r.scopeType === 'namespace' && r.scopeValue !== '*' ? r.scopeValue : null
+  const withApp = (text: string) => (app ? t('{limit} (app {app})', { limit: text, app }) : text)
+  const entry: CapEntry = { text: withApp(limitText(r.metric, r.threshold, r.window)) }
+  if (typeof r.current === 'number' && r.threshold > 0) {
+    const pct = (r.current / r.threshold) * 100
+    const current = r.metric === 'spend' ? money(r.current) : count(r.current)
+    entry.meter = { width: `${Math.min(pct, 100)}%`, over: pct >= METER_WARN_PCT, text: withApp(t(METER_TEXT[r.window], { current, limit: amountText(r.metric, r.threshold) })) }
+  }
+  return entry
+}
+
+/** Every spending limit on this key: its own daily and monthly fields (older keys), then the Alerts rules. */
+function capEntries(tok: GatewayToken): CapEntry[] {
+  const own: CapEntry[] = [
+    ...(tok.daily_cap_usd !== null ? [{ text: t('{amount} a day', { amount: money(tok.daily_cap_usd) }) }] : []),
+    ...(tok.monthly_cap_usd !== null ? [{ text: t('{amount} a month', { amount: money(tok.monthly_cap_usd) }) }] : []),
+  ]
+  return [...own, ...ruleCaps(tok).map(ruleEntry)]
 }
 
 function caps(tok: GatewayToken): string {
-  const parts = [
-    tok.daily_cap_usd !== null ? t('{amount} a day', { amount: money(tok.daily_cap_usd) }) : '',
-    tok.monthly_cap_usd !== null ? t('{amount} a month', { amount: money(tok.monthly_cap_usd) }) : '',
-    ...ruleCaps(tok).map((r) => limitText(r.metric, r.threshold, r.window)),
-  ].filter(Boolean)
+  const parts = capEntries(tok).map((e) => e.text)
   return parts.length ? parts.join(', ') : t('No spending limit')
 }
 
+/** Only what differs from a key's default (every app, every model, no end), joined by " · ". */
+function limitsText(r: Row): string {
+  const parts: string[] = []
+  if (!(r.allowed_namespaces.length === 1 && r.allowed_namespaces[0] === '*')) parts.push(t('Only {apps}', { apps: r.allowed_namespaces.join(', ') }))
+  if (r.allowed_tiers) parts.push(t('{tiers} only', { tiers: r.allowed_tiers.map(tierName).join(', ') }))
+  if (r.allowed_models) parts.push(t('Models {list}', { list: r.allowed_models.join(', ') }))
+  if (r.expires_at !== null && r.state !== 'Expired') parts.push(t('Stops {date}', { date: shortDate(r.expires_at) }))
+  return parts.length ? parts.join(' · ') : t('Any app, any model')
+}
+
+/** A key with every default: any app, any model, no end. Its Limits cell reads quietly. */
+function isDefault(r: Row): boolean { return limitsText(r) === t('Any app, any model') }
+
+/** The Alerts form for a new spending limit on this key's caller. */
+function limitLink(tok: GatewayToken) {
+  return { path: '/alerts', query: { rule: 'new', kind: 'cap', actor: tok.actor_id } }
+}
+/** A link inside a clickable row: follow the link, do not also open the row's panel. */
+function onLinkClick(e: Event) { e.stopPropagation() }
+
 const columns = computed<GwColumn<Row>[]>(() => [
-  { key: 'label', label: t('Access key'), phone: 'main', width: '24%' },
-  { key: 'state', label: t('State'), phone: 'main', format: (r) => t(r.state) },
-  { key: 'allowed_namespaces', label: t('Apps'), format: (r) => namespaceListText(r.allowed_namespaces) },
-  { key: 'allowed_tiers', label: t('Model choices'), format: (r) => (r.allowed_tiers ? r.allowed_tiers.map(tierName).join(', ') : t('All model choices')) },
-  { key: 'caps', label: t('Spending limit'), format: (r) => caps(r) },
-  { key: 'expires_at', label: t('Expires'), format: (r) => (r.expires_at === null ? t('Never') : shortTime(r.expires_at)) },
+  { key: 'label', label: t('Access key'), phone: 'main', width: '30%' },
+  { key: 'limits', label: t('Limits'), format: (r) => limitsText(r) },
+  { key: 'caps', label: t('Spending limit'), phone: 'main', width: '32%', format: (r) => caps(r) },
 ])
+const phoneSub = (r: Row) => [who(r), r.state === 'Active' ? limitsText(r) : `${t(r.state)} · ${limitsText(r)}`]
 
 // One sentence with the command name in the middle, split at the {command} mark so the name can be styled.
 const gwNote = computed(() => {
@@ -79,10 +137,21 @@ const gwNote = computed(() => {
 })
 
 const creating = ref(false)
+// Apps to fill in the new key's form: an app's panel links here with ?new=1&app=<name>.
+const startApps = ref<string[]>([])
 const open = ref<Row | null>(null)
+const route = useRoute()
+const router = useRouter()
+onMounted(() => {
+  if (route.query.new !== '1') return
+  startApps.value = typeof route.query.app === 'string' && route.query.app ? [route.query.app] : []
+  creating.value = true
+  // The link did its job. A reload must not open the form again.
+  void router.replace({ query: { tab: 'tokens' } })
+})
 const origin = typeof location === 'undefined' ? 'https://localhost:8787' : location.origin
 
-function onNew() { creating.value = true }
+function onNew() { startApps.value = []; creating.value = true }
 function onNewClose() { creating.value = false }
 function onCreated() { void tokens.reload() }
 function onSelect(row: Row) { open.value = row }
@@ -93,10 +162,11 @@ const ctx = computed(() => ({
   role: props.role, userId: props.userId,
   grantTiers: me.data.value?.grant?.allowedTiers ?? null, grantMaxHours: me.data.value?.grant?.maxTtlHours ?? null,
 }))
-const emptyText = computed(() => (isAdmin.value ? t('No access keys yet. Make one for a person or an agent with New access key.') : t('You have no access keys yet. Make your own with New access key.')))
+const emptyText = computed(() => (isAdmin.value ? t('No access keys yet. Every app or person that calls the gateway holds an access key. Make one with New access key.') : t('You have no access keys yet. Make your own with New access key.')))
+const knownNamespaces = computed(() => (namespaces.data.value?.items ?? []).map((n) => n.name))
 const canMake = computed(() => isAdmin.value || me.data.value?.grant != null)
 /** True when an access key that can still be used has no spending limit: the risk a runaway cost poses. */
-const anyNoLimit = computed(() => rows.value.some((r) => r.state === 'Active' && caps(r) === t('No spending limit')))
+const anyNoLimit = computed(() => rows.value.some((r) => r.state === 'Active' && capEntries(r).length === 0))
 </script>
 
 <template>
@@ -108,32 +178,42 @@ const anyNoLimit = computed(() => rows.value.some((r) => r.state === 'Active' &&
       </p>
       <GwButton variant="primary" :disabled="!canMake" @click="onNew">{{ t('New access key') }}</GwButton>
     </div>
-    <p v-if="anyNoLimit" class="notice" role="status">
+    <p v-if="anyNoLimit" class="callout no-limit" role="status">
       {{ t('Some access keys have no spending limit, so they can spend without limit.') }}
-      <RouterLink v-if="isAdmin" class="card-link" to="/alerts">{{ t('Set a spending limit') }}</RouterLink>
+      <RouterLink v-if="isAdmin" class="card-link" :to="{ path: '/alerts', query: { rule: 'new', kind: 'cap' } }">{{ t('Set a spending limit') }}</RouterLink>
     </p>
     <p v-if="!isAdmin && me.data.value?.grant" class="panel grant-panel">
       <strong>{{ t('What your access keys may use.') }}</strong>
       {{ t('Your own access keys may use {namespaces}, {tiers}, and last up to {hours} hours.', { namespaces: namespaceListText(me.data.value.grant.allowedNamespaces), tiers: me.data.value.grant.allowedTiers ? t('the model choices {tiers}', { tiers: me.data.value.grant.allowedTiers.map(tierName).join(', ') }) : t('every model choice'), hours: me.data.value.grant.maxTtlHours }) }}
     </p>
-    <p v-if="!isAdmin && !me.loading.value && !canMake" class="notice" role="status">
+    <p v-if="!isAdmin && !me.loading.value && !canMake" class="callout no-limit" role="status">
       {{ t('You cannot make an access key yet. Ask an admin to set which apps you may use.') }}
     </p>
 
     <GwTable
       :columns="columns" :rows="rows" :loading="tokens.loading.value && !tokens.data.value" :error="tokens.error.value" :caption="t('Gateway access keys')"
-      selectable :empty-text="emptyText" :loading-rows="5" :phone-sub="(t: Row) => [who(t), namespaceListText(t.allowed_namespaces), caps(t)]" @select="onSelect" @retry="onRetry"
+      selectable :empty-text="emptyText" :loading-rows="5" :phone-sub="phoneSub" @select="onSelect" @retry="onRetry"
     >
       <template #cell-label="{ row }">
         <span class="stack-main">{{ row.label }}</span>
         <span class="stack-sub">{{ who(row) }}</span>
       </template>
-      <template #cell-state="{ row }">
-        <span class="pill" :class="{ pos: row.state === 'Active' }">{{ t(row.state) }}</span>
+      <template #cell-limits="{ row }">
+        <span v-if="row.state !== 'Active'" class="pill neg">{{ t(row.state) }}</span>
+        <span :class="{ muted: row.state !== 'Active' || isDefault(row) }"> {{ limitsText(row) }}</span>
       </template>
       <template #cell-caps="{ row }">
-        <span v-if="caps(row) === t('No spending limit')" class="pill warn">{{ caps(row) }}</span>
-        <span v-else>{{ caps(row) }}</span>
+        <template v-if="capEntries(row).length">
+          <span v-for="(e, i) in capEntries(row)" :key="i" class="cap">
+            <template v-if="e.meter">
+              <span class="meter" :class="{ over: e.meter.over }"><span :style="{ width: e.meter.width }" /></span>
+              <span class="num">{{ e.meter.text }}</span>
+            </template>
+            <span v-else>{{ e.text }}</span>
+          </span>
+        </template>
+        <RouterLink v-else-if="isAdmin" class="muted no-limit-link" :to="limitLink(row)" @click="onLinkClick">{{ t('No spending limit') }}</RouterLink>
+        <span v-else class="muted">{{ t('No spending limit') }}</span>
       </template>
     </GwTable>
 
@@ -146,10 +226,10 @@ gw models</pre>
     </details>
 
     <TokenPanel
-      :open="creating" :ctx="ctx" :users="users.data.value?.items ?? []" :known-namespaces="(namespaces.data.value?.items ?? []).map((n) => n.name)"
+      :open="creating" :ctx="ctx" :start-apps="startApps" :users="users.data.value?.items ?? []" :known-namespaces="knownNamespaces"
       :grant="me.data.value?.grant ?? null" @close="onNewClose" @created="onCreated"
     />
-    <TokenDetail :token="open" :who="open ? who(open) : ''" :caps-text="open ? caps(open) : ''" @close="onDetailClose" @revoked="onRevoked" />
+    <TokenDetail :token="open" :who="open ? who(open) : ''" :caps-text="open ? caps(open) : ''" :no-limit="open ? capEntries(open).length === 0 : false" :can-set-limit="isAdmin" @close="onDetailClose" @revoked="onRevoked" />
   </section>
 </template>
 
@@ -157,4 +237,9 @@ gw models</pre>
 /* a closed disclosure reads as a quiet link, open ones give the code room to breathe */
 .cli-note summary { cursor: pointer; color: var(--muted); }
 .cli-note[open] summary { margin-bottom: 8px; }
+.no-limit { margin-bottom: 12px; }
+.cap { display: grid; gap: 4px; }
+.cap + .cap { margin-top: 6px; }
+.cap .meter { width: 160px; max-width: 100%; }
+.no-limit-link { text-decoration: underline; text-underline-offset: 3px; }
 </style>

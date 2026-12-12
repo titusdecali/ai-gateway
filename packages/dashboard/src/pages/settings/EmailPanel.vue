@@ -50,6 +50,8 @@ const fromHint = computed(() => service.value === 'resend'
 const keySteps = computed(() => service.value === 'resend'
   ? t('Sign in to Resend, press "Create API Key", and copy the key.')
   : t('Open a server in Postmark, then the "API Tokens" tab, and copy the Server API token.'))
+// The page shows one main button at a time: this one turns main once the form can be saved.
+const filled = computed(() => (key.value.trim() !== '' || keepsKey.value) && from.value.trim() !== '')
 const serviceName = computed(() => SENDER_NAME[props.email.sender ?? ''] ?? props.email.sender ?? '')
 
 function onService(v: EmailService) {
@@ -154,7 +156,7 @@ async function onRemove() {
     </GwField>
     <p v-if="error" class="form-error" role="alert">{{ error.message }} <span>{{ error.fix }}</span></p>
     <div class="actions">
-      <GwButton variant="primary" type="submit" :busy="busy">{{ t('Save and send a test email') }}</GwButton>
+      <GwButton :variant="filled ? 'primary' : 'outline'" type="submit" :busy="busy">{{ t('Save and send a test email') }}</GwButton>
       <GwButton v-if="isSet" variant="ghost" @click="onCancel">{{ t('Cancel') }}</GwButton>
     </div>
   </form>

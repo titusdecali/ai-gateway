@@ -81,8 +81,8 @@ export function buildTokenRequest(f: TokenForm, ctx: TokenContext): TokenRequest
   const namespaces = parseList(f.namespaces)
   if (namespaces.length === 0) errors.namespaces = t('Name at least one app, such as billing.* or support.chat.')
   if (!own) {
-    if (!f.actorId.trim()) errors.actorId = f.actorType === 'human' ? t('Choose the person this access key is for.') : t('Name the agent, such as invoice-reader.')
-    if (f.actorType === 'agent' && !f.ownerId) errors.ownerId = t('An agent access key needs an owner. Choose the person who answers for it.')
+    if (!f.actorId.trim()) errors.actorId = f.actorType === 'human' ? t('Choose the person this access key is for.') : t('Name the automated app, such as invoice-reader.')
+    if (f.actorType === 'agent' && !f.ownerId) errors.ownerId = t("An automated app's access key needs an owner. Choose the person who answers for it.")
   }
   if (own && ctx.grantTiers !== null && f.tiers.length === 0) errors.tiers = t('Your grant limits the model choices. Choose at least one model choice it allows.')
   const daily = parseCap(f.dailyCap)

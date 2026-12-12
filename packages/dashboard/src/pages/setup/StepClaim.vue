@@ -146,12 +146,16 @@ async function onClaim() {
 </template>
 
 <style scoped>
-.password-row { display: flex; gap: 8px; }
-.password-row .input { flex: 1; min-width: 0; }
+/* Show/Hide sits inside the field, so the password field is as wide as the email field above it. */
+.password-row { position: relative; }
+.password-row .input { padding-right: 64px; }
 .password-row .input.shown { font-family: var(--font-mono); letter-spacing: 0.02em; }
-.password-row .btn { flex: none; height: var(--field-height); }
+.password-row .reveal { position: absolute; top: 4px; right: 4px; height: calc(var(--field-height) - 8px); padding: 0 10px; }
 .password-tools { display: flex; gap: 8px; margin-top: 8px; }
 .password-tools .btn { height: var(--control-height); }
 .save-note { padding: 10px 12px; border-radius: var(--radius-control); background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
-
+@media (max-width: 640px) {
+  /* Nearly the full field height, so the button is easy to tap. */
+  .password-row .reveal { top: 1px; right: 1px; height: calc(var(--field-height) - 2px); }
+}
 </style>

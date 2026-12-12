@@ -88,38 +88,40 @@ const noModel = computed(() => rows.value.filter((r) => r.plan.length === 0).len
 
     <p class="muted intro">{{ t('A model choice is a quality and cost level. Your apps ask for a model choice, and the gateway picks the best allowed model that fits it.') }}</p>
 
-    <p v-if="noModel > 0 && !answer.loading.value" class="notice" role="status">
-      {{ noModel === 1
+    <p v-if="noModel > 0 && !answer.loading.value" class="callout no-model" role="status">
+      <span>{{ noModel === 1
         ? t('{n} model choice has no model to call. A call to it fails until a model is allowed or a key is added.', { n: noModel })
-        : t('{n} model choices have no model to call. A call to them fails until a model is allowed or a key is added.', { n: noModel }) }}
-      <RouterLink v-if="isAdmin && models.length === 0" class="notice-link" :to="{ path: '/access', query: { tab: 'keys' } }">{{ t('Add a provider key') }}</RouterLink>
-      <RouterLink v-else-if="isAdmin" class="notice-link" :to="{ path: '/models', query: { tab: 'catalog', status: 'pending' } }">{{ t('Review models not yet allowed') }}</RouterLink>
+        : t('{n} model choices have no model to call. A call to them fails until a model is allowed or a key is added.', { n: noModel }) }}</span>
+      <RouterLink v-if="isAdmin && models.length === 0" class="card-link" :to="{ path: '/models', query: { tab: 'keys' } }">{{ t('Add a provider key') }}</RouterLink>
+      <RouterLink v-else-if="isAdmin" class="card-link" :to="{ path: '/models', query: { tab: 'catalog', status: 'pending' } }">{{ t('Review models not yet allowed') }}</RouterLink>
     </p>
 
-    <GwTable
-      :columns="columns" :rows="rows" row-key="tier" :loading="answer.loading.value" :error="answer.error.value"
-      :caption="t('Model choices and the model each one answers with')" selectable :empty-text="t('No model choices to show.')" :loading-rows="5"
-      :phone-sub="phoneSub"
-      @select="onSelect" @retry="onRetry"
-    >
-      <template #cell-tier="{ row }">
-        <span class="tier-name">{{ tierName(row.tier) }}<span v-if="setByHand(row)" class="pill">{{ t('Set by hand') }}</span></span>
-        <span class="tier-note">{{ t(TIER_NOTE[row.tier] ?? '') }}</span>
-      </template>
-      <template #cell-plan="{ row }">
-        <span v-if="row.plan[0]" class="chain"><span class="dot on" aria-hidden="true" /><span class="mono"><template v-for="part in idParts(row.plan[0].id)" :key="part">{{ part }}<wbr></template></span></span>
-        <span v-else class="pill warn">{{ t('No model') }}</span>
-      </template>
-      <template #cell-fallbacks="{ row }">
-        <span v-if="row.plan.length > 1" class="chain muted">
-          <span class="dot off" aria-hidden="true" /><span class="mono">{{ thenText(row) }}</span>
-        </span>
-        <span v-else class="dash">{{ DASH }}</span>
-      </template>
-      <template #cell-act="{ row }">
-        <button type="button" class="card-link" @click.stop="onSelect(row)">{{ isAdmin ? t('Edit') : t('View') }}</button>
-      </template>
-    </GwTable>
+    <div class="tiers-table">
+      <GwTable
+        :columns="columns" :rows="rows" row-key="tier" :loading="answer.loading.value" :error="answer.error.value"
+        :caption="t('Model choices and the model each one answers with')" selectable :empty-text="t('No model choices to show.')" :loading-rows="5"
+        :phone-sub="phoneSub"
+        @select="onSelect" @retry="onRetry"
+      >
+        <template #cell-tier="{ row }">
+          <span class="tier-name">{{ tierName(row.tier) }}<span v-if="setByHand(row)" class="by-hand">{{ t('Set by hand') }}</span></span>
+          <span class="tier-note">{{ t(TIER_NOTE[row.tier] ?? '') }}</span>
+        </template>
+        <template #cell-plan="{ row }">
+          <span v-if="row.plan[0]" class="chain"><span class="dot on" aria-hidden="true" /><span class="mono"><template v-for="part in idParts(row.plan[0].id)" :key="part">{{ part }}<wbr></template></span></span>
+          <span v-else class="pill warn">{{ t('No model') }}</span>
+        </template>
+        <template #cell-fallbacks="{ row }">
+          <span v-if="row.plan.length > 1" class="chain muted">
+            <span class="dot off" aria-hidden="true" /><span class="mono">{{ thenText(row) }}</span>
+          </span>
+          <span v-else class="dash">{{ DASH }}</span>
+        </template>
+        <template #cell-act="{ row }">
+          <button type="button" class="card-link" @click.stop="onSelect(row)">{{ isAdmin ? t('Edit') : t('View') }}</button>
+        </template>
+      </GwTable>
+    </div>
 
     <p class="muted foot-note">
       <button type="button" class="card-link" :disabled="!answer.data.value" @click="onThresholdsOpen">{{ t('How Fast and cheap and Fast and smart pick a model') }}</button>

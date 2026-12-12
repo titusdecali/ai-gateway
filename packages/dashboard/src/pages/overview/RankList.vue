@@ -5,11 +5,16 @@ import { count, money, plural } from '../../format'
 import { t } from '../../i18n'
 
 // One ranked list of the overview: apps, who called or models, by spend or by calls.
-// Each row: the name, the ranked figure on the right with the other figure under it, and a 2px bar
-// under the name as long as its share of the top row (grey, the top row in ink). A list of
+// Each row: the name, the ranked figure on the right with the other figure under it, and a 3px bar
+// on a hairline track under the name, as long as its share of the top row (grey, the top row in
+// ink). A row may carry a second line under its name. A list of
 // apps can be chosen from: each row's square is its colour in the chart by app, and the
 // chosen row is the one that chart draws thicker.
-export interface RankRow { key: string; label: string; spend: number; calls: number; /** Its colour in the chart, as a CSS value. */ colour?: string }
+export interface RankRow {
+  key: string; label: string; spend: number; calls: number
+  /** Its colour in the chart, as a CSS value. */ colour?: string
+  /** A second line under the name, such as "Ana's automated app". */ sub?: string
+}
 
 const props = withDefaults(defineProps<{
   title: string
@@ -84,6 +89,7 @@ function onToggle() {
           <span class="name">
             <span v-if="selectable" class="swatch" aria-hidden="true" :style="r.colour ? { background: r.colour } : undefined" />
             <span class="label" :title="r.label"><GwProviderIcon v-if="icons" :name="r.key" class="lead-icon" />{{ r.label }}</span>
+            <span v-if="r.sub" class="sub">{{ r.sub }}</span>
             <span class="track" aria-hidden="true"><span class="fill" :class="{ lead: r[by] === top && top > 0 }" :style="{ width: share(r) }" /></span>
           </span>
           <span class="figures num">
@@ -111,9 +117,11 @@ button.item:hover .label { text-decoration: underline; text-underline-offset: 3p
 .swatch { grid-column: 1; width: 10px; height: 10px; border-radius: 3px; background: var(--chart-muted); }
 .chosen .swatch { outline: 1px solid var(--text); outline-offset: 2px; }
 .chosen .label { font-weight: 500; }
-.track { grid-column: 1 / -1; height: 2px; background: none; }
-.name:not(:has(.swatch)) .label, .name:not(:has(.swatch)) .track { grid-column: 1 / -1; }
-.fill { display: block; height: 2px; background: var(--chart-muted); }
+.sub { grid-column: 2; margin-top: -4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-small); line-height: 16px; }
+/* a thick fill on a full-width hairline, so each share reads against the whole (r1-visual D4a) */
+.track { grid-column: 1 / -1; height: 3px; background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat; }
+.name:not(:has(.swatch)) .label, .name:not(:has(.swatch)) .sub, .name:not(:has(.swatch)) .track { grid-column: 1 / -1; }
+.fill { display: block; height: 3px; background: var(--chart-muted); }
 .fill.lead { background: var(--text); }
 .figures { display: grid; justify-items: end; flex: none; line-height: 18px; }
 .main { font-weight: 500; }

@@ -58,7 +58,7 @@ const who = computed(() => {
   const r = row.value
   if (!r) return { actor: DASH, owner: DASH }
   const actor = actorName(r.actor_id, props.people) ?? DASH
-  return { actor: r.actor_type ? `${actor} (${r.actor_type})` : actor, owner: actorName(r.owner_id, props.people) ?? DASH }
+  return { actor: r.actor_type === 'agent' ? t('{name} (automated app)', { name: actor }) : actor, owner: actorName(r.owner_id, props.people) ?? DASH }
 })
 
 const hits = computed(() => (row.value?.rule_hits ?? []).map((h) => ({
@@ -78,22 +78,22 @@ const fields = computed<[string, string][]>(() => {
       ? t('{input} in, {output} out, {cached} cached', { input: count(r.input_tokens), output: count(r.output_tokens), cached: count(r.cached_tokens) })
       : t('{input} in, {output} out', { input: count(r.input_tokens), output: count(r.output_tokens) }))
     : '0'
-  return [
+  // The model and the tries are in the sentence and the Tries list above, so they are not repeated here.
+  const out: [string, string][] = [
     [t('App'), r.namespace ?? DASH],
     [t('Model choice'), r.tier ? tierName(r.tier) : DASH],
     [t('Purpose'), r.purpose ?? DASH],
     [t('Who called'), who.value.actor],
     [t('Owner'), who.value.owner],
-    [t('Model'), r.model ?? DASH],
     [t('Provider key'), r.provider_key_label ?? DASH],
     [t('Tokens'), tokens],
     [t('Cost'), r.cost_source
       ? t(r.cost_source === 'computed' ? '{cost} (computed from the model list price)' : '{cost} (reported by the provider)', { cost: money(r.cost_usd) })
       : money(r.cost_usd)],
     [t('Response time'), duration(r.latency_ms)],
-    [t('Tries'), String(r.attempt_count)],
-    [t('Error code'), r.error_code ?? DASH],
   ]
+  if (r.error_code) out.push([t('Error code'), r.error_code])
+  return out
 })
 
 /** One failed attempt's line: the model, what went wrong, and a note when the provider may have charged for it. */
@@ -151,16 +151,6 @@ const metadata = computed(() => {
             <dt>{{ k }}</dt><dd :class="{ dash: v === DASH }">{{ v }}</dd>
           </template>
         </dl>
-        <h4 class="sub-heading">{{ t('For support') }}</h4>
-        <dl class="kv">
-          <dt>{{ t('Request id') }}</dt>
-          <dd class="with-copy">
-            <span v-if="row.request_id" class="mono">{{ row.request_id }}</span><span v-else class="dash">{{ DASH }}</span>
-            <GwCopy v-if="row.request_id" :text="row.request_id" :label="t('Copy')" />
-          </dd>
-          <dt>{{ t('Log id') }}</dt>
-          <dd class="with-copy"><span class="mono">{{ row.id }}</span><GwCopy :text="row.id" :label="t('Copy')" /></dd>
-        </dl>
       </section>
 
       <section aria-labelledby="meta-title">
@@ -172,6 +162,19 @@ const metadata = computed(() => {
         </dl>
         <p v-else class="muted">{{ t('The caller sent no metadata.') }}</p>
       </section>
+
+      <details class="support">
+        <summary>{{ t('For support') }}</summary>
+        <dl class="kv">
+          <dt>{{ t('Request id') }}</dt>
+          <dd class="with-copy">
+            <span v-if="row.request_id" class="mono">{{ row.request_id }}</span><span v-else class="dash">{{ DASH }}</span>
+            <GwCopy v-if="row.request_id" :text="row.request_id" :label="t('Copy')" />
+          </dd>
+          <dt>{{ t('Log id') }}</dt>
+          <dd class="with-copy"><span class="mono">{{ row.id }}</span><GwCopy :text="row.id" :label="t('Copy')" /></dd>
+        </dl>
+      </details>
     </template>
   </GwPanel>
 </template>
@@ -179,7 +182,8 @@ const metadata = computed(() => {
 <style scoped>
 section { display: grid; gap: 10px; }
 h3 { font-size: var(--fs-body); font-weight: 600; }
-.sub-heading { color: var(--muted); font-size: var(--fs-small); font-weight: 600; }
+.support summary { color: var(--muted); font-size: var(--fs-small); font-weight: 600; cursor: pointer; }
+.support[open] summary { margin-bottom: 8px; }
 .summary { font-size: var(--fs-section); line-height: 24px; }
 .attempt-errors { display: grid; gap: 6px; color: var(--muted); font-size: var(--fs-small); line-height: 18px; }
 .attempt-errors li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; }

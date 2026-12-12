@@ -11,7 +11,8 @@ import { providerName } from '../../setup-state'
 // One provider key and the three things an admin does to it, in the order a key leaves service:
 // stop it later (it keeps working for a number of hours while callers move over), stop it now (it
 // stops at once), and delete it (only once it has stopped). Each action says what it will do first.
-const props = defineProps<{ providerKey: ProviderKey | null }>()
+// rejected: the provider refused this key in the last model list update (worked out by the list).
+const props = defineProps<{ providerKey: ProviderKey | null; rejected?: boolean }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
 
 const hours = ref('24')
@@ -74,9 +75,10 @@ function onClose() { emit('close') }
   >
     <template v-if="providerKey">
       <dl class="facts">
-        <div><dt>{{ t('State') }}</dt><dd>{{ providerKey.status === 'draining' ? (providerKey.drain_until ? t('Stops at {time}', { time: shortTime(providerKey.drain_until) }) : t('Draining')) : providerKey.status === 'retired' ? t('Stopped') : t('Active') }}</dd></div>
+        <div><dt>{{ t('State') }}</dt><dd>{{ rejected ? t('Key rejected') : providerKey.status === 'draining' ? (providerKey.drain_until ? t('Stops at {time}', { time: shortTime(providerKey.drain_until) }) : t('Draining')) : providerKey.status === 'retired' ? t('Stopped') : t('Active') }}</dd></div>
         <div><dt>{{ t('Added') }}</dt><dd class="num">{{ shortTime(providerKey.created_at) }}</dd></div>
       </dl>
+      <p v-if="rejected" class="callout key-rejected">{{ t('{provider} refused this key in the last model list update. Add a new key from {provider}, then stop this one.', { provider: providerName(providerKey.provider) }) }}</p>
 
       <section v-if="providerKey.status !== 'retired'" class="block" aria-labelledby="k-drain">
         <h3 id="k-drain">{{ t('Stop later') }}</h3>

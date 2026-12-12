@@ -29,7 +29,6 @@ type Totals = Overview['totals']
  * calls; a spending limit doing its job is not an outage, so they stay out (as in the provider table).
  */
 export const errorRate = (x: Totals): number => (x.calls ? (x.errors - x.rejected) / x.calls : 0)
-export const fallbackRate = (x: Totals): number => (x.calls ? x.fallbacks / x.calls : 0)
 
 /** "30 days", "7 days", "24 hours": the length of a range, for "vs the previous 30 days". */
 export function spanText(ms: number): string {
@@ -81,8 +80,8 @@ export function highlights(o: Overview): Highlight[] {
   const worst = [...o.providers].sort((a, b) => b.failedAttempts - a.failedAttempts)[0]
   if (worst && worst.failedAttempts > 0) {
     const label = worst.failedAttempts === 1 ? t('Failed try at {provider}', { provider: worst.provider }) : t('Failed tries at {provider}', { provider: worst.provider })
-    // Not "N calls switched to a backup model": the Backup rate figure right above already says that
-    // (council round 11, finding 5). This detail is its own fact, not shown above the fold elsewhere.
+    // The share of failed tries, not "N calls switched to a backup model": the provider table carries
+    // the backups (council round 11, finding 5; C2 removed the Backup rate figure from the top).
     const detail = t('{rate} of tries at {provider} failed.', { rate: pct(worst.attemptFailureRate), provider: worst.provider })
     out.push({ tone: 'info', figure: whole(worst.failedAttempts), label, detail })
   }

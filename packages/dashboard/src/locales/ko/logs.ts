@@ -153,4 +153,8 @@ export default {
   'This call failed because {reason}.': '이 호출은 {reason} 때문에 실패했습니다.',
   "Tokens are units of text a model reads and writes. They are not the access keys on the Access page.": "토큰은 모델이 읽고 쓰는 텍스트 단위입니다. 접근 페이지의 액세스 키와는 다릅니다.",
   "See spending limits": "지출 한도 보기",
+  "automated app of {owner}": "{owner}의 자동화 앱",
+  "{name} (automated app)": "{name} (자동화 앱)",
+  "failed": "실패",
+  "aborted": "중단됨",
 } satisfies Record<string, string>

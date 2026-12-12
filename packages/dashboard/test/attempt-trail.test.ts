@@ -39,6 +39,8 @@ describe('the attempt trail', () => {
     expect(trail(fallback).map((s) => [s.result, s.model, s.status])).toEqual([['failed', SONNET, 'no answer from the provider'], ['answered', GPT, null]])
     expect(callSummary({ status: 'ok', model: GPT, error_code: null, attempts: fallback })).toBe(`Answered by ${GPT} after 1 failed try.`)
     expect(statusMark({ status: 'ok', rule_hits: null, attempt_count: 2 }).text).toBe('backup')
+    // A call that went through gets no mark at all, so no untranslated "ok" reaches the page.
+    expect(statusMark({ status: 'ok', rule_hits: null, attempt_count: 1 })).toEqual({ text: '', tone: 'none' })
   })
 
   it('draws three failures, with a plain cause for the common codes and "no answer" for one that got none', () => {

@@ -63,10 +63,15 @@ function keyOf(row: T): string {
   return String(field(row, props.rowKey))
 }
 
-/** The phone's second line: "label value" pairs. Each pair stays on one line, with its "·" in front. */
+/**
+ * The phone's second line: "label value" pairs. Each pair stays on one line with its "·" after it,
+ * so a wrapped line ends with a dot and the next one starts with a word.
+ */
 function subLine(row: T): string[] {
-  if (props.phoneSub) return props.phoneSub(row).map((part, i) => `${i > 0 ? '· ' : ''}${part}`)
-  return props.columns.filter((c, i) => i > 0 && c.phone !== 'main').map((c, i) => `${i > 0 ? '· ' : ''}${t(c.label)} ${text(row, c)}`)
+  const parts = props.phoneSub
+    ? props.phoneSub(row)
+    : props.columns.filter((c, i) => i > 0 && c.phone !== 'main').map((c) => `${t(c.label)} ${text(row, c)}`)
+  return parts.map((part, i) => `${part}${i < parts.length - 1 ? ' ·' : ''}`)
 }
 
 function onRowClick(row: T) {
@@ -157,9 +162,11 @@ tr.selectable:hover td { background: var(--raised); }
 tr.selectable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .phone-sub { display: none; }
 .phone-sub .pair { display: inline-block; white-space: nowrap; }
-.phone-sub .pair + .pair { margin-left: 0.3em; }
+.phone-sub .pair:not(:last-child) { margin-right: 0.3em; }
 @media (max-width: 640px) {
   .sub { display: none; }
+  /* the rows fold into two-line cards, so the column names sit over nothing; screen readers keep them */
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .phone-sub { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; line-height: 18px; }
 }
 </style>

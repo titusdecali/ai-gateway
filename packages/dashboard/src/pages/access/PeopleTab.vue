@@ -8,10 +8,11 @@ import GwPanel from '../../components/GwPanel.vue'
 import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
 import { plural, shortTime } from '../../format'
-import { buildGrantRequest, personTint } from '../../grant-form'
+import GwCopy from '../../components/GwCopy.vue'
+import { buildGrantRequest, DEFAULT_GRANT, nameFromEmail, personTint } from '../../grant-form'
+import { session } from '../../session'
 import { tierName } from '../../models-logic'
 import { namespaceListText } from '../../token-form'
-import { toast } from '../../toast'
 import { useLoad } from '../../use-load'
 
 // People: who signs in to this dashboard, and the grant that sets what each engineer's own tokens may
@@ -39,19 +40,44 @@ const columns = computed<GwColumn<Person>[]>(() => [
   { key: 'disabled', label: t('State'), format: (p) => (p.disabled ? t('Signed out for good') : t('Active')) },
 ])
 
-// ---- invite
+// ---- invite. Only the email is typed: the name is made from it (and can be changed), and an engineer
+// gets a default grant at once, so they can make an access key without a second visit here.
 const inviting = ref(false)
 const invite = ref<{ email: string; name: string; role: Role }>({ email: '', name: '', role: 'engineer' })
+// The name follows the email until the admin types a name of their own.
+const nameTouched = ref(false)
 const inviteErrors = ref<Partial<Record<'email' | 'name', string>>>({})
 const inviteError = ref<ApiError | null>(null)
 const inviteBusy = ref(false)
+// After adding: who was added, and the grant result for an engineer. The panel then shows the sign-in message.
+const added = ref<{ name: string; email: string; grantError: ApiError | null } | null>(null)
+const dashboardAddress = typeof location === 'undefined' ? '' : `${location.origin}/admin`
+const emailDelivery = computed(() => session.state?.signIn.emailDelivery ?? false)
+const message = computed(() => (added.value
+  ? t('Sign in to our AI Gateway at {address} with {email}. You get a one-time sign-in code.', { address: dashboardAddress, email: added.value.email })
+  : ''))
 
-function onInvite() { invite.value = { email: '', name: '', role: 'engineer' }; inviteErrors.value = {}; inviteError.value = null; inviting.value = true }
+function onInvite() {
+  invite.value = { email: '', name: '', role: 'engineer' }
+  nameTouched.value = false
+  inviteErrors.value = {}
+  inviteError.value = null
+  added.value = null
+  inviting.value = true
+}
 function onInviteClose() { inviting.value = false }
 function onInviteRole(v: string) { invite.value.role = v as Role }
+function onInviteEmail(e: Event) {
+  invite.value.email = (e.target as HTMLInputElement).value
+  if (!nameTouched.value) invite.value.name = nameFromEmail(invite.value.email)
+}
+function onInviteName(e: Event) {
+  nameTouched.value = true
+  invite.value.name = (e.target as HTMLInputElement).value
+}
 async function onInviteSubmit() {
   const email = invite.value.email.trim()
-  const name = invite.value.name.trim()
+  const name = invite.value.name.trim() || nameFromEmail(email)
   inviteErrors.value = {
     email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? undefined : t('Type the email address the person signs in with.'),
     name: name ? undefined : t('Type the name to show in the dashboard.'),
@@ -60,9 +86,17 @@ async function onInviteSubmit() {
   inviteBusy.value = true
   inviteError.value = null
   try {
-    await api('/users', { body: { email, name, role: invite.value.role } })
-    inviting.value = false
-    toast(t('Added {name}. They can sign in with {email}.', { name, email }))
+    const person = await api<Person>('/users', { body: { email, name, role: invite.value.role } })
+    let grantError: ApiError | null = null
+    if (invite.value.role === 'engineer') {
+      try {
+        await api(`/users/${encodeURIComponent(person.id)}/grant`, { method: 'PUT', body: DEFAULT_GRANT })
+      } catch (e) {
+        if (e instanceof ApiError) grantError = e
+        else throw e
+      }
+    }
+    added.value = { name, email, grantError }
     await list.reload()
   } catch (e) {
     if (e instanceof ApiError) inviteError.value = e
@@ -188,13 +222,15 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
     <div class="with-aside">
     <GwTable
       :columns="columns" :rows="rows" :loading="list.loading.value && !list.data.value" :error="list.error.value" :caption="t('People who can sign in')" selectable
-      :empty-text="t('No one yet.')" :loading-rows="4" :phone-sub="(p: Person) => [p.email, p.disabled ? t('turned off') : t('active')]" @select="onSelect" @retry="onRetry"
+      :empty-text="t('No one yet. People listed here sign in to this dashboard.')" :loading-rows="4" :phone-sub="(p: Person) => [p.email, p.disabled ? t('turned off') : t('active')]" @select="onSelect" @retry="onRetry"
     >
       <template #cell-name="{ row }">
         <span class="person"><span class="avatar" :style="{ background: personTint(row.name) }" aria-hidden="true">{{ initial(row) }}</span><span>{{ row.name }}<span v-if="row.id === userId" class="muted"> {{ t('(you)') }}</span></span></span>
       </template>
-      <template #cell-role="{ row }"><span class="pill">{{ roleText(row.role) }}</span></template>
-      <template #cell-disabled="{ row }"><span class="pill" :class="{ pos: !row.disabled }">{{ row.disabled ? t('Turned off') : t('Active') }}</span></template>
+      <template #cell-disabled="{ row }">
+        <span v-if="row.disabled" class="pill neg">{{ t('Turned off') }}</span>
+        <span v-else class="muted">{{ t('Active') }}</span>
+      </template>
     </GwTable>
     <aside class="panel aside">
       <h2 class="block-title">{{ t('What each role can do') }}</h2>
@@ -206,15 +242,23 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
     </aside>
     </div>
 
-    <GwPanel :open="inviting" :title="t('Add a person')" :description="t('They sign in with a code sent to this email, or with single sign-on if it is set up.')" @close="onInviteClose">
-      <form class="panel-form" novalidate @submit.prevent="onInviteSubmit">
+    <GwPanel :open="inviting" :title="added ? t('Added {name}', { name: added.name }) : t('Add a person')" :description="added ? '' : t('They sign in with a code sent to this email, or with single sign-on if it is set up.')" @close="onInviteClose">
+      <div v-if="added" class="panel-form">
+        <p>{{ t('Send them this message.') }}</p>
+        <p class="message-box">{{ message }}</p>
+        <div class="form-actions"><GwCopy :text="message" :label="t('Copy message')" /></div>
+        <p v-if="!emailDelivery" class="muted">{{ t('Email is not set up, so their sign-in code is printed in the server log. On Cloudflare: Workers & Pages, then your Worker, then Logs. On Docker: docker compose logs gateway.') }}</p>
+        <p v-if="added.grantError" class="form-error" role="alert">{{ t('Their access key limits were not saved. Open them in the list to set them.') }} {{ added.grantError.message }}</p>
+        <div class="form-actions"><GwButton variant="primary" @click="onInviteClose">{{ t('Done') }}</GwButton></div>
+      </div>
+      <form v-else class="panel-form" novalidate @submit.prevent="onInviteSubmit">
         <GwField v-slot="{ id, describedBy }" :label="t('Email')" :error="inviteErrors.email">
-          <input :id="id" v-model="invite.email" class="input" type="email" autocomplete="off" :aria-describedby="describedBy">
+          <input :id="id" :value="invite.email" class="input" type="email" autocomplete="off" :aria-describedby="describedBy" @input="onInviteEmail">
         </GwField>
-        <GwField v-slot="{ id, describedBy }" :label="t('Name')" :error="inviteErrors.name">
-          <input :id="id" v-model="invite.name" class="input" autocomplete="off" maxlength="100" :aria-describedby="describedBy">
+        <GwField v-slot="{ id, describedBy }" :label="t('Name')" :hint="t('Made from the email. Change it if it is wrong.')" :error="inviteErrors.name">
+          <input :id="id" :value="invite.name" class="input" autocomplete="off" maxlength="100" :aria-describedby="describedBy" @input="onInviteName">
         </GwField>
-        <GwField v-slot="{ id }" :label="t('Role')" :hint="t('An engineer also needs this set before making access keys.')">
+        <GwField v-slot="{ id }" :label="t('Role')" :hint="invite.role === 'engineer' ? t('An engineer can make access keys for every app at once. You can narrow that after.') : ''">
           <GwSelect :id="id" :model-value="invite.role" :options="ROLE_OPTIONS" @update:model-value="onInviteRole" />
         </GwField>
         <p v-if="inviteError" class="form-error" role="alert">{{ inviteError.message }} <span class="fix">{{ inviteError.fix }}</span></p>
@@ -247,7 +291,7 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
           <p class="muted">{{ t('What this person\'s own access keys may reach. Without this set, an engineer cannot make an access key. Saving replaces what was set before.') }}</p>
           <form class="panel-form" novalidate @submit.prevent="onSaveGrant">
             <p v-if="grantLoading" class="muted" role="status">{{ t('Loading.') }}</p>
-            <p v-else-if="!hasGrant" class="notice" role="status">{{ t('Not set yet. Set it so this person can make access keys.') }}</p>
+            <p v-else-if="!hasGrant" class="callout" role="status">{{ t('Not set yet. Set it so this person can make access keys.') }}</p>
             <GwField v-slot="{ id, describedBy }" :label="t('Apps')" :hint="t('Separate with commas. * allows every app.')" :error="grantErrors.namespaces">
               <input :id="id" v-model="grant.namespaces" class="input" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" placeholder="billing.*, support.chat">
             </GwField>
@@ -270,3 +314,7 @@ const initial = (p: Person) => (p.name.trim()[0] ?? '?').toUpperCase()
     </GwPanel>
   </section>
 </template>
+
+<style scoped>
+.message-box { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); user-select: all; overflow-wrap: anywhere; }
+</style>

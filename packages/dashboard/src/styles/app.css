@@ -25,7 +25,8 @@
   --secondary-bg: #efe7da;    /* the cream secondary button */
   --highlight: #d9ff3f;       /* the acid yellow, light theme: only as a fill under black text (the Recommended tag) */
   --highlight-ink: #0a0a0a;
-  --positive: #1f7a3a; --negative: #c4242a; --warning: #9a4a07;
+  --signal: #c2410c;          /* orange: the rare second signal (warnings, the part over a limit); 5.4:1 on the panel */
+  --positive: #1f7a3a; --negative: #c4242a; --warning: var(--signal);
   --pill-positive-bg: #eef7c8; --pill-positive-ink: #0a0a0a;  /* a pale tint of the yellow: full yellow on every row out-shouts the main button */
   --pill-negative-bg: #fbe3df; --pill-negative-ink: #831c1e;
   --pill-warning-bg: #fbecd6; --pill-warning-ink: #7a3a05;
@@ -47,7 +48,7 @@
 
   --font: "Geist Variable", "Geist", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;  /* IDs, keys and code only */
-  --fs-title: 32px; --fs-section: 16px; --fs-kpi: 30px; --fs-body: 14px; --fs-small: 12px;
+  --fs-title: 40px; --fs-section: 16px; --fs-kpi: 30px; --fs-body: 14px; --fs-small: 12px;
 
   --sidebar-width: 256px;
   --pad: 32px;                /* canvas padding: the header sits 32px from the top */
@@ -74,7 +75,8 @@
   --accent: #d9ff3f; --data: #d9ff3f;
   --primary: var(--accent); --primary-ink: #0a0a0a; --secondary-bg: #1f1f1f;
   --highlight: #d9ff3f; --highlight-ink: #0a0a0a;
-  --positive: #d9ff3f; --negative: #ff6b5e; --warning: #ffa34d;
+  --signal: #ff6b2c;
+  --positive: #d9ff3f; --negative: #ff6b5e; --warning: var(--signal);
   --pill-positive-bg: #262e0b; --pill-positive-ink: #d9ff3f;
   --pill-negative-bg: #34140f; --pill-negative-ink: #ff8a7f;
   --pill-warning-bg: #33210d; --pill-warning-ink: #ffb36b;
@@ -122,7 +124,7 @@ a { color: inherit; text-decoration: none; }
 
 /* ---------- title block and filters ---------- */
 .title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
-.title-row h1 { font-size: var(--fs-title); line-height: 1.2; font-weight: 700; letter-spacing: -0.04em; }
+.title-row h1 { font-size: var(--fs-title); line-height: 1; font-weight: 800; letter-spacing: -0.045em; }
 .title-row .sub { margin-top: 4px; color: var(--muted); }
 .filters { display: flex; align-items: center; gap: 8px; margin-bottom: var(--gap); flex-wrap: wrap; }
 .filters .spacer { flex: 1; }
@@ -176,7 +178,7 @@ a { color: inherit; text-decoration: none; }
 /* ---------- tables ---------- */
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
-th { height: 36px; padding: 0 12px; text-align: left; font-weight: 500; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border); white-space: nowrap; }
+th { height: 36px; padding: 0 12px; text-align: left; font-weight: 600; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border); white-space: nowrap; }
 /* cells share one baseline, so a figure never sits 2px below the name beside it; the row height comes from padding */
 td { padding: calc((var(--row-height) - 20px) / 2) 12px; border-bottom: 1px solid var(--rule); vertical-align: baseline; }
 tbody tr:last-child td { border-bottom: 0; }
@@ -225,7 +227,7 @@ input:autofill { background: var(--surface); color: var(--text); }
 /* as wide as its options; full width only on a narrow phone */
 .segmented { display: inline-flex; width: max-content; max-width: 100%; padding: 2px; border-radius: var(--radius-control); background: var(--raised); }
 .segmented button { white-space: nowrap; height: 28px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; color: var(--muted); cursor: pointer; }
-.segmented button[aria-pressed="true"] { background: var(--accent); color: var(--primary-ink); font-weight: 500; }
+.segmented button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--control); font-weight: 600; }
 .switch { flex: none; appearance: none; width: 32px; height: 20px; border-radius: 999px; background: var(--switch-off); position: relative; cursor: pointer; transition: background-color var(--t-ui) ease; }
 /* the knob is white on light; on dark the "on" track is white, so the knob turns black there (tokens below) */
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--switch-knob); transition: transform var(--t-ui) var(--ease-out), background-color var(--t-ui) ease; }
@@ -270,3 +272,27 @@ input:autofill { background: var(--surface); color: var(--text); }
 
 /* an empty message spans the block it stands in, never one squeezed column */
 .rows .empty, .grid > .empty, li > .empty { grid-column: 1 / -1; width: 100%; }
+
+/* ---------- technical-manual parts (shared; pages use these, never their own copies) ---------- */
+/* a label above a figure, and nothing else: never on sentences, buttons or panel titles */
+.micro { font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+/* Korean has no capitals, and wide tracking breaks its syllable blocks */
+:root[lang="ko"] .micro, :root[lang="ko"] th { letter-spacing: 0; text-transform: none; font-size: 12px; }
+/* a warning: the panel's own fill with a thick orange edge, never a filled block */
+.callout { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: inset 3px 0 0 var(--signal); color: var(--text); border-radius: var(--radius-control); }
+/* spend against a limit: a 4px fill on a 1px track; .over turns the fill orange.
+   <div class="meter" :class="{ over }"><span :style="{ width: pct + '%' }" /></div> */
+.meter { position: relative; height: 4px; background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat; }
+.meter > span { position: absolute; inset: 0 auto 0 0; max-width: 100%; background: var(--text); }
+.meter.over > span { background: var(--signal); }
+/* a thick rule beside a thin one, as a section divider (Settings and Sign-in only) */
+.rule-pair { border: 0; height: 3px; margin: 0; background: linear-gradient(var(--text), var(--text)) left top / 56px 3px no-repeat, linear-gradient(var(--border), var(--border)) left top / 100% 1px no-repeat; }
+
+/* phone: every control is at least 44px to touch */
+@media (max-width: 640px) {
+  :root { --control-height: 44px; --fs-title: 32px; }
+  .segmented button { height: 40px; }
+  .switch { overflow: visible; }
+  .switch::before { content: ""; position: absolute; inset: -12px -6px; }
+  .card-link { padding-block: 12px; margin-block: -12px; }
+}

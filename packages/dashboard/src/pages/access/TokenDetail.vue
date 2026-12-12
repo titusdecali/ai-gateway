@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api, ApiError, type GatewayToken } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwPanel from '../../components/GwPanel.vue'
@@ -12,7 +12,7 @@ import { namespaceListText } from '../../token-form'
 // shows it once, when it is made, and keeps only a hash.
 // capsText comes from the tab's own caps(tok), so this panel never disagrees with the list row for
 // the same key (it used to read only daily_cap_usd/monthly_cap_usd and miss any Alerts-page rule).
-const props = defineProps<{ token: GatewayToken | null; who: string; capsText: string }>()
+const props = defineProps<{ token: GatewayToken | null; who: string; capsText: string; noLimit: boolean; canSetLimit: boolean }>()
 const emit = defineEmits<{ close: []; revoked: [] }>()
 
 const confirming = ref(false)
@@ -43,13 +43,14 @@ async function onRevoke() {
 }
 
 function onClose() { emit('close') }
+const limitLink = computed(() => ({ path: '/alerts', query: { rule: 'new', kind: 'cap', actor: props.token?.actor_id ?? '' } }))
 </script>
 
 <template>
   <GwPanel :open="token !== null" :title="token?.label ?? ''" :description="token ? who : ''" @close="onClose">
     <template v-if="token">
       <dl class="facts">
-        <div><dt>{{ t('Kind') }}</dt><dd>{{ token.actor_type === 'human' ? t('A person') : t('An agent') }}</dd></div>
+        <div><dt>{{ t('Kind') }}</dt><dd>{{ token.actor_type === 'human' ? t('A person') : t('An automated app') }}</dd></div>
         <div><dt>{{ t('Apps') }}</dt><dd>{{ namespaceListText(token.allowed_namespaces) }}</dd></div>
         <div><dt>{{ t('Model choices') }}</dt><dd>{{ token.allowed_tiers ? token.allowed_tiers.map(tierName).join(', ') : t('All model choices') }}</dd></div>
         <div><dt>{{ t('Models') }}</dt><dd>{{ token.allowed_models ? token.allowed_models.join(', ') : t('Any the model choices use') }}</dd></div>
@@ -58,7 +59,8 @@ function onClose() { emit('close') }
           <dd class="num">
             {{ capsText }}
             <span class="muted block-text">
-              <RouterLink class="card-link" to="/alerts">{{ t('Spending limits by caller, app or owner also live on the Alerts page.') }}</RouterLink>
+              <RouterLink v-if="noLimit && canSetLimit" class="card-link" :to="limitLink">{{ t('Set a spending limit for this key') }}</RouterLink>
+              <RouterLink v-else class="card-link" to="/alerts">{{ t('Spending limits by caller, app or owner also live on the Alerts page.') }}</RouterLink>
             </span>
           </dd>
         </div>

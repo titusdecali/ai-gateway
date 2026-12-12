@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, ref, watch } from 'vue'
-import { api, ApiError, type Namespace, type Page } from '../../api'
+import { api, ApiError, type GatewayToken, type Namespace, type Page } from '../../api'
 import GwButton from '../../components/GwButton.vue'
-import GwField from '../../components/GwField.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
 import { presetSpan } from '../../filters'
 import { count, money, plural, shortTime } from '../../format'
+import { session } from '../../session'
 import { toast } from '../../toast'
+import StepApp from '../setup/StepApp.vue'
 import { useLoad } from '../../use-load'
 
 // Apps: one short name for each use of AI. Calls and spend are the last 30 days, the same window
@@ -22,32 +23,18 @@ const columns = computed<GwColumn<Namespace>[]>(() => [
   { key: 'spend_usd', label: t('Spend, last 30 days'), numeric: true, format: (n) => money(n.spend_usd) },
 ])
 
-// The same rule the gateway checks: 1 to 5 parts of lowercase letters, digits and dashes, joined by dots.
-const NAME = /^[a-z0-9-]+(\.[a-z0-9-]+){0,4}$/
-
+// Add app is the same flow as setup's app step: a plain name, one press, then the key and a test.
 const adding = ref(false)
-const name = ref('')
-const nameError = ref<ApiError | string | null>(null)
-const busy = ref(false)
+// A new number each time the panel opens, so the form starts empty and no old key is left in it.
+const addRun = ref(0)
+const tokens = useLoad(() => api<Page<GatewayToken>>('/tokens', { query: { limit: 200 } }))
+const user = computed(() => session.state?.user ?? null)
 
-function onAdd() { adding.value = true; name.value = ''; nameError.value = null }
+function onAdd() { addRun.value += 1; adding.value = true }
 function onAddClose() { adding.value = false }
-async function onCreate() {
-  const n = name.value.trim()
-  if (!NAME.test(n)) { nameError.value = t('Use lowercase letters, digits and dashes, with up to 5 parts joined by dots, such as billing.invoices.'); return }
-  busy.value = true
-  nameError.value = null
-  try {
-    await api('/namespaces', { body: { name: n } })
-    adding.value = false
-    toast(t('Added the app {name}. Callers can use it now.', { name: n }))
-    await list.reload()
-  } catch (e) {
-    if (e instanceof ApiError) nameError.value = e
-    else throw e
-  } finally {
-    busy.value = false
-  }
+function onAdded() {
+  void list.reload()
+  void tokens.reload()
 }
 
 // One app, in a side panel.
@@ -63,6 +50,22 @@ watch(open, (n) => {
 })
 
 function onSelect(n: Namespace) { open.value = n }
+
+/** Does an access key's app pattern name this app? "*" is left out: a key for every app is not this app's key. */
+function names(pattern: string, app: string): boolean {
+  if (pattern === app) return true
+  if (!pattern.endsWith('.*') || pattern === '*') return false
+  const prefix = pattern.slice(0, -2)
+  return app === prefix || app.startsWith(prefix + '.')
+}
+/** The access keys, still usable, that were made for this app by name. */
+const appKeys = computed(() => {
+  const app = open.value?.name
+  if (!app) return []
+  return (tokens.data.value?.items ?? []).filter((k) => k.revoked_at === null && k.allowed_namespaces.some((p) => names(p, app)))
+})
+const newKeyLink = computed(() => ({ path: '/access', query: { tab: 'tokens', new: '1', app: open.value?.name ?? '' } }))
+const callsLink = computed(() => ({ path: '/logs', query: { namespace: open.value?.name ?? '' } }))
 function onPanelClose() { open.value = null }
 
 function onAskDelete() { askDelete.value = true }
@@ -98,23 +101,29 @@ function onRetry() { void list.reload() }
 
     <GwTable
       :columns="columns" :rows="rows" row-key="name" :loading="list.loading.value && !list.data.value" :error="list.error.value" :caption="t('Apps')" selectable
-      :empty-text="t('No app yet. Callers must name a registered app, so add the first one.')" :loading-rows="5"
+      :empty-text="t('No app yet. An app is anything that uses AI through this gateway, such as a chat on your website or a script. Add the first one.')" :loading-rows="5"
       :phone-sub="(n: Namespace) => [t('{spend} in 30 days', { spend: money(n.spend_usd) })]" @select="onSelect" @retry="onRetry"
     >
       <template #cell-name="{ row }"><span class="mono">{{ row.name }}</span></template>
     </GwTable>
 
-    <GwPanel :open="adding" :title="t('Add an app')" :description="t('An app is anything that uses AI through this gateway. Every call carries one.')" @close="onAddClose">
-      <form class="panel-form" novalidate @submit.prevent="onCreate">
-        <GwField v-slot="{ id, describedBy, invalid }" :label="t('Short name')" :hint="t('Lowercase letters, digits and dashes. Up to 5 parts joined by dots, such as billing.invoices.')" :error="nameError">
-          <input :id="id" v-model="name" class="input mono-input" autocomplete="off" spellcheck="false" maxlength="200" :aria-describedby="describedBy" :aria-invalid="invalid">
-        </GwField>
-        <div class="form-actions"><GwButton variant="primary" type="submit" :busy="busy">{{ t('Add app') }}</GwButton></div>
-      </form>
+    <GwPanel :open="adding" :title="t('Add an app')" :description="t('An app is anything that uses AI through this gateway. Its calls and costs are counted apart.')" @close="onAddClose">
+      <StepApp v-if="adding && user" :key="addRun" mode="add" :namespaces="rows" :tokens="tokens.data.value?.items ?? []" :user="user" @created="onAdded" />
     </GwPanel>
 
     <GwPanel :open="open !== null" :title="open?.name ?? ''" :description="open ? t('Added {when}. {calls} calls and {spend} in the last 30 days.', { when: shortTime(open.created_at), calls: count(open.calls), spend: money(open.spend_usd) }) : ''" @close="onPanelClose">
       <template v-if="open">
+        <section class="block" aria-labelledby="n-keys">
+          <h3 id="n-keys">{{ t('Access keys for this app') }}</h3>
+          <ul v-if="appKeys.length" class="app-keys">
+            <li v-for="k in appKeys" :key="k.id">{{ k.label }}</li>
+          </ul>
+          <p v-else class="muted">{{ t('No access key names this app yet. Keys for all apps can call it too.') }}</p>
+          <p class="app-links">
+            <RouterLink class="card-link" :to="newKeyLink">{{ t('New access key for this app') }}</RouterLink>
+            <RouterLink class="card-link" :to="callsLink">{{ t("See this app's calls") }}</RouterLink>
+          </p>
+        </section>
         <section class="block danger-block" aria-labelledby="n-delete">
           <h3 id="n-delete">{{ t('Delete') }}</h3>
           <p>{{ t('An app that a model choice setting, a rule, or an alert rule still names cannot be deleted. The gateway lists what to change first.') }}</p>
@@ -129,3 +138,8 @@ function onRetry() { void list.reload() }
     </GwPanel>
   </section>
 </template>
+
+<style scoped>
+.app-keys { margin: 0 0 8px; padding-left: 18px; }
+.app-links { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 8px; }
+</style>

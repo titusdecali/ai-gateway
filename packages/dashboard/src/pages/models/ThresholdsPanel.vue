@@ -131,7 +131,7 @@ function onClose() { emit('close') }
       </label>
       <p v-if="isAdmin && !feedLoading && !hasOpenRouterKey" class="muted block-text">
         {{ t('No OpenRouter key yet.') }}
-        <RouterLink class="card-link" :to="{ path: '/access', query: { tab: 'keys' } }">{{ t('Check it on the Provider keys tab') }}</RouterLink>
+        <RouterLink class="card-link" :to="{ path: '/models', query: { tab: 'keys' } }">{{ t('Add one on the Provider keys tab') }}</RouterLink>
       </p>
       <p v-if="feedOn && feedAttribution" class="attribution">{{ feedAttribution }}</p>
       <p v-if="feedApiError" class="form-error" role="alert">{{ feedApiError.message }} <span class="fix">{{ feedApiError.fix }}</span></p>

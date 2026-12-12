@@ -90,4 +90,8 @@ export default {
   "Sign in to Resend, press \"Create API Key\", and copy the key.": "Resend에 로그인하고 \"Create API Key\"를 눌러 키를 복사하세요.",
   "Alert emails and sign-in codes stop going out. Alerts still show on the Alerts page.": "알림 이메일과 로그인 코드가 더 이상 발송되지 않습니다. 알림은 알림 페이지에 계속 표시됩니다.",
   "Yes, remove the email service": "네, 이메일 서비스 삭제",
+  "Only an admin can see how the gateway is set up.": "게이트웨이 설정은 관리자만 볼 수 있습니다.",
+  "Email, sign-in, log retention and the dashboard address for this gateway.": "이 게이트웨이의 이메일, 로그인, 로그 보관 기간, 대시보드 주소입니다.",
+  "The \"Generate report\" button on the Overview page, and the questions under it. Each answer is a call the gateway pays for, logged under {namespace}. It sends the page's numbers and names (apps, people, automated apps, models) to the model's provider. It never sends prompt or answer text.": "개요 페이지의 \"리포트 생성\" 버튼과 그 아래 질문입니다. 각 답변은 게이트웨이가 비용을 부담하는 호출이며 {namespace} 아래에 기록됩니다. 페이지의 숫자와 이름(앱, 사용자, 자동화 앱, 모델)을 모델의 제공업체로 보내며, 프롬프트나 답변 텍스트는 보내지 않습니다.",
+  "Save the dashboard address first, at the bottom of this page. Each provider needs it.": "먼저 이 페이지 맨 아래에서 대시보드 주소를 저장하세요. 모든 제공업체에 필요합니다.",
 } satisfies Record<string, string>

@@ -3,8 +3,9 @@ import type { EmailEnv } from './email/index'
 
 // Same as wrangler's local port, so one URL works in every local setup.
 export const DEFAULT_PORT = 8787
-// Port of the dev fake provider. Used by src/server.ts and scripts/fake-provider.ts.
-export const FAKE_PROVIDER_PORT = 8799
+// Port of the dev fake provider. Used by src/server.ts and scripts/fake-provider.ts (Node only).
+// GW_FAKE_PROVIDER_PORT moves it when another local server holds 8799.
+export const FAKE_PROVIDER_PORT = Number(globalThis.process?.env?.GW_FAKE_PROVIDER_PORT) || 8799
 
 const MIN_PORT = 1
 const MAX_PORT = 65535

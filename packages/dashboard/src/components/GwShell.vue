@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import type { NavMeta } from '../router'
 import { session, signOut } from '../session'
 import { t } from '../i18n'
+import { canAsk, openAsk, resetAsk } from '../ask'
+import GwAsk from './GwAsk.vue'
 import GwLangToggle from './GwLangToggle.vue'
 import GwMark from './GwMark.vue'
 import GwThemeToggle from './GwThemeToggle.vue'
@@ -62,15 +64,27 @@ function onMenuClose() {
   menuOpen.value = false
 }
 
+/** Ask (GwAsk) is for viewers and admins. */
+const showAsk = computed(() => user.value !== null && canAsk())
+
+function onAsk() {
+  menuOpen.value = false
+  openAsk()
+}
+
 async function onSignOut() {
   signingOut.value = true
   try {
     await signOut()
+    resetAsk()
     await router.push('/signin')
   } finally {
     signingOut.value = false
   }
 }
+
+/** A speech bubble with a question mark, 16px outline like the nav icons. */
+const ASK_ICON = 'M2.5 4.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7l-3 2.5V11.5h.5a2 2 0 0 1-2-2zM6.6 5.6a1.4 1.4 0 1 1 1.9 1.3c-.3.1-.5.4-.5.7v.3M8 9.6v.1'
 
 const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase())
 </script>
@@ -103,6 +117,9 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
       <span class="phone-title">{{ title }}</span>
       <GwLangToggle />
       <GwThemeToggle />
+      <button v-if="showAsk" type="button" class="btn ghost ask-icon" data-ask-open :aria-label="t('Ask')" @click="onAsk">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path :d="ASK_ICON" /></svg>
+      </button>
       <button type="button" class="btn ghost menu-toggle" aria-controls="gw-nav" :aria-expanded="menuOpen" @click="onMenuToggle">{{ t('Menu') }}</button>
     </div>
     <aside id="gw-nav" class="sidebar" :class="{ open: menuOpen }">
@@ -125,7 +142,12 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
           </RouterLink>
         </div>
       </nav>
-      <div v-if="user" class="bottom user-row">
+      <button v-if="showAsk" type="button" class="btn ghost bottom ask-button" data-ask-open aria-keyshortcuts="/" @click="onAsk">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path :d="ASK_ICON" /></svg>
+        <span>{{ t('Ask') }}</span>
+        <kbd aria-hidden="true">/</kbd>
+      </button>
+      <div v-if="user" class="user-row" :class="{ bottom: !showAsk }">
         <span class="avatar" aria-hidden="true">{{ initial }}</span>
         <span class="user-text">
           <span class="person">{{ user.name }}</span>
@@ -138,6 +160,7 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
       <div class="in-canvas"><GwLangToggle /><GwThemeToggle /></div>
       <slot />
     </main>
+    <GwAsk v-if="showAsk" />
   </div>
 </template>
 
@@ -174,7 +197,13 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
 .canvas { position: relative; }
 .in-canvas { position: absolute; top: 4px; right: var(--pad); display: flex; align-items: center; gap: 4px; }
 .in-canvas :deep(.theme-toggle) { width: 28px; height: 28px; }
-.phone-bar, .sheet-close { display: none; }
+.ask-button { justify-content: flex-start; gap: 10px; width: 100%; height: 36px; margin-bottom: 4px; padding: 0 8px; color: var(--muted); }
+.ask-button:hover { color: var(--text); }
+.ask-button span { flex: 1; text-align: left; }
+.ask-button svg, .ask-icon svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ask-button kbd { min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; color: var(--faint); font: 500 11px/18px var(--font-mono); text-align: center; }
+.ask-icon { width: 44px; height: 44px; padding: 0; flex: none; }
+.phone-bar, .sheet-close, .ask-icon { display: none; }
 
 @media (max-width: 860px) {
   /* the sidebar is a fixed sheet here, so the grid holds the bar and the canvas: keep both at the top */
@@ -184,6 +213,10 @@ const initial = computed(() => (user.value?.name.trim()[0] ?? '?').toUpperCase()
   /* the phone bar has its own theme button */
   .in-canvas { display: none; }
   .sheet-close { display: inline-flex; width: 36px; padding: 0; margin-left: auto; }
+  .ask-icon { display: inline-flex; align-items: center; justify-content: center; }
+  /* the phone bar has its own Ask button; the menu sheet does not repeat it */
+  .ask-button { display: none; }
+  .sidebar .user-row { margin-top: auto; }
   .sheet-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
   .sidebar { padding: 8px 16px 16px; }
   .sidebar .brand { height: 48px; padding: 0; margin-bottom: 8px; }

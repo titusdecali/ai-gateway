@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError } from '../api'
+import { api, ApiError, type SyncSettings } from '../api'
 import GwButton from '../components/GwButton.vue'
 import GwShell from '../components/GwShell.vue'
 import { t } from '../i18n'
 import { currentState, session } from '../session'
-import { loadSetupInput, setupProgress, type SetupInput, type StepId } from '../setup-state'
+import { loadSetupInput, setupProgress, type SetupInput, type SetupStep, type StepId } from '../setup-state'
 import StepApp from './setup/StepApp.vue'
 import StepClaim from './setup/StepClaim.vue'
 import StepKey from './setup/StepKey.vue'
@@ -26,6 +26,8 @@ const loadError = ref<ApiError | null>(null)
 // The step finished last on this visit stays open, so its result stays in view until the next
 // step is done. The claim step is the exception: its result is the signed-in name in its summary.
 const lastDone = ref<StepId | null>(null)
+// The saved model setting. "Allow all" is on when every provider with a key allows new models by itself.
+const sync = ref<SyncSettings | null>(null)
 
 const progress = computed(() => (input.value ? setupProgress(input.value) : null))
 const state = computed(() => session.state)
@@ -50,14 +52,39 @@ const finding = computed(() => {
 // The side panel only helps before the account exists: who may set up, and where the setup code is.
 const showFacts = computed(() => !state.value || state.value.needsSetup)
 
+const allowAll = computed(() => {
+  const providers = [...new Set((input.value?.keys ?? []).filter((k) => k.status !== 'retired').map((k) => k.provider))]
+  return sync.value !== null && providers.length > 0 && providers.every((p) => sync.value!.autoApprove[p] === true)
+})
+
+/**
+ * The current step is open. A step finished on this visit stays open too, so its result stays in view,
+ * except the models step after "Allow all": nothing is left to choose there, so it folds to its summary.
+ * After "Choose models" it stays open, because the person is still turning models on.
+ */
 function isOpen(id: StepId): boolean {
-  return progress.value?.current === id || lastDone.value === id
+  if (progress.value?.current === id) return true
+  if (lastDone.value !== id) return false
+  return id !== 'models' || !allowAll.value
+}
+
+function summary(s: SetupStep): string {
+  if (s.id === 'models' && allowAll.value) return t('All models allowed, and new ones as they come out.')
+  return s.summary
+}
+
+/** "01" to "04": the steps are a sequence, so they are numbered. */
+function stepIndex(i: number): string {
+  return String(i + 1).padStart(2, '0')
 }
 
 async function load() {
   loadError.value = null
   try {
-    input.value = await loadSetupInput(await currentState())
+    const next = await loadSetupInput(await currentState())
+    // Only an admin with a provider key has a model setting to read. Without it, the plain summary shows.
+    sync.value = next.keys.length > 0 ? await api<SyncSettings>('/sync').catch(() => null) : null
+    input.value = next
   } catch (e) {
     loadError.value = e instanceof ApiError ? e : new ApiError(0, 'unknown', t('The setup state could not be read.'), t('Reload the page.'))
   } finally {
@@ -128,15 +155,15 @@ onMounted(load)
         </div>
         <ol ref="stepsEl" class="steps">
           <li
-            v-for="s in progress?.steps ?? []" :key="s.id" class="step" :data-status="s.status"
+            v-for="(s, i) in progress?.steps ?? []" :key="s.id" class="step" :data-status="s.status"
             :aria-current="s.status === 'current' ? 'step' : undefined"
           >
             <div class="step-head">
-              <span class="step-mark" aria-hidden="true" />
+              <span class="step-idx" aria-hidden="true">{{ stepIndex(i) }}</span>
               <h2>{{ s.title }}</h2>
-              <span class="step-state">{{ s.status === 'done' ? t('Done') : '' }}</span>
+              <span v-if="s.status === 'done'" class="step-state micro">{{ t('Done') }}</span>
             </div>
-            <p v-if="s.status === 'done' && !isOpen(s.id)" class="step-summary">{{ s.summary }}</p>
+            <p v-if="s.status === 'done' && !isOpen(s.id)" class="step-summary">{{ summary(s) }}</p>
             <p v-else-if="s.status === 'locked'" class="step-summary">{{ t(LOCKED_TEXT[s.id]) }}</p>
             <div v-if="isOpen(s.id) && input" class="step-body">
               <StepClaim v-if="s.id === 'claim'" @done="onClaimDone" />
@@ -147,7 +174,7 @@ onMounted(load)
           </li>
           <template v-if="loading && !progress">
             <li v-for="i in 4" :key="i" class="step" data-status="locked">
-              <div class="step-head"><span class="step-mark" aria-hidden="true" /><span class="skeleton title-bar" /></div>
+              <div class="step-head"><span class="step-idx" aria-hidden="true">{{ stepIndex(i - 1) }}</span><span class="skeleton title-bar" /></div>
             </li>
           </template>
         </ol>
@@ -161,15 +188,14 @@ onMounted(load)
         <template v-if="state?.setupNeedsCode">
           <h2>{{ t('Where is the setup code?') }}</h2>
           <p>{{ t('The gateway prints it in the server log when it starts, on a line that begins with {line}', { line: 'Setup code:' }) }}</p>
-          <p>{{ t('Deployed with the Cloudflare button? Open your Worker in the Cloudflare dashboard, then Logs, and search for {line}', { line: 'Setup code' }) }}</p>
-          <p>{{ t('With Docker, this prints it:') }}</p>
-          <p class="mono cmd">docker compose logs gateway | grep "Setup code"</p>
+          <p>{{ t('On Cloudflare: Workers & Pages, then your Worker, then Logs.') }} {{ t('On Docker:') }} <span class="mono nowrap">docker compose logs gateway</span>.</p>
           <p class="muted">{{ t('Only a person who can read the server log can set up the gateway. Restarting the gateway prints a new code, and the old one stops working.') }}</p>
         </template>
         <template v-else>
           <h2>{{ t('Who can set this up?') }}</h2>
           <p>{{ t('For one hour after the gateway first starts, the first person here becomes its owner. That is you, if you just deployed it.') }}</p>
           <p class="muted">{{ t('After that hour, the setup code from the server log is needed.') }}</p>
+          <p class="muted">{{ t('On Cloudflare: Workers & Pages, then your Worker, then Logs.') }} {{ t('On Docker:') }} <span class="mono nowrap">docker compose logs gateway</span>.</p>
         </template>
       </aside>
     </div>
@@ -188,15 +214,16 @@ onMounted(load)
 .step + .step { border-top: 1px solid var(--rule); }
 .step-head { display: flex; align-items: center; gap: 12px; }
 .step-head h2 { flex: 1; font-size: var(--fs-section); line-height: 24px; font-weight: 500; }
-.step-mark { width: 10px; height: 10px; flex: none; border-radius: 50%; border: 1.5px solid var(--control); }
-[data-status="done"] .step-mark { background: var(--text); border-color: var(--text); }
-[data-status="current"] .step-mark { border-color: var(--text); }
+/* Index numbers: current in bold text, done in text, locked faint. The width keeps the titles in one column. */
+.step-idx { flex: none; width: 22px; font: 500 12px/24px var(--font-mono); color: var(--faint); }
+[data-status="done"] .step-idx { color: var(--text); }
+[data-status="current"] .step-idx { color: var(--text); font-weight: 700; }
+[data-status="current"] h2 { font-weight: 700; }
 [data-status="locked"] h2 { color: var(--muted); }
-.step-state { color: var(--muted); font-size: var(--fs-small); }
-[data-status="current"] .step-state { color: var(--text); font-weight: 500; }
-.step-summary { margin: 4px 0 0 22px; color: var(--muted); }
+.step-state { flex: none; }
+.step-summary { margin: 4px 0 0 34px; color: var(--muted); }
 [data-status="done"] .step-summary { color: var(--text); }
-.step-body { margin: 16px 0 4px 22px; }
+.step-body { margin: 16px 0 4px 34px; }
 .title-bar { display: inline-block; width: 200px; height: 14px; }
 .load-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; }
 .facts { display: grid; gap: 12px; padding: 22px 4px 0; }
@@ -209,7 +236,7 @@ onMounted(load)
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .only-admins { max-width: 640px; }
-.finish { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 16px 0 20px 22px; border-top: 1px solid var(--rule); }
+.finish { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 16px 0 20px 34px; border-top: 1px solid var(--rule); }
 .finish .btn { height: var(--field-height); }
 @media (max-width: 860px) {
   .setup { grid-template-columns: minmax(0, 1fr); }

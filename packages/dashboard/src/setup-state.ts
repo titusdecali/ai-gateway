@@ -36,6 +36,34 @@ export const PROVIDER_NAMES: Record<string, string> = {
 }
 export const providerName = (id: string) => PROVIDER_NAMES[id] ?? id
 
+/** Where each provider hands out API keys. A provider with no page here shows no link. */
+export const KEY_PAGES: Record<string, string> = {
+  openrouter: 'https://openrouter.ai/settings/keys',
+  openai: 'https://platform.openai.com/api-keys',
+  anthropic: 'https://console.anthropic.com/settings/keys',
+  google: 'https://aistudio.google.com/apikey',
+  zenmux: 'https://zenmux.ai/platform/pay-as-you-go',
+}
+
+// Only starts that belong to one provider. A plain "sk-" is used by OpenAI and others, so it picks nothing.
+const KEY_PREFIXES: [prefix: string, provider: string][] = [['sk-or-', 'openrouter'], ['sk-ant-', 'anthropic']]
+
+/** The provider a pasted key names by how it starts, or null when the start does not name one. */
+export function providerFromKey(secret: string): string | null {
+  const v = secret.trim()
+  return KEY_PREFIXES.find(([prefix]) => v.startsWith(prefix))?.[1] ?? null
+}
+
+/** The label a new key gets when none is typed: "Anthropic key", then "Anthropic key 2", and so on. */
+export function defaultKeyLabel(provider: string, keys: Pick<ProviderKey, 'provider' | 'label'>[]): string {
+  const base = t('{provider} key', { provider: providerName(provider) })
+  const taken = new Set(keys.filter((k) => k.provider === provider).map((k) => k.label))
+  if (!taken.has(base)) return base
+  let n = 2
+  while (taken.has(`${base} ${n}`)) n++
+  return `${base} ${n}`
+}
+
 const usableKey = (k: ProviderKey) => k.status === 'active' || k.status === 'draining'
 
 function list(names: string[], max = 3): string {

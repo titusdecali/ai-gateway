@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api, ApiError } from '../../api'
+import { askFollowUp } from '../../ask'
 import GwButton from '../../components/GwButton.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import { money } from '../../format'
@@ -9,11 +10,14 @@ import { blocks, type Block } from '../../report-text'
 import { shownError } from '../../reports'
 
 // The report panel. Its question: "What do these numbers mean, in words?"
-// It opens from the Overview page with that page's filter. One press writes a report on the range.
-// Under the report the person can ask questions about the same numbers.
-// Each answer says which model wrote it and what it cost, because the gateway pays for it and logs
+// It opens from the Overview page with that page's filter, and starts writing a report on the range
+// at once. With reports off, an admin turns them on and gets a report in one press (the same
+// setting as Settings, PUT /insights); anyone else is told to ask an admin.
+// The report says which model wrote it and what it cost, because the gateway pays for it and logs
 // it under the namespace gateway.insights like any other call.
-// Nothing is kept: closing the panel clears the report and the questions.
+// Questions go to the Ask drawer (components/GwAsk.vue): "Ask a follow-up" closes this panel and
+// opens the drawer with the report in its conversation.
+// Nothing is kept here: closing the panel clears the report.
 const props = defineProps<{
   open: boolean
   /** The Overview page's query for GET /overview. The gateway reads the same numbers from it. */
@@ -24,23 +28,13 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 interface Answer { text: string; model: string; costUsd: number }
-interface Turn { role: 'user' | 'assistant'; content: string; model?: string; costUsd?: number }
 
 const state = ref<{ enabled: boolean; model: string | null } | null>(null)
 const report = ref<Answer | null>(null)
-const turns = ref<Turn[]>([])
-const question = ref('')
-const busy = ref<'report' | 'chat' | null>(null)
+const busy = ref<'report' | 'turn-on' | null>(null)
 const error = ref<ApiError | null>(null)
-const thread = ref<HTMLElement | null>(null)
-
-const SUGGESTED = ['Why did spend change?', 'Which model could be swapped for a cheaper one?', 'Who uses the most expensive model?']
-/** The gateway reads at most this many characters of one question (insights.ts MAX_MESSAGE_CHARS). */
-const MAX_QUESTION = 2000
 
 const reportBlocks = computed<Block[]>(() => (report.value ? blocks(report.value.text) : []))
-const spent = computed(() => (report.value?.costUsd ?? 0) + turns.value.reduce((a, x) => a + (x.costUsd ?? 0), 0))
-const answers = computed(() => (report.value ? 1 : 0) + turns.value.filter((x) => x.role === 'assistant').length)
 
 watch(() => props.open, async (open) => {
   if (!open) return
@@ -49,15 +43,38 @@ watch(() => props.open, async (open) => {
     state.value = await api<{ enabled: boolean; model: string | null }>('/insights')
   } catch (e) {
     error.value = shownError(e)
+    return
   }
+  // The person opened the panel to read a report, so it starts now. Closed meanwhile: nothing is written.
+  if (props.open && state.value.enabled && !report.value && busy.value === null) void onGenerate()
 })
+
+/** Turns reports on for the whole gateway (the Settings switch), then writes this report. */
+async function onTurnOn() {
+  if (!state.value) return
+  busy.value = 'turn-on'
+  error.value = null
+  const next = { enabled: true, model: state.value.model }
+  try {
+    await api('/insights', { method: 'PUT', body: next })
+    state.value = next
+  } catch (e) {
+    error.value = shownError(e)
+    return
+  } finally {
+    busy.value = null
+  }
+  await onGenerate()
+}
 
 async function onGenerate() {
   busy.value = 'report'
   error.value = null
   try {
-    report.value = await api<Answer>('/insights/report', { method: 'POST', body: { filter: props.filter, language: locale.value } })
-    turns.value = []
+    const written = await api<Answer>('/insights/report', { method: 'POST', body: { filter: props.filter, language: locale.value } })
+    // Closed while it was being written: the panel keeps nothing.
+    if (!props.open) return
+    report.value = written
   } catch (e) {
     error.value = shownError(e)
   } finally {
@@ -65,49 +82,17 @@ async function onGenerate() {
   }
 }
 
-async function send(text: string) {
-  const content = text.trim().slice(0, MAX_QUESTION)
-  if (!content || busy.value) return
-  turns.value.push({ role: 'user', content })
-  question.value = ''
-  busy.value = 'chat'
-  error.value = null
-  await nextTick()
-  thread.value?.scrollTo?.({ top: thread.value.scrollHeight })
-  try {
-    // The report is sent back as the first answer, so a question can refer to it.
-    const history = [
-      ...(report.value ? [{ role: 'user' as const, content: 'Write the report.' }, { role: 'assistant' as const, content: report.value.text.slice(0, MAX_QUESTION) }] : []),
-      ...turns.value.map((x) => ({ role: x.role, content: x.content.slice(0, MAX_QUESTION) })),
-    ].slice(-11)
-    // A window that starts on an answer would break the user/assistant order some providers require.
-    while (history[0]?.role === 'assistant') history.shift()
-    const a = await api<Answer>('/insights/chat', { method: 'POST', body: { filter: props.filter, language: locale.value, messages: history } })
-    turns.value.push({ role: 'assistant', content: a.text, model: a.model, costUsd: a.costUsd })
-  } catch (e) {
-    error.value = shownError(e)
-    // The question stays in the box, so it can be sent again.
-    const last = turns.value.pop()
-    if (last) question.value = last.content
-  } finally {
-    busy.value = null
-    await nextTick()
-    thread.value?.scrollTo?.({ top: thread.value.scrollHeight })
-  }
-}
-
-function onAsk() {
-  void send(question.value)
-}
-
-function onSuggest(e: Event) {
-  void send((e.currentTarget as HTMLButtonElement).value)
+/** Closes the panel (it is a modal, so the drawer could not be used over it) and opens Ask with this report. */
+function onFollowUp() {
+  const r = report.value
+  if (!r) return
+  const label = t('Report on {range}', { range: props.rangeText })
+  onClose()
+  askFollowUp({ label, text: r.text, model: r.model, costUsd: r.costUsd })
 }
 
 function onClose() {
   report.value = null
-  turns.value = []
-  question.value = ''
   error.value = null
   emit('close')
 }
@@ -117,12 +102,15 @@ function onClose() {
   <GwPanel :open="open" :title="t('Report')" :description="rangeText" @close="onClose">
     <div v-if="state && !state.enabled" class="off">
       <p>{{ t('Reports are turned off on this gateway.') }}</p>
-      <p class="muted">{{ t('A report is written by a model the gateway calls. It costs a little each time, and it sends this page\'s numbers and names (apps, people, agents, models) to that model\'s provider. No prompt or answer text is sent: the gateway does not hold any.') }}</p>
-      <RouterLink v-if="isAdmin" class="btn primary" to="/settings">{{ t('Turn on in Settings') }}</RouterLink>
-      <p v-else class="muted">{{ t('Ask an admin to turn it on in Settings.') }}</p>
+      <template v-if="isAdmin">
+        <GwButton variant="primary" :busy="busy === 'turn-on'" @click="onTurnOn">{{ t('Turn on reports and write one') }}</GwButton>
+        <p class="muted small">{{ t('Each report is a paid AI call and sends the page\'s numbers and names to the model\'s provider.') }}</p>
+      </template>
+      <p v-else class="muted">{{ t('Ask an admin to turn on reports.') }}</p>
+      <p v-if="error" class="error" role="alert">{{ error.message }} <span class="muted">{{ error.fix }}</span></p>
     </div>
 
-    <div v-else ref="thread" class="thread">
+    <div v-else class="thread">
       <div v-if="!report" class="start">
         <p>{{ t('Write a report on these numbers: what changed against the previous range, where the money goes, and what to check next.') }}</p>
         <GwButton variant="primary" :busy="busy === 'report'" :disabled="!state" @click="onGenerate">{{ t('Generate report') }}</GwButton>
@@ -138,39 +126,15 @@ function onClose() {
           <p v-else><template v-for="(s, j) in b.spans" :key="j"><strong v-if="s.bold">{{ s.text }}</strong><template v-else>{{ s.text }}</template></template></p>
         </template>
         <p class="by">{{ t('Written by {model} for {cost}. A model wrote this from the numbers on this page. Check a figure against the page before acting on it.', { model: report.model, cost: money(report.costUsd) }) }}</p>
-        <button type="button" class="card-link" :disabled="busy !== null" @click="onGenerate">{{ t('Write it again') }}</button>
+        <div class="after">
+          <button type="button" class="card-link" :disabled="busy !== null" @click="onFollowUp">{{ t('Ask a follow-up') }}</button>
+          <button type="button" class="card-link" :disabled="busy !== null" @click="onGenerate">{{ t('Write it again') }}</button>
+        </div>
       </article>
-
-      <ol v-if="turns.length" class="turns" :aria-label="t('Questions and answers')">
-        <li v-for="(turn, i) in turns" :key="i" :class="turn.role">
-          <template v-if="turn.role === 'user'">{{ turn.content }}</template>
-          <template v-else>
-            <template v-for="(b, n) in blocks(turn.content)" :key="n">
-              <ul v-if="b.kind === 'list'"><li v-for="(item, k) in b.items" :key="k"><template v-for="(s, j) in item" :key="j"><strong v-if="s.bold">{{ s.text }}</strong><template v-else>{{ s.text }}</template></template></li></ul>
-              <p v-else><template v-for="(s, j) in b.spans" :key="j"><strong v-if="s.bold">{{ s.text }}</strong><template v-else>{{ s.text }}</template></template></p>
-            </template>
-            <span class="by">{{ turn.model }}, {{ money(turn.costUsd) }}</span>
-          </template>
-        </li>
-        <li v-if="busy === 'chat'" class="assistant waiting" role="status">{{ t('Reading the numbers') }}</li>
-      </ol>
 
       <p v-if="error" class="error" role="alert">{{ error.message }} <span class="muted">{{ error.fix }}</span></p>
     </div>
 
-    <template v-if="state?.enabled" #footer>
-      <form class="ask" @submit.prevent="onAsk">
-        <div v-if="!turns.length" class="suggest">
-          <button v-for="s in SUGGESTED" :key="s" type="button" class="chip" :value="t(s)" :disabled="busy !== null" @click="onSuggest">{{ t(s) }}</button>
-        </div>
-        <div class="ask-row">
-          <label class="visually-hidden" for="insight-q">{{ t('Ask about these numbers') }}</label>
-          <input id="insight-q" v-model="question" class="input" autocomplete="off" :placeholder="t('Ask about these numbers')" :maxlength="MAX_QUESTION" :disabled="busy !== null" />
-          <GwButton variant="primary" type="submit" :busy="busy === 'chat'" :disabled="!question.trim()">{{ t('Ask') }}</GwButton>
-        </div>
-        <p v-if="answers" class="muted small num">{{ answers === 1 ? t('{n} answer, {cost} in this panel', { n: answers, cost: money(spent) }) : t('{n} answers, {cost} in this panel', { n: answers, cost: money(spent) }) }}</p>
-      </form>
-    </template>
   </GwPanel>
 </template>
 
@@ -181,21 +145,9 @@ function onClose() {
 .report { display: grid; gap: 10px; }
 .report h3 { margin-top: 10px; font-size: var(--fs-section); line-height: 22px; font-weight: 600; }
 .report h3:first-child { margin-top: 0; }
-.report ul, .turns ul { display: grid; gap: 6px; padding-left: 18px; list-style: disc; }
+.report ul { display: grid; gap: 6px; padding-left: 18px; list-style: disc; }
 .report p, .report li { max-width: 62ch; }
 .by { color: var(--muted); font-size: var(--fs-small); }
-.report .card-link { justify-self: start; }
-.turns { display: grid; gap: 10px; padding: 0; list-style: none; }
-.turns > li { display: grid; gap: 6px; max-width: 92%; padding: 10px 12px; border-radius: var(--radius-card); }
-.turns .user { justify-self: end; background: var(--raised); }
-.turns .assistant { justify-self: start; border: 1px solid var(--border); background: var(--surface); }
-.waiting { color: var(--muted); }
+.after { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .error { color: var(--negative); }
-.ask { display: grid; gap: 8px; width: 100%; }
-.ask-row { display: flex; gap: 8px; }
-.ask-row .input { flex: 1; min-width: 0; }
-.suggest { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { height: 28px; padding: 0 10px; border: 1px solid var(--control); border-radius: var(--radius-chip); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-small); cursor: pointer; }
-.chip:hover:not(:disabled) { background: var(--raised); }
-.chip:disabled { opacity: 0.6; cursor: not-allowed; }
 </style>

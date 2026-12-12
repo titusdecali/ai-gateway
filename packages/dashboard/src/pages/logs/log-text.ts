@@ -43,20 +43,20 @@ export function callSummary(c: CallFacts): string {
 }
 
 /**
- * The one status mark of a table row. A plain answered call has none.
+ * The one status mark of a table row. A plain answered call has none: its text is empty and no pill is drawn.
  * A blocked row names why, so a person does not need to open it to tell a spending limit from a rule.
  */
 export function statusMark(r: { status: string; rule_hits: unknown[] | null; attempt_count: number; error_code?: string | null }): { text: string; tone: 'neg' | 'warn' | 'neutral' | 'none' } {
-  if (r.status === 'failed') return { text: 'failed', tone: 'neg' }
+  if (r.status === 'failed') return { text: t('failed'), tone: 'neg' }
   if (r.status === 'rejected') {
     if (r.error_code === 'budget_exceeded') return { text: t('blocked: spending limit'), tone: 'warn' }
     if (r.error_code === 'rule_blocked') return { text: t('blocked: rule'), tone: 'warn' }
-    return { text: 'blocked', tone: 'warn' }
+    return { text: t('blocked'), tone: 'warn' }
   }
-  if (r.status === 'aborted') return { text: 'aborted', tone: 'neutral' }
+  if (r.status === 'aborted') return { text: t('aborted'), tone: 'neutral' }
   if (r.rule_hits && r.rule_hits.length > 0) return { text: t('flagged'), tone: 'warn' }
   if (r.attempt_count > 1) return { text: t('backup'), tone: 'neutral' }
-  return { text: 'ok', tone: 'none' }
+  return { text: '', tone: 'none' }
 }
 
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString()

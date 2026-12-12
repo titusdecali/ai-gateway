@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError, type CatalogModel, type Namespace, type Page } from '../api'
 import GwButton from '../components/GwButton.vue'
@@ -16,6 +16,7 @@ import {
   type JudgeAnswer, type JudgeSettings, type Rule, type RuleAction, type RuleForm, type RuleKind, type RuleTestResult,
 } from '../rule-form'
 import { toast } from '../toast'
+import { onShow } from '../use-load'
 import './config-pages.css'
 
 // Rules. The screen's question: "What does the rule block stop?"
@@ -43,26 +44,31 @@ const pickersLoading = ref(true)
 
 const asError = (e: unknown, message: string) => (e instanceof ApiError ? e : new ApiError(0, 'unknown', message, t('Try again.')))
 
-async function loadRules() {
-  loading.value = true
-  loadError.value = null
+/** `quiet` is the background refresh: no loading state, and a failure keeps what is on screen. */
+async function loadRules(quiet = false) {
+  if (!quiet) {
+    loading.value = true
+    loadError.value = null
+  }
   try {
     const [list, on] = await Promise.all([api<{ rules: Rule[] }>('/rules'), api<{ enabled: boolean }>('/rules/enabled')])
     rules.value = list.rules
     blockOn.value = on.enabled
+    loadError.value = null
   } catch (e) {
-    loadError.value = asError(e, t('The rules did not load.'))
+    if (!quiet) loadError.value = asError(e, t('The rules did not load.'))
   } finally {
     loading.value = false
   }
 }
 
-async function loadJudge() {
-  judgeError.value = null
+async function loadJudge(quiet = false) {
+  if (!quiet) judgeError.value = null
   try {
     judge.value = await api<JudgeAnswer>('/rules/judge')
+    judgeError.value = null
   } catch (e) {
-    judgeError.value = asError(e, t('The AI check settings did not load.'))
+    if (!quiet) judgeError.value = asError(e, t('The AI check settings did not load.'))
   }
 }
 
@@ -79,11 +85,18 @@ async function loadPickers() {
   if (!test.model && models.value[0]) test.model = models.value[0].id
 }
 
-onMounted(() => {
+// Coming back to the page refreshes quietly, but not while a rule is being dragged or moved, or while
+// a side panel is open: the AI check form refills from the settings, so a refresh would wipe it.
+function refresh() {
+  if (dragId.value || moving.value || panelOpen.value || judgeOpen.value) return
+  void loadRules(true)
+  void loadJudge(true)
+}
+onShow(() => {
   void loadRules()
   void loadJudge()
   void loadPickers()
-})
+}, refresh)
 
 // ---- title row and master switch
 const onRules = computed(() => rules.value.filter((r) => r.enabled))
@@ -410,7 +423,7 @@ function onRetry() {
           <h1>{{ t('Rules') }}</h1>
           <p class="sub">{{ finding }}</p>
         </div>
-        <GwButton variant="primary" @click="onNew">{{ t('New rule') }}</GwButton>
+        <GwButton :variant="blockOn === false ? 'outline' : 'primary'" @click="onNew">{{ t('New rule') }}</GwButton>
       </header>
 
       <div v-if="loadError" class="panel block-error" role="alert">
@@ -418,7 +431,7 @@ function onRetry() {
         <button type="button" class="card-link" @click="onRetry">{{ t('Retry') }}</button>
       </div>
 
-      <section v-else class="panel master" :class="{ warn: blockOn === false }" aria-labelledby="master-title">
+      <section v-else class="master" :class="blockOn === false ? 'callout' : 'panel'" aria-labelledby="master-title">
         <div class="master-text">
           <h2 id="master-title">
             <span v-if="blockOn === null" class="skeleton line" />
@@ -428,18 +441,20 @@ function onRetry() {
             {{ switchNote || masterNote }}
           </p>
         </div>
+        <GwButton v-if="blockOn === false" variant="primary" :busy="switching" @click="onBlockToggle">{{ t('Turn on checking') }}</GwButton>
         <input
+          v-else
           type="checkbox" role="switch" class="switch" :checked="blockOn === true" :disabled="blockOn === null || switching"
           aria-labelledby="master-title" @change="onBlockToggle"
         />
       </section>
 
-      <div v-if="judgeMissing" class="notice" role="status">
+      <div v-if="judgeMissing" class="callout notice" role="status">
         <p>{{ judgeMissingText }}</p>
         <button type="button" class="card-link" @click="onOpenJudge">{{ t('Choose an AI check model') }}</button>
       </div>
 
-      <div v-else-if="judgeUnusable && judgedRules.length" class="notice" role="status">
+      <div v-else-if="judgeUnusable && judgedRules.length" class="callout notice" role="status">
         <p>{{ t('The AI check model {model} cannot run checks. It is not allowed, or its provider does not speak the chat format. Rules checked by AI fail and follow "if the check fails".', { model: judge?.settings.model ?? '' }) }}</p>
         <button type="button" class="card-link" @click="onOpenJudge">{{ t('Choose another') }}</button>
       </div>
@@ -458,16 +473,17 @@ function onRetry() {
             <GwEmpty v-else-if="rules.length === 0" :text="t('No rules yet. Add one to check calls before they reach a model.')">
               <GwButton variant="outline" @click="onNew">{{ t('New rule') }}</GwButton>
             </GwEmpty>
-            <ol v-else class="rule-list">
+            <ol v-else class="rule-list" :class="{ waiting: blockOn === false }">
               <li
                 v-for="(r, i) in rules" :key="r.id" class="rule-row" :class="{ off: !r.enabled, over: overId === r.id && dragId !== r.id, dragging: dragId === r.id }"
                 draggable="true" @dragstart="onDragStart($event, r)" @dragover="onDragOver($event, r)" @drop="onDrop($event, r)" @dragend="onDragEnd"
               >
                 <svg class="grip" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01" /></svg>
-                <span class="rank num" aria-hidden="true">{{ i + 1 }}</span>
+                <span class="rank num" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>
                 <div class="rule-main">
                   <button type="button" class="rule-open" @click="onOpen(r)">{{ r.name }}</button>
                   <span class="rule-sub">{{ t(KIND_LABEL[r.kind]) }} · {{ scopeText(r.scopeNamespace) }}<template v-if="settingsSummary(r)"> · <span :class="{ code: r.kind === 'deny_pattern' }">{{ settingsSummary(r) }}</span></template></span>
+                  <span v-if="blockOn === false && r.enabled" class="waits">{{ t('Waits until checking is on') }}</span>
                 </div>
                 <span class="pill" :class="{ neg: r.action === 'block' }">{{ r.action === 'block' ? t('Block') : t('Flag') }}</span>
                 <input
@@ -487,11 +503,11 @@ function onRetry() {
             <p class="visually-hidden" aria-live="polite">{{ moveNote }}</p>
           </section>
 
-          <section class="panel" aria-labelledby="judge-title">
-            <header class="judge-head">
-              <h2 id="judge-title">{{ t('AI check') }}</h2>
+          <details class="panel judge-box">
+            <summary id="judge-title">{{ t('AI check settings (defaults work for most)') }}</summary>
+            <div class="judge-head">
               <GwButton variant="outline" :disabled="!judge" @click="onOpenJudge">{{ t('Edit') }}</GwButton>
-            </header>
+            </div>
             <div v-if="judgeError" class="block-error inline" role="alert">
               <p><span class="err-dot" aria-hidden="true" />{{ judgeError.message }}</p>
               <button type="button" class="card-link" @click="onRetry">{{ t('Retry') }}</button>
@@ -503,7 +519,7 @@ function onRetry() {
               <div class="kv-row"><dt class="k">{{ t('Time limit') }}</dt><dd class="v num"><span v-if="!judge" class="skeleton line" /><template v-else>{{ duration(judge.settings.timeoutMs) }}</template></dd></div>
               <div class="kv-row"><dt class="k">{{ t('If the check fails') }}</dt><dd class="v"><span v-if="!judge" class="skeleton line" /><template v-else>{{ t(FAILURE_TEXT[judge.settings.onFailure]) }}</template></dd></div>
             </dl>
-          </section>
+          </details>
         </div>
 
         <section class="panel test" aria-labelledby="test-title">
@@ -732,10 +748,9 @@ function onRetry() {
 <style scoped>
 .master { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: var(--gap); padding-top: 16px; padding-bottom: 16px; }
 .master h2 { font-size: var(--fs-section); line-height: 24px; font-weight: 600; }
-/* off means no call is checked right now, the same warning colour as an empty tier elsewhere. */
-.master.warn { background: var(--pill-warning-bg); border-color: var(--pill-warning-bg); }
-.master.warn .muted { color: var(--pill-warning-ink); }
-.notice { margin-bottom: var(--gap); }
+/* off means no call is checked right now: a warning edge, and the button to turn it on */
+.master.callout { flex-wrap: nowrap; padding: 16px; }
+.notice { justify-content: space-between; margin-bottom: var(--gap); }
 
 .rules-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gap); align-items: start; }
 .col { display: grid; gap: var(--gap); }
@@ -746,8 +761,11 @@ function onRetry() {
 .rule-row.off .rule-open, .rule-row.off .rank { color: var(--muted); }
 .rule-row.over { background: var(--active); }
 .rule-row.dragging { opacity: 0.5; }
+/* checking is off: a rule's switch can still be set, but it does nothing yet */
+.rule-list.waiting .switch { opacity: 0.5; }
+.waits { color: var(--muted); font-size: 12px; line-height: 16px; font-style: italic; }
 .grip { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2.5; stroke-linecap: round; cursor: grab; }
-.rank { width: 16px; flex: none; color: var(--muted); text-align: right; }
+.rank { width: 20px; flex: none; color: var(--faint); font-family: var(--font-mono); font-size: 12px; text-align: right; }
 .rule-main { display: grid; flex: 1; min-width: 0; }
 .rule-open { justify-self: start; max-width: 100%; padding: 0; border: 0; background: none; font-weight: 500; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rule-open:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -755,11 +773,18 @@ function onRetry() {
 /* a deny pattern is literal code, so it is set in the mono face. */
 .code { font-family: var(--font-mono); font-size: 12px; } /* */
 .move { display: flex; flex: none; }
+/* with a mouse, the arrows show on the row being pointed at or focused; a touch screen always shows them */
+@media (hover: hover) and (pointer: fine) {
+  .move { opacity: 0; transition: opacity var(--t-hover) ease; }
+  .rule-row:hover .move, .rule-row:focus-within .move { opacity: 1; }
+}
 .btn.icon { width: 32px; height: 32px; padding: 0; color: var(--muted); }
 .btn.icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .skeleton.line.wide { width: 60%; }
 
-.judge-head { margin-bottom: 4px; }
+.judge-box summary { cursor: pointer; font-size: var(--fs-section); line-height: 24px; font-weight: 600; }
+.judge-box[open] summary { margin-bottom: 8px; }
+.judge-head { display: flex; justify-content: flex-end; margin-bottom: 4px; }
 .panel > header .meta { font-size: 13px; }
 .judge-kv { padding: 0; }
 .judge-kv dd { margin: 0; }
@@ -804,8 +829,9 @@ function onRetry() {
   .panel > header h2 { white-space: nowrap; }
   .grip { display: none; }
   .rule-row { flex-wrap: wrap; row-gap: 4px; }
-  .rule-main { flex-basis: calc(100% - 28px); }
-  .rule-row .pill { margin-left: 28px; }
+  .rule-main { flex-basis: calc(100% - 32px); }
+  .rule-row .pill { margin-left: 32px; }
   .rule-row .switch { margin-left: auto; }
+  .btn.icon { width: 44px; height: 44px; }
 }
 </style>

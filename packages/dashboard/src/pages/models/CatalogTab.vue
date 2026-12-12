@@ -6,7 +6,7 @@ import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
 import GwTable, { type GwColumn } from '../../components/GwTable.vue'
 import { count, DASH, money, plural, shortTime } from '../../format'
 import { t } from '../../i18n'
-import { filterCatalog, idParts, type CatalogRow } from '../../models-logic'
+import { filterCatalog, idParts, isKeyRejected, listText, rejectedProviders, type CatalogRow } from '../../models-logic'
 import { providerName } from '../../setup-state'
 import { toast } from '../../toast'
 import { useLoad } from '../../use-load'
@@ -17,7 +17,8 @@ import ModelPanel from './ModelPanel.vue'
 // this tab already filtered to models not yet allowed. Counts follow the view.
 // This tab also carries the model list's own update: the old Updates tab covered nothing else, so its
 // status line, "Update now", failures, and the per-provider switch that allows a provider's new models
-// by themselves now live here instead.
+// by themselves now live here instead. The per-provider "new models" policy reads as one line with one
+// Change link, and every rejected key folds into one warning that switches to the Provider keys tab.
 const props = defineProps<{
   models: CatalogRow[]
   loading: boolean
@@ -27,7 +28,7 @@ const props = defineProps<{
   provider: string
   q: string
 }>()
-const emit = defineEmits<{ filter: [patch: { status?: string; provider?: string; q?: string }]; changed: []; retry: [] }>()
+const emit = defineEmits<{ filter: [patch: { status?: string; provider?: string; q?: string }]; changed: []; retry: []; tab: [id: string] }>()
 
 interface SyncAnswer { lastSync: SyncReport | null; autoApprove: Record<string, boolean> }
 
@@ -67,7 +68,7 @@ const providerOptions = computed<GwOption[]>(() => [
 function syncFailureText(provider: string, error: string | null | undefined): string {
   const name = providerName(provider)
   if (!error) return t('{provider} failed.', { provider: name })
-  if (error.includes('401') || error.includes('403')) return t('{provider} rejected the key.', { provider: name })
+  if (isKeyRejected(error)) return t('{provider} rejected the key.', { provider: name })
   if (error.includes('429')) return t('{provider} is too busy. Try again soon.', { provider: name })
   if (/\b5\d{2}\b/.test(error)) return t('No answer from {provider}.', { provider: name })
   return `${name}: ${error}`
@@ -75,24 +76,41 @@ function syncFailureText(provider: string, error: string | null | undefined): st
 
 const lastSyncTime = computed(() => sync.data.value?.lastSync?.time ?? null)
 const syncedProviders = computed(() => Object.keys(sync.data.value?.lastSync?.providers ?? {}).sort())
+// A rejected key has its own warning below, so this lists only the other failures (too busy, no answer).
 const failedProviders = computed(() => {
   const providers = sync.data.value?.lastSync?.providers ?? {}
-  return syncedProviders.value.filter((p) => providers[p]?.ok === false).map((p) => ({ provider: p, error: providers[p]?.error ?? null }))
+  return syncedProviders.value
+    .filter((p) => providers[p]?.ok === false && !isKeyRejected(providers[p]?.error))
+    .map((p) => ({ provider: p, error: providers[p]?.error ?? null }))
 })
+const rejected = computed(() => rejectedProviders(sync.data.value?.lastSync).map(providerName))
+const rejectedText = computed(() => (rejected.value.length === 1
+  ? t('{provider} rejected its key.', { provider: rejected.value[0]! })
+  : t('{providers} rejected their keys.', { providers: listText(rejected.value) })))
 
 const syncStatusText = computed(() => {
   if (sync.loading.value && !sync.data.value) return t('Loading the last update.')
   if (lastSyncTime.value === null) return t('The model list has not been updated yet. It updates every 6 hours by itself, or press Update now.')
-  if (syncedProviders.value.length === 0) return t('The last update found no provider key. Add a provider key under Access, then press Update now.')
+  if (syncedProviders.value.length === 0) return t('The last update found no provider key. Add one on the Provider keys tab, then press Update now.')
   return t('List updated {time} from {providers}. It updates every 6 hours.', { time: shortTime(lastSyncTime.value), providers: syncedProviders.value.map(providerName).join(', ') })
 })
 
 const providerAuto = computed(() => (props.provider ? sync.data.value?.autoApprove[props.provider] === true : false))
 
-// When no provider is filtered, the switch above is hidden, so an admin otherwise has no way to see
-// or reach it. One line per known provider stands in, each with a link that filters to it and shows
-// the switch. Waits for the sync answer, so it never states "wait for you" by guessing.
+// When no provider is filtered, the switch in the filter row is hidden. One line names every
+// provider's policy instead, and its Change link opens one switch per provider. Waits for the sync
+// answer, so it never states "wait for you" by guessing.
 const providerAutoRows = computed(() => (sync.data.value ? knownProviders.value.map((p) => ({ provider: p, auto: sync.data.value!.autoApprove[p] === true })) : []))
+const policyText = computed(() => {
+  const names = (auto: boolean) => listText(providerAutoRows.value.filter((r) => r.auto === auto).map((r) => providerName(r.provider)))
+  const wait = names(false)
+  const auto = names(true)
+  return [
+    wait ? t('New models from {providers} wait for you to allow them.', { providers: wait }) : '',
+    auto ? t('New models from {providers} are allowed automatically.', { providers: auto }) : '',
+  ].filter(Boolean).join(' ')
+})
+const switchesOpen = ref(false)
 
 async function onSyncNow() {
   syncRunning.value = true
@@ -111,13 +129,11 @@ async function onSyncNow() {
   }
 }
 
-async function onAutoToggle(e: Event) {
-  const enabled = (e.target as HTMLInputElement).checked
-  if (!props.provider) return
+async function setAuto(provider: string, enabled: boolean) {
   autoBusy.value = true
   autoError.value = null
   try {
-    await api('/sync/auto-approve', { method: 'PUT', body: { provider: props.provider, enabled } })
+    await api('/sync/auto-approve', { method: 'PUT', body: { provider, enabled } })
   } catch (err) {
     if (err instanceof ApiError) autoError.value = err
     else throw err
@@ -126,6 +142,12 @@ async function onAutoToggle(e: Event) {
     await sync.reload()
   }
 }
+function onAutoToggle(e: Event) {
+  if (props.provider) return setAuto(props.provider, (e.target as HTMLInputElement).checked)
+}
+function onAutoSwitch(provider: string, e: Event) { return setAuto(provider, (e.target as HTMLInputElement).checked) }
+function onToggleSwitches() { switchesOpen.value = !switchesOpen.value }
+function onSeeKeys() { emit('tab', 'keys') }
 
 const shown = computed(() => filterCatalog(props.models, { status: props.status, provider: props.provider, q: props.q }))
 const pendingShown = computed(() => shown.value.filter((m) => m.status === 'pending'))
@@ -198,7 +220,7 @@ function onSaved() { emit('changed') }
 function onClearFilters() { emit('filter', { status: '', provider: '', q: '' }) }
 const hasFilter = computed(() => !!(props.status || props.provider || props.q))
 const emptyText = computed(() => (props.models.length === 0
-  ? t('The model list is empty. Add a provider key under Access, then sync.')
+  ? t('The model list is empty. Add a provider key on the Provider keys tab, then update the list.')
   : props.status === 'pending' ? t('No model is waiting to be allowed.') : t('No model matches these filters.')))
 const panelOpen = computed(() => open.value !== null)
 const current = computed(() => (open.value ? props.models.find((m) => m.id === open.value!.id) ?? open.value : null))
@@ -213,18 +235,25 @@ function catalogSub(r: CatalogRow): string[] {
 
 <template>
   <section :aria-label="t('Model list')">
+    <p v-if="rejected.length" class="callout rejected" role="status">
+      <span>{{ rejectedText }} <template v-if="!isAdmin">{{ t('Ask an admin to add a new key.') }}</template></span>
+      <button v-if="isAdmin" type="button" class="card-link" @click="onSeeKeys">{{ t('See provider keys') }}</button>
+    </p>
     <div class="sync-head">
       <div>
         <p class="muted" role="status" aria-live="polite">{{ syncStatusText }}</p>
-        <template v-if="isAdmin && !provider">
-          <p v-for="row in providerAutoRows" :key="row.provider" class="auto-note">
-            <span class="muted">{{ row.auto ? t('New {provider} models are allowed automatically.', { provider: providerName(row.provider) }) : t('New {provider} models wait for you to allow them.', { provider: providerName(row.provider) }) }}</span>
-            <button type="button" class="card-link" :aria-label="t('Change for {provider}', { provider: providerName(row.provider) })" @click="onProvider(row.provider)">{{ t('Change') }}</button>
-          </p>
-        </template>
+        <p v-if="isAdmin && !provider && policyText" class="auto-note">
+          <span class="muted">{{ policyText }}</span>
+          <button type="button" class="card-link" :aria-expanded="switchesOpen" aria-controls="auto-switches" @click="onToggleSwitches">{{ switchesOpen ? t('Done') : t('Change') }}</button>
+        </p>
+        <div v-if="isAdmin && !provider && switchesOpen" id="auto-switches" class="auto-switches">
+          <label v-for="row in providerAutoRows" :key="row.provider" class="check-line">
+            <input type="checkbox" class="switch" :checked="row.auto" :disabled="autoBusy" @change="onAutoSwitch(row.provider, $event)">
+            <span>{{ t('Allow new models from {provider} automatically', { provider: providerName(row.provider) }) }}</span>
+          </label>
+        </div>
         <p v-for="f in failedProviders" :key="f.provider" class="failed">
           <span class="muted">{{ syncFailureText(f.provider, f.error) }}</span>
-          <RouterLink v-if="isAdmin" class="card-link" :to="{ path: '/access', query: { tab: 'keys' } }">{{ t('Check it on the Provider keys tab') }}</RouterLink>
         </p>
       </div>
       <GwButton v-if="isAdmin" variant="outline" :busy="syncRunning" @click="onSyncNow">{{ t('Update now') }}</GwButton>
@@ -280,7 +309,8 @@ function catalogSub(r: CatalogRow): string[] {
         <span v-if="row.blockedByCap" class="pill warn capped">{{ t('Blocked by a spending limit') }}</span>
       </template>
       <template #cell-status="{ row }">
-        <span class="pill" :class="{ pos: row.status === 'active', warn: row.status === 'pending' }">{{ statusLabel(row.status) }}</span>
+        <span v-if="row.status === 'pending'" class="pill warn">{{ statusLabel(row.status) }}</span>
+        <span v-else class="muted">{{ statusLabel(row.status) }}</span>
       </template>
       <template #cell-act="{ row }">
         <GwButton v-if="isAdmin && row.status === 'pending'" variant="outline" class="row-btn" :busy="busyId === row.id" @click.stop="onApprove(row)">{{ t('Allow') }}</GwButton>

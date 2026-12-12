@@ -160,8 +160,7 @@ onMounted(() => { if (!session.state) void load() })
   <GwShell plain>
     <section class="signin">
       <h1>{{ t('Sign in') }}</h1>
-      <p v-if="stage === 'password'" class="sub" aria-live="polite">{{ t('Sign in with your email and password.') }}</p>
-      <p v-else class="sub" aria-live="polite">{{ stage === 'email' ? deliveryLine : t('Enter the one-time code to finish signing in.') }}</p>
+      <p v-if="stage !== 'password'" class="sub" aria-live="polite">{{ stage === 'email' ? deliveryLine : t('Enter the one-time code to finish signing in.') }}</p>
 
       <div v-if="loadError" class="notice" role="alert">
         <p>{{ loadError.message }} {{ loadError.fix }}</p>
@@ -174,6 +173,8 @@ onMounted(() => { if (!session.state) void load() })
         <a v-for="name in oidc" :key="name" class="btn outline" :href="oidcHref(name)">{{ t('Continue with {provider}', { provider: ssoName(name) }) }}</a>
         <p class="or">{{ t('or with your email') }}</p>
       </div>
+
+      <hr class="rule-pair">
 
       <form v-if="stage === 'password'" class="form" novalidate @submit.prevent="onSignInWithPassword">
         <GwField v-slot="{ id, describedBy, invalid }" :label="t('Email')" :error="emailError">
@@ -214,6 +215,7 @@ onMounted(() => { if (!session.state) void load() })
             {{ t('Email is not set up on this gateway, so the code for {email} is printed in the server log.', { email }) }}
             {{ t('Look for the line that starts with "AI Gateway sign-in code". It works for 10 minutes. If you cannot read the server log, ask the person who set up this gateway.') }}
           </p>
+          <p v-if="!delivery" class="muted">{{ t('On Cloudflare: Workers & Pages, then your Worker, then Logs.') }} {{ t('On Docker:') }} <span class="mono nowrap">docker compose logs gateway</span>.</p>
           <p v-if="resent" class="muted">{{ t('A new code was sent. Use the newest one.') }}</p>
         </div>
         <GwField v-slot="{ id, describedBy, invalid }" :label="t('Sign-in code')" :error="codeError">
@@ -240,10 +242,12 @@ h1 { font-size: 40px; line-height: 1.1; font-weight: 700; letter-spacing: -0.04e
 .providers { display: grid; gap: 8px; margin-top: 32px; }
 .providers .btn { height: var(--field-height); }
 .or { margin-top: 16px; color: var(--muted); }
-.form { display: grid; gap: 16px; margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--text); }
-.providers + .form { margin-top: 12px; }
+.rule-pair { margin-top: 32px; }
+.providers + .rule-pair { margin-top: 12px; }
+.form { display: grid; gap: 16px; margin-top: 24px; }
 .form > .btn { height: var(--field-height); }
 .sent { display: grid; gap: 8px; }
+.nowrap { white-space: nowrap; }
 .code { font-family: var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
 .links .btn.ghost { text-decoration: underline 1px var(--accent); text-underline-offset: 3px; }
 .links { display: flex; justify-content: space-between; gap: 8px; margin: -4px -14px 0; }

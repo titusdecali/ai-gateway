@@ -32,6 +32,9 @@ const missing = ref<Record<'clientId' | 'secret' | 'tenant' | 'domain', string |
 
 const current = computed(() => props.sso.find((s) => s.provider === open.value) ?? null)
 const keepsSecret = computed(() => current.value?.secretLast4 != null)
+// The page shows one main button at a time: Save turns main once every field it needs has text.
+const filled = computed(() => clientId.value.trim() !== '' && (secret.value.trim() !== '' || keepsSecret.value)
+  && (open.value !== 'microsoft' || tenant.value.trim() !== '') && (open.value !== 'okta' || domain.value.trim() !== ''))
 
 function statusText(s: SsoInfo): string {
   if (s.fromServer) return t('On, set by your hosting')
@@ -107,7 +110,7 @@ async function onTurnOff() {
 
 <template>
   <div class="panel kv">
-    <p v-if="!addressKnown" class="notice" role="status">{{ t('Save the dashboard address above first. Each provider needs it.') }}</p>
+    <p v-if="!addressKnown" class="callout" role="status">{{ t('Save the dashboard address first, at the bottom of this page. Each provider needs it.') }}</p>
     <template v-for="s in sso" :key="s.provider">
       <div class="kv-row">
         <span class="k">{{ SSO_NAME[s.provider] }}</span>
@@ -163,7 +166,7 @@ async function onTurnOff() {
         <p class="muted">{{ t('Only people you added can sign in.') }} <RouterLink class="card-link" to="/access?tab=people">{{ t('Add people') }}</RouterLink></p>
         <p v-if="error" class="form-error" role="alert">{{ error.message }} <span>{{ error.fix }}</span></p>
         <div class="actions">
-          <GwButton variant="primary" type="submit" :busy="busy">{{ t('Save and turn on') }}</GwButton>
+          <GwButton :variant="filled ? 'primary' : 'outline'" type="submit" :busy="busy">{{ t('Save and turn on') }}</GwButton>
           <GwButton variant="ghost" @click="onClose">{{ t('Cancel') }}</GwButton>
           <GwButton v-if="s.on && !confirmingOff" variant="danger" :disabled="busy" @click="onAskOff">{{ t('Turn off') }}</GwButton>
         </div>

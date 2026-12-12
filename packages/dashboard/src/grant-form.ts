@@ -24,6 +24,18 @@ export function buildGrantRequest(f: GrantForm): GrantRequest {
   return { ok: true, body: { allowedNamespaces: namespaces, allowedTiers: f.tiers.length > 0 ? f.tiers : null, maxTtlHours: n } }
 }
 
+/**
+ * The grant an engineer gets when added: every app, every model choice, keys of up to 30 days.
+ * An engineer can then make a key at once; an admin narrows it later in the person's panel.
+ */
+export const DEFAULT_GRANT = { allowedNamespaces: ['*'], allowedTiers: null, maxTtlHours: 720 }
+
+/** "ines.duarte@example.com" becomes "Ines Duarte": a name to start from, which the admin can change. */
+export function nameFromEmail(email: string): string {
+  const local = email.trim().split('@')[0] ?? ''
+  return local.split(/[._+-]+/).filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+}
+
 /** A stable pale tint for a person's initial, from the name and the palette's eight colours. It marks identity. It is not data. */
 export function personTint(name: string): string {
   let h = 0

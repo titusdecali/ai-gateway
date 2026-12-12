@@ -21,6 +21,8 @@ export interface AlertRule {
   scopeValue: string | null
   metric: Metric; window: TimeWindow; threshold: number
   recipients: string[]; notifyOwner: boolean; enabled: boolean; createdAt: number
+  /** Spend or calls so far in the current window; null for a '*' rule ("each one on its own"). Older gateways leave it out. */
+  current?: number | null
 }
 
 /** The answer of GET /alert-events, one row. */
@@ -107,7 +109,7 @@ function listText(items: string[]): string {
 /** Who gets the email: the listed addresses, then the owner when "notify owner" is on. */
 export function recipientsText(input: Pick<SentenceInput, 'recipients' | 'notifyOwner' | 'scopeType'>): string {
   const who = input.recipients.map((r) => r.trim()).filter(Boolean)
-  if (input.notifyOwner) who.push(input.scopeType === 'actor' ? t("the agent's owner") : t('the owner'))
+  if (input.notifyOwner) who.push(input.scopeType === 'actor' ? t("the automated app's owner") : t('the owner'))
   return who.length === 0 ? t('no one yet') : listText(who)
 }
 
@@ -115,15 +117,45 @@ export function recipientsText(input: Pick<SentenceInput, 'recipients' | 'notify
  * The rule as one sentence.
  *   alert: "Email <address> when any caller passes $50 in a day."
  *   cap:   "Block calls when app billing reaches $200 in a month, and email <address>."
+ * `emailOff` leaves the email out, because no email can go out: the page says so once, above the list.
  */
-export function alertSentence(r: SentenceInput, resolveName?: ScopeNameResolver): string {
+export function alertSentence(r: SentenceInput, resolveName?: ScopeNameResolver, emailOff = false): string {
   const subject = subjectText(r.scopeType, r.scopeValue, resolveName)
   const amount = amountText(r.metric, r.threshold)
   const when = t(WINDOW_TEXT[r.window])
   const to = recipientsText(r)
-  // Two whole sentences, so Korean can order the clauses its own way.
+  // Whole sentences, so Korean can order the clauses its own way.
+  if (emailOff) {
+    if (r.kind === 'cap') return t('Block calls when {subject} reaches {amount} {when}.', { subject, amount, when })
+    return t('Show an alert on this page when {subject} passes {amount} {when}.', { subject, amount, when })
+  }
   if (r.kind === 'cap') return t('Block calls when {subject} reaches {amount} {when}, and email {to}.', { subject, amount, when, to })
   return t('Email {to} when {subject} passes {amount} {when}.', { to, subject, amount, when })
+}
+
+/** A name for a rule saved without one, made from what it watches and its limit: "App billing $20 a month". */
+export function ruleAutoName(r: Pick<SentenceInput, 'scopeType' | 'scopeValue' | 'metric' | 'window' | 'threshold'>, resolveName?: ScopeNameResolver): string {
+  const subject = subjectText(r.scopeType, r.scopeValue, resolveName)
+  const limit = r.threshold === null ? '' : ` ${limitText(r.metric, r.threshold, r.window)}`
+  return `${subject.charAt(0).toUpperCase()}${subject.slice(1)}${limit}`.slice(0, 100)
+}
+
+const USAGE_TEXT: Record<TimeWindow, string> = { hour: '{current} of {limit} this hour', day: '{current} of {limit} today', month: '{current} of {limit} this month' }
+
+/**
+ * How far a rule is into its current window, for the meter: "$0.41 of $0.75 today", "412 of 1,000 calls this hour".
+ * Null when the gateway has no single figure (a '*' rule, or an older gateway).
+ */
+export function usageText(r: Pick<AlertRule, 'metric' | 'threshold' | 'window' | 'current'>): string | null {
+  if (r.current === null || r.current === undefined) return null
+  const current = r.metric === 'spend' ? money(r.current) : count(r.current)
+  return t(USAGE_TEXT[r.window], { current, limit: amountText(r.metric, r.threshold) })
+}
+
+/** The share of the limit used so far, 0 and up (over 100 when a running call pushed it past). */
+export function usagePercent(r: Pick<AlertRule, 'threshold' | 'current'>): number | null {
+  if (r.current === null || r.current === undefined || !(r.threshold > 0)) return null
+  return (r.current / r.threshold) * 100
 }
 
 /** The limit as a table cell: "$50 a day", "1,000 calls an hour". */

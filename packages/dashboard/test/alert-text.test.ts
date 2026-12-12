@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alertSentence, eventLogsQuery, limitText, parseEventScope, type SentenceInput } from '../src/alert-text'
+import { alertSentence, eventLogsQuery, limitText, parseEventScope, ruleAutoName, usagePercent, usageText, type SentenceInput } from '../src/alert-text'
 
 const base: SentenceInput = {
   kind: 'alert', scopeType: 'actor', scopeValue: '*', metric: 'spend', window: 'day', threshold: 50,
@@ -56,7 +56,7 @@ describe('alertSentence', () => {
 
   it('names every recipient, then the owner', () => {
     expect(alertSentence({ ...base, recipients: ['a@x.io', 'b@x.io'], notifyOwner: true }))
-      .toBe("Email a@x.io, b@x.io and the agent's owner when any caller passes $50 in a day.")
+      .toBe("Email a@x.io, b@x.io and the automated app's owner when any caller passes $50 in a day.")
     expect(alertSentence({ ...base, scopeType: 'owner', recipients: [], notifyOwner: true }))
       .toBe('Email the owner when any owner passes $50 in a day.')
     expect(alertSentence({ ...base, recipients: ['a@x.io', 'b@x.io', 'c@x.io', 'd@x.io'] }))
@@ -82,5 +82,33 @@ describe('limitText and event scopes', () => {
     expect(eventLogsQuery(e, 'day')).toEqual({ from: String(Date.UTC(2026, 10, 18)), to: String(time), namespace: 'billing' })
     expect(eventLogsQuery({ ...e, kind: 'unusual', scope: 'actor invoice-bot' }, null))
       .toEqual({ from: String(Date.UTC(2026, 10, 18, 13)), to: String(Date.UTC(2026, 10, 18, 14)), actor: 'invoice-bot' })
+  })
+})
+
+describe('when email is off', () => {
+  it('leaves the email out of the sentence', () => {
+    expect(alertSentence({ ...base, kind: 'cap', scopeType: 'all', scopeValue: null }, undefined, true))
+      .toBe('Block calls when the gateway reaches $50 in a day.')
+    expect(alertSentence(base, undefined, true)).toBe('Show an alert on this page when any caller passes $50 in a day.')
+  })
+})
+
+describe('ruleAutoName', () => {
+  it('names a rule from what it watches and its limit', () => {
+    expect(ruleAutoName({ scopeType: 'namespace', scopeValue: 'billing', metric: 'spend', window: 'month', threshold: 20 })).toBe('App billing $20 a month')
+    expect(ruleAutoName({ scopeType: 'all', scopeValue: null, metric: 'spend', window: 'day', threshold: null })).toBe('The gateway')
+  })
+})
+
+describe('usageText', () => {
+  it('reads the spend so far against the limit', () => {
+    expect(usageText({ metric: 'spend', threshold: 0.75, window: 'day', current: 0.41 })).toBe('$0.41 of $0.75 today')
+    expect(usageText({ metric: 'calls', threshold: 1000, window: 'hour', current: 412 })).toBe('412 of 1,000 calls this hour')
+  })
+  it('has nothing to say for a rule with no single figure', () => {
+    expect(usageText({ metric: 'spend', threshold: 5, window: 'day', current: null })).toBeNull()
+    expect(usageText({ metric: 'spend', threshold: 5, window: 'day' })).toBeNull()
+    expect(usagePercent({ threshold: 0.75, current: 0.6 })).toBeCloseTo(80)
+    expect(usagePercent({ threshold: 5, current: null })).toBeNull()
   })
 })

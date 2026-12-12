@@ -5,31 +5,46 @@ import { api, ApiError, TIERS, type NewGatewayToken, type User } from '../../api
 import GwButton from '../../components/GwButton.vue'
 import GwCopy from '../../components/GwCopy.vue'
 import GwField from '../../components/GwField.vue'
+import GwKeyReveal from '../../components/GwKeyReveal.vue'
 import GwPanel from '../../components/GwPanel.vue'
 import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
+import { session } from '../../session'
 import { buildTokenRequest, expiryOptions, namespaceListText, tokenExample, parseList, type TokenContext, type TokenForm } from '../../token-form'
 import { TIER_NOTE, tierName } from '../../models-logic'
 
 // The "New access key" form, and what follows it.
-// 1. The form. An admin picks a person or an agent (with an owner). An engineer makes their own key
-//    and sees the limits of their grant.
-// 2. The answer. The new key shows once, with a copy button and a curl line that runs as pasted.
+// 1. The form. An admin picks a person or an automated app (with an owner), and the apps as chips.
+//    Model choices, expiry and the label wait under "More limits", because most keys keep the defaults.
+//    An engineer makes their own key and sees the limits of their grant.
+// 2. The answer. The new key shows once, with the gateway address and a curl line that runs as pasted.
 //    It lives in this component's state only. Closing the panel erases it: no storage, no URL.
-const props = defineProps<{
+// Spending limits are not set here: they live on the Alerts page, where they also email. The form links there.
+const props = withDefaults(defineProps<{
   open: boolean
   ctx: TokenContext
   users: Array<User & { disabled?: boolean }>
   knownNamespaces: string[]
   grant: { allowedNamespaces: string[]; allowedTiers: string[] | null; maxTtlHours: number } | null
-}>()
+  /** Apps to start with, from an app's "New access key for this app" link. Empty means the default. */
+  startApps?: string[]
+}>(), { startApps: () => [] })
 const emit = defineEmits<{ close: []; created: [] }>()
 
 const isAdmin = computed(() => props.ctx.role === 'admin')
+// A person's key lasts 30 days by default. An automated app's key has no end: an app that silently
+// stops a month later is worse than a key someone revokes on purpose.
+const PERSON_EXPIRY = '720'
+
+/** The apps a new key starts with: the linked app, else every app (an admin) or the whole grant (an engineer). */
+function startNamespaces(): string {
+  if (props.startApps.length) return props.startApps.join(', ')
+  return isAdmin.value ? '*' : (props.grant?.allowedNamespaces ?? []).join(', ')
+}
 
 function blank(): TokenForm {
   return {
-    actorType: 'human', actorId: props.ctx.userId, ownerId: null, label: '', namespaces: '', tiers: props.ctx.grantTiers ? [...props.ctx.grantTiers] : [],
-    models: '', dailyCap: '', monthlyCap: '', expiry: isAdmin.value ? '720' : 'default',
+    actorType: 'human', actorId: props.ctx.userId, ownerId: null, label: '', namespaces: startNamespaces(), tiers: props.ctx.grantTiers ? [...props.ctx.grantTiers] : [],
+    models: '', dailyCap: '', monthlyCap: '', expiry: isAdmin.value ? PERSON_EXPIRY : 'default',
   }
 }
 
@@ -38,7 +53,7 @@ const errors = ref<Record<string, string | undefined>>({})
 const apiError = ref<ApiError | null>(null)
 const busy = ref(false)
 // The one place the token value lives. Set after the gateway answers, cleared when the panel closes.
-const created = ref<{ token: string; example: string } | null>(null)
+const created = ref<{ token: string; example: string; label: string; actorId: string; expiresAt: number | null; oneApp: boolean } | null>(null)
 
 watch(() => props.open, (open) => { if (open) reset() })
 
@@ -57,31 +72,63 @@ const apiField = computed<'namespaces' | 'tiers' | 'expiry' | null>(() => {
   if (/hours|lifetime/i.test(m)) return 'expiry'
   return null
 })
+// "More limits" opens by itself when something inside it needs a fix.
+const moreOpen = computed(() => Boolean(errors.value.tiers || errors.value.label || apiField.value === 'tiers' || apiField.value === 'expiry'))
 
 const personOptions = computed<GwOption[]>(() => props.users.filter((u) => !u.disabled).map((u) => ({ value: u.id, label: u.name, hint: u.email })))
 const expiry = computed<GwOption[]>(() => expiryOptions(props.ctx.role, props.ctx.grantMaxHours).map((o) => ({ value: o.value, label: o.label })))
-const suggestions = computed(() => (isAdmin.value ? props.knownNamespaces : props.grant?.allowedNamespaces ?? []).filter((n) => !parseList(form.value.namespaces).includes(n)))
+const chosenApps = computed(() => parseList(form.value.namespaces))
+/** The app chips: "All apps" and each registered app for an admin; the grant's own apps for an engineer. Typed patterns show too. */
+const appChips = computed(() => {
+  const base = isAdmin.value ? ['*', ...props.knownNamespaces] : props.grant?.allowedNamespaces ?? []
+  return [...new Set([...base, ...chosenApps.value])]
+})
 const tierChoices = computed(() => (props.ctx.grantTiers ?? [...TIERS]))
 /** The matching tier's own one-line note, the same words the Models > Tiers tab shows. */
 function tierNote(tier: string): string {
   return TIER_NOTE[tier] ? t(TIER_NOTE[tier]!) : ''
 }
+function chipText(n: string): string { return n === '*' ? t('All apps') : n }
+
+/** The Alerts form for a new spending limit on this caller. Without a caller yet, the plain form. */
+function limitLink(actorId: string) {
+  return { path: '/alerts', query: actorId ? { rule: 'new', kind: 'cap', actor: actorId } : { rule: 'new', kind: 'cap' } }
+}
+const formLimitLink = computed(() => limitLink(form.value.actorId.trim()))
+const madeLimitLink = computed(() => limitLink(created.value?.actorId ?? ''))
 
 function onActor(type: 'human' | 'agent') {
   form.value.actorType = type
   form.value.actorId = type === 'human' ? props.ctx.userId : ''
   form.value.ownerId = type === 'agent' ? props.ctx.userId : null
+  form.value.expiry = type === 'agent' ? 'never' : PERSON_EXPIRY
 }
-function onAddNamespace(name: string) {
-  form.value.namespaces = [...parseList(form.value.namespaces), name].join(', ')
+function onOwner(v: string) { form.value.ownerId = v }
+function onChip(n: string) {
+  const now = chosenApps.value.filter((x) => x !== '*')
+  let next: string[]
+  if (n === '*') next = ['*']
+  else next = now.includes(n) ? now.filter((x) => x !== n) : [...now, n]
+  // Nothing chosen goes back to every app for an admin. An engineer is told to choose one.
+  if (next.length === 0 && isAdmin.value) next = ['*']
+  form.value.namespaces = next.join(', ')
 }
 function onTier(tier: string, e: Event) {
   const on = (e.target as HTMLInputElement).checked
   form.value.tiers = on ? [...form.value.tiers, tier] : form.value.tiers.filter((t) => t !== tier)
 }
 
+/** A label for a key left without one: "<person>'s key", or the automated app's name. */
+function defaultLabel(): string {
+  if (isAdmin.value && form.value.actorType === 'agent') return form.value.actorId.trim()
+  const id = isAdmin.value ? form.value.actorId : props.ctx.userId
+  const name = props.users.find((u) => u.id === id)?.name ?? (id === props.ctx.userId ? session.state?.user?.name : undefined)
+  return name ? t("{name}'s key", { name }) : ''
+}
+
 async function onSubmit() {
-  const r = buildTokenRequest(form.value, props.ctx)
+  const filled = { ...form.value, label: form.value.label.trim() || defaultLabel() }
+  const r = buildTokenRequest(filled, props.ctx)
   if (!r.ok) { errors.value = r.errors; return }
   errors.value = {}
   busy.value = true
@@ -89,7 +136,8 @@ async function onSubmit() {
   try {
     const made = await api<NewGatewayToken>(r.path, { body: r.body })
     created.value = {
-      token: made.token,
+      token: made.token, label: made.label, actorId: made.actor_id, expiresAt: made.expires_at,
+      oneApp: made.allowed_namespaces.length === 1 && !made.allowed_namespaces[0]!.includes('*'),
       example: tokenExample({ origin: location.origin, token: made.token, namespaces: made.allowed_namespaces, known: props.knownNamespaces, tiers: made.allowed_tiers }),
     }
     emit('created')
@@ -114,12 +162,8 @@ function onClose() {
     :open="open" :title="created ? t('Your new access key') : t('New access key')" :description="created ? '' : isAdmin ? t('An access key is what a caller holds to use the gateway.') : t('An access key for you, inside your grant.')" @close="onClose"
   >
     <div v-if="created" class="reveal">
-      <p class="notice" role="status">{{ t('Copy it now. The gateway keeps no copy it can show again. When you close this panel, the access key is gone from the page.') }}</p>
-      <div class="secret-box">
-        <span class="muted">{{ t('Access key') }}</span>
-        <span class="mono" data-testid="new-token">{{ created.token }}</span>
-        <div><GwCopy :text="created.token" :label="t('Copy access key')" /></div>
-      </div>
+      <GwKeyReveal :token="created.token" :title="created.label" :expires-at="created.expiresAt" :one-app="created.oneApp" />
+      <p v-if="isAdmin"><RouterLink class="card-link" :to="madeLimitLink">{{ t('Set a spending limit for this key') }}</RouterLink></p>
       <div>
         <p class="muted example-label">{{ t('Try it. This call runs as pasted.') }}</p>
         <pre class="code-block" tabindex="0" :aria-label="t('A curl call that uses the new access key')">{{ created.example }}</pre>
@@ -136,65 +180,64 @@ function onClose() {
       <template v-if="isAdmin">
         <div class="segmented" role="group" :aria-label="t('Who the access key is for')">
           <button type="button" :aria-pressed="form.actorType === 'human'" @click="onActor('human')">{{ t('A person') }}</button>
-          <button type="button" :aria-pressed="form.actorType === 'agent'" @click="onActor('agent')">{{ t('An agent') }}</button>
+          <button type="button" :aria-pressed="form.actorType === 'agent'" @click="onActor('agent')">{{ t('An automated app') }}</button>
         </div>
         <GwField v-if="form.actorType === 'human'" v-slot="{ id }" :label="t('Person')" :hint="t('The calls are logged under this person.')" :error="errors.actorId">
           <GwSelect :id="id" v-model="form.actorId" :options="personOptions" :placeholder="t('Choose a person')" />
         </GwField>
         <template v-else>
-          <GwField v-slot="{ id, describedBy }" :label="t('Agent name')" :hint="t('A short name such as invoice-reader. Calls are logged under it.')" :error="errors.actorId">
+          <GwField v-slot="{ id, describedBy }" :label="t('Automated app name')" :hint="t('A short name such as invoice-reader. Calls are logged under it.')" :error="errors.actorId">
             <input :id="id" v-model="form.actorId" class="input" autocomplete="off" maxlength="200" :aria-describedby="describedBy">
           </GwField>
-          <GwField v-slot="{ id }" :label="t('Owner')" :hint="t('The person who answers for this agent.')" :error="errors.ownerId">
-            <GwSelect :id="id" :model-value="form.ownerId" :options="personOptions" :placeholder="t('Choose the owner')" @update:model-value="(v: string) => (form.ownerId = v)" />
+          <GwField v-slot="{ id }" :label="t('Owner')" :hint="t('The person who answers for this automated app.')" :error="errors.ownerId">
+            <GwSelect :id="id" :model-value="form.ownerId" :options="personOptions" :placeholder="t('Choose the owner')" @update:model-value="onOwner" />
           </GwField>
         </template>
       </template>
 
-      <GwField v-slot="{ id, describedBy }" :label="t('Label')" :hint="t('Tells this access key from the others, such as laptop or nightly job.')" :error="errors.label">
-        <input :id="id" v-model="form.label" class="input" autocomplete="off" maxlength="200" :aria-describedby="describedBy">
-      </GwField>
-
-      <GwField v-slot="{ id, describedBy }" :label="t('Apps')" :hint="t('Separate with commas. billing.* allows billing and everything under it.')" :error="errors.namespaces ?? (apiField === 'namespaces' ? apiError : null)">
-        <input :id="id" v-model="form.namespaces" class="input" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" placeholder="billing.*, support.chat">
-        <div v-if="suggestions.length" class="chips">
-          <button v-for="n in suggestions.slice(0, 8)" :key="n" type="button" class="chip" @click="onAddNamespace(n)">{{ n }}</button>
-        </div>
-      </GwField>
-
       <fieldset class="fieldset">
-        <legend>{{ t('Model choices') }}</legend>
-        <div class="check-grid">
-          <label v-for="tier in tierChoices" :key="tier">
-            <input type="checkbox" :checked="form.tiers.includes(tier)" @change="onTier(tier, $event)">
-            <span>{{ tierName(tier) }}<span v-if="tierNote(tier)" class="tier-hint"> · {{ tierNote(tier) }}</span></span>
-          </label>
+        <legend>{{ t('Apps') }}</legend>
+        <div class="chips app-chips">
+          <button v-for="n in appChips" :key="n" type="button" class="chip" :aria-pressed="chosenApps.includes(n)" @click="onChip(n)">{{ chipText(n) }}</button>
         </div>
-        <p v-if="errors.tiers" class="form-error" role="alert">{{ errors.tiers }}</p>
-        <p v-else-if="apiField === 'tiers' && apiError" class="form-error" role="alert">{{ apiError.message }} <span class="fix">{{ apiError.fix }}</span></p>
-        <p v-else class="muted hint-line">{{ ctx.grantTiers ? t('Choose from the model choices your grant allows.') : t('None chosen means every model choice.') }}</p>
+        <p v-if="errors.namespaces" class="form-error" role="alert">{{ errors.namespaces }}</p>
+        <p v-else-if="apiField === 'namespaces' && apiError" class="form-error" role="alert">{{ apiError.message }} <span class="fix">{{ apiError.fix }}</span></p>
       </fieldset>
 
-      <GwField v-slot="{ id, describedBy }" :label="t('Models (optional)')" :hint="t('Only let this access key use certain models. Leave it empty to allow any model its model choice allows.')" >
-        <input :id="id" v-model="form.models" class="input" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" placeholder="openai/gpt-4.1-mini">
-      </GwField>
+      <details class="more" :open="moreOpen">
+        <summary>{{ t('More limits') }}</summary>
+        <div class="panel-form">
+          <GwField v-slot="{ id, describedBy }" :label="t('Label (optional)')" :hint="t('Tells this access key from the others, such as laptop or nightly job. Empty uses the name of who it is for.')" :error="errors.label">
+            <input :id="id" v-model="form.label" class="input" autocomplete="off" maxlength="200" :aria-describedby="describedBy">
+          </GwField>
 
-      <div class="field-pair">
-        <GwField v-slot="{ id, describedBy }" :label="t('Daily spending limit, US dollars')" :hint="t('Empty means no spending limit.')" :error="errors.dailyCap">
-          <input :id="id" v-model="form.dailyCap" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
-        </GwField>
-        <GwField v-slot="{ id, describedBy }" :label="t('Monthly spending limit, US dollars')" :hint="t('Empty means no spending limit.')" :error="errors.monthlyCap">
-          <input :id="id" v-model="form.monthlyCap" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy">
-        </GwField>
-      </div>
-      <p class="muted hint-line">
-        <RouterLink v-if="isAdmin" class="card-link" to="/alerts">{{ t('Spending limits by caller, app or owner also live on the Alerts page.') }}</RouterLink>
-        <template v-else>{{ t('Spending limits by caller, app or owner also live on the Alerts page.') }}</template>
-      </p>
+          <GwField v-slot="{ id, describedBy }" :label="t('Apps by pattern')" :hint="t('Separate with commas. billing.* allows billing and everything under it.')">
+            <input :id="id" v-model="form.namespaces" class="input mono-input" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" placeholder="billing.*, support.chat">
+          </GwField>
 
-      <GwField v-slot="{ id }" :label="t('Expires')" :error="apiField === 'expiry' ? apiError : null">
-        <GwSelect :id="id" v-model="form.expiry" :options="expiry" />
-      </GwField>
+          <fieldset class="fieldset">
+            <legend>{{ t('Model choices') }}</legend>
+            <div class="check-grid">
+              <label v-for="tier in tierChoices" :key="tier">
+                <input type="checkbox" :checked="form.tiers.includes(tier)" @change="onTier(tier, $event)">
+                <span>{{ tierName(tier) }}<span v-if="tierNote(tier)" class="tier-hint"> · {{ tierNote(tier) }}</span></span>
+              </label>
+            </div>
+            <p v-if="errors.tiers" class="form-error" role="alert">{{ errors.tiers }}</p>
+            <p v-else-if="apiField === 'tiers' && apiError" class="form-error" role="alert">{{ apiError.message }} <span class="fix">{{ apiError.fix }}</span></p>
+            <p v-else class="muted hint-line">{{ ctx.grantTiers ? t('Choose from the model choices your grant allows.') : t('None chosen means every model choice.') }}</p>
+          </fieldset>
+
+          <GwField v-slot="{ id }" :label="t('Expires')" :error="apiField === 'expiry' ? apiError : null">
+            <GwSelect :id="id" v-model="form.expiry" :options="expiry" />
+          </GwField>
+
+          <p class="hint-line">
+            <RouterLink v-if="isAdmin" class="card-link" :to="formLimitLink">{{ t('Set a spending limit for this key') }}</RouterLink>
+            <span v-else class="muted">{{ t('An admin sets spending limits on the Alerts page.') }}</span>
+          </p>
+        </div>
+      </details>
 
       <p v-if="apiError && !apiField" class="form-error" role="alert">{{ apiError.message }} <span class="fix">{{ apiError.fix }}</span></p>
     </form>
@@ -203,3 +246,11 @@ function onClose() {
     </template>
   </GwPanel>
 </template>
+
+<style scoped>
+.app-chips { margin-top: 0; }
+.chip[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); font-weight: 600; }
+.more summary { cursor: pointer; color: var(--muted); }
+.more[open] summary { margin-bottom: 16px; }
+.mono-input { font-family: var(--font-mono); }
+</style>

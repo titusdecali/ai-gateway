@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, ApiError } from '../api'
+import { api, ApiError, type GatewayToken, type Namespace, type Page } from '../api'
 import {
-  alertSentence, breachText, eventLogsQuery, eventScopeText, limitText,
+  alertSentence, eventLogsQuery, eventScopeText, limitText, ruleAutoName, usagePercent, usageText,
   type AlertEvent, type AlertKind, type AlertRule, type Metric, type ScopeType, type TimeWindow, type UnusualSettings,
 } from '../alert-text'
 import GwButton from '../components/GwButton.vue'
@@ -17,12 +17,15 @@ import { t } from '../i18n'
 import { actorName, loadPeople, type Person } from '../reports'
 import { session } from '../session'
 import { toast } from '../toast'
+import { onShow } from '../use-load'
 import './config-pages.css'
 
 // Alerts. The screen's question: "What will email us, and what did?"
 // Three tabs, kept in the URL (?tab=): the alert rules and caps in one table, the unusual-usage
 // check, and the history of alert events with whether each email went out. The open rule is in the
-// URL too (?rule=<id> or ?rule=new), so a link opens the same panel.
+// URL too (?rule=<id> or ?rule=new), so a link opens the same panel. A new rule's link may say what
+// to fill in: ?rule=new&kind=cap&actor=<caller> or &namespace=<app> (the Access page uses these).
+// Spending limits set on access keys (the older kind) are listed read-only under the rules.
 //
 // The rule panel writes the rule as one sentence while it is filled in (alert-text.ts). A cap's
 // sentence says that calls are blocked when it is reached.
@@ -73,30 +76,35 @@ function scopeName(type: Exclude<ScopeType, 'all'>, value: string): string {
 // `message` is the whole English sentence, so Korean has one key for each.
 const asError = (e: unknown, message: string) => (e instanceof ApiError ? e : new ApiError(0, 'unknown', t(message), t('Try again.')))
 
-async function loadRules() {
-  rulesLoading.value = true
-  rulesError.value = null
+/** `quiet` is the background refresh: no loading state, and a failure keeps what is on screen. */
+async function loadRules(quiet = false) {
+  if (!quiet) {
+    rulesLoading.value = true
+    rulesError.value = null
+  }
   try {
     rules.value = (await api<{ rules: AlertRule[] }>('/alert-rules')).rules
+    rulesError.value = null
   } catch (e) {
-    rulesError.value = asError(e, 'The alerts did not load.')
+    if (!quiet) rulesError.value = asError(e, 'The alerts did not load.')
   } finally {
     rulesLoading.value = false
   }
 }
 
-async function loadEvents(more = false) {
+async function loadEvents(more = false, quiet = false) {
   if (more) eventsMore.value = true
-  else eventsLoading.value = true
-  eventsError.value = null
+  else if (!quiet) eventsLoading.value = true
+  if (!quiet) eventsError.value = null
   try {
     const page = await api<{ events: AlertEvent[]; nextCursor: string | null }>('/alert-events', {
       query: { limit: HISTORY_PAGE, cursor: more ? eventsCursor.value : null },
     })
     events.value = more ? [...events.value, ...page.events] : page.events
     eventsCursor.value = page.nextCursor
+    eventsError.value = null
   } catch (e) {
-    eventsError.value = asError(e, 'The alert history did not load.')
+    if (!quiet) eventsError.value = asError(e, 'The alert history did not load.')
   } finally {
     eventsLoading.value = false
     eventsMore.value = false
@@ -134,14 +142,59 @@ async function loadEmail() {
   }
 }
 
-onMounted(() => {
+// Spending limits set on an access key's own form. They block calls but never email, and they are
+// not moved into rules, so the page lists them as they are. A viewer may not read access keys.
+const keyLimits = ref<GatewayToken[]>([])
+async function loadKeyLimits() {
+  if (session.state?.user?.role === 'viewer') return
+  try {
+    const now = Date.now()
+    const page = await api<Page<GatewayToken>>('/tokens', { query: { limit: 200 } })
+    keyLimits.value = page.items.filter((k) => (k.daily_cap_usd !== null || k.monthly_cap_usd !== null)
+      && k.revoked_at === null && (k.expires_at === null || k.expires_at > now))
+  } catch { /* the rules above still show; this list only adds to them */ }
+}
+
+// The apps, oldest name first, so a new spending limit can start on the first one.
+const apps = ref<string[]>([])
+async function loadApps() {
+  if (!isAdmin.value) return
+  try {
+    apps.value = (await api<Page<Namespace>>('/namespaces', { query: { limit: 200 } })).items.map((n) => n.name)
+  } catch { /* the app is typed by name instead */ }
+}
+
+// Who may change a rule, for a viewer who opens one from an alert email.
+const admins = ref<{ name: string; email: string }[]>([])
+async function loadAdmins() {
+  if (isAdmin.value) return
+  try {
+    admins.value = (await api<{ admins?: { name: string; email: string }[] }>('/me')).admins ?? []
+  } catch { /* the sentence then names no one */ }
+}
+
+function loadAll() {
   void loadEmail()
   void loadRules()
   void loadEvents()
   void loadUnusual()
   void loadSuggestions()
+  void loadKeyLimits()
+  void loadApps()
+  void loadAdmins()
   void loadPeople().then((p) => { people.value = p })
-})
+}
+// Coming back to the page refreshes the lists quietly. The open rule panel keeps what is typed in it
+// (it refills only when another rule opens), and the unusual-usage form is left alone while it has
+// unsaved changes. A second page of history stays as it is.
+function refreshAll() {
+  void loadEmail()
+  void loadRules(true)
+  if (!eventsCursor.value || events.value.length <= HISTORY_PAGE) void loadEvents(false, true)
+  if (!unusualDirty.value) void loadUnusual()
+  void loadKeyLimits()
+}
+onShow(loadAll, refreshAll)
 
 // ---- title row
 const ruleById = computed(() => new Map(rules.value.map((r) => [r.id, r])))
@@ -154,10 +207,17 @@ const finding = computed(() => {
   const on = rules.value.length === 0
     ? t('No alerts or spending limits yet')
     : t('{alerts} and {caps} on', { alerts: plural(alerts, 'alert'), caps: plural(caps, 'spending limit') })
+  if (!eventsLoading.value && !eventsError.value && events.value.length === 0) return t('{on}. Nothing has fired yet.', { on })
+  return t('{on}.', { on })
+})
+/** The latest alert, in the subtitle, as a link to the History tab. The full list is on that tab. */
+const lastAlert = computed(() => {
   const last = events.value[0]
-  if (!last) return t('{on}. Nothing has fired yet.', { on })
-  if (!last.emailed) return t('{on}. The last alert, {time}, was not emailed, because {reason}.', { on, time: shortTime(last.time), reason: last.emailError ?? t('no reason recorded') })
-  return t('{on}. The last alert email went out {time}.', { on, time: shortTime(last.time) })
+  if (rulesLoading.value || !last) return null
+  const name = ruleName(last)
+  const time = shortTime(last.time)
+  if (last.emailed) return t('The last alert was {name}, {time}. It was emailed.', { name, time })
+  return t('The last alert was {name}, {time}. It was not emailed, because {reason}.', { name, time, reason: last.emailError ?? t('no reason recorded') })
 })
 
 function onTab(id: Tab) {
@@ -175,10 +235,25 @@ function onTabKey(e: KeyboardEvent) {
 }
 
 // ---- rules table
+/** The limit cell's words: how far into the limit it is when the gateway says, else the limit itself. */
+function limitCell(r: AlertRule): string {
+  return usageText(r) ?? limitText(r.metric, r.threshold, r.window)
+}
+/** The meter's fill, capped at a full bar; null draws no meter. */
+function meterWidth(r: AlertRule): string | null {
+  const pct = usagePercent(r)
+  return pct === null ? null : `${Math.min(pct, 100)}%`
+}
+// The meter turns orange from here, so a limit that is nearly reached stands out before it blocks.
+const METER_WARN_PCT = 80
+function meterOver(r: AlertRule): boolean {
+  return (usagePercent(r) ?? 0) >= METER_WARN_PCT
+}
+
 const columns = computed<GwColumn<AlertRule>[]>(() => [
-  { key: 'name', label: t('Name'), phone: 'main', width: '52%' },
+  { key: 'name', label: t('Name'), phone: 'main', width: '48%' },
   { key: 'kind', label: t('Kind'), format: (r) => (r.kind === 'cap' ? t('Spending limit') : t('Alert')) },
-  { key: 'threshold', label: t('Limit'), numeric: true, format: (r) => limitText(r.metric, r.threshold, r.window) },
+  { key: 'threshold', label: t('Limit'), numeric: true, format: limitCell },
   { key: 'enabled', label: t('Status'), format: (r) => (r.enabled ? t('On') : t('Off')) },
 ])
 // A non-admin gets no "add one" invitation, since they cannot add one.
@@ -186,9 +261,26 @@ const rulesEmptyText = computed(() => (isAdmin.value
   ? t('No alerts or spending limits yet. Add one to get an email when spend or calls pass an amount.')
   : t('No alerts or spending limits yet.')))
 
+const emailOff = computed(() => emailWorks.value === false)
+/** A rule's sentence in the list. With email off, the "and email ..." part is left out. */
+function rowSentence(r: AlertRule): string {
+  return alertSentence(r, scopeName, emailOff.value)
+}
+
 /** The phone's second line: the limit first, then kind and status, with no labels. */
 function ruleSub(r: AlertRule): string[] {
-  return [limitText(r.metric, r.threshold, r.window), r.kind === 'cap' ? t('Spending limit') : t('Alert'), r.enabled ? t('On') : t('Off')]
+  return [limitCell(r), r.kind === 'cap' ? t('Spending limit') : t('Alert'), r.enabled ? t('On') : t('Off')]
+}
+
+/** A key's own limits as one line: "$5.00 a day, $50.00 a month". */
+function keyLimitText(k: GatewayToken): string {
+  return [
+    k.daily_cap_usd !== null ? t('{amount} a day', { amount: money(k.daily_cap_usd) }) : '',
+    k.monthly_cap_usd !== null ? t('{amount} a month', { amount: money(k.monthly_cap_usd) }) : '',
+  ].filter(Boolean).join(', ')
+}
+function keyCapLink(k: GatewayToken) {
+  return { query: { rule: 'new', kind: 'cap', actor: k.actor_id } }
 }
 
 /** "billing is on": one sentence for each state, for the toast and the switch label. */
@@ -217,7 +309,7 @@ interface AlertForm {
   metric: Metric; window: TimeWindow; threshold: string; recipients: string; notifyOwner: boolean; enabled: boolean
 }
 const blankForm = (): AlertForm => ({
-  name: '', kind: 'alert', scopeType: 'actor', each: true, scopeValue: '', metric: 'spend', window: 'day',
+  name: '', kind: 'alert', scopeType: 'all', each: false, scopeValue: '', metric: 'spend', window: 'day',
   threshold: '', recipients: '', notifyOwner: false, enabled: true,
 })
 const form = reactive<AlertForm>(blankForm())
@@ -228,14 +320,32 @@ const deleting = ref(false)
 
 const openId = computed(() => (typeof route.query.rule === 'string' ? route.query.rule : null))
 const editing = computed(() => (openId.value && openId.value !== 'new' ? ruleById.value.get(openId.value) ?? null : null))
-// Non-admins never get the edit panel, even from an old link with ?rule= in it.
-const panelOpen = computed(() => isAdmin.value && (openId.value === 'new' || editing.value !== null))
+// Only an admin gets the form. Anyone else who opens a rule (from an alert email, say) reads it and
+// sees who can change it; a new-rule link does nothing for them.
+const panelOpen = computed(() => (isAdmin.value && openId.value === 'new') || editing.value !== null)
+const readOnly = computed(() => !isAdmin.value)
+const adminsText = computed(() => admins.value.map((a) => (a.name ? `${a.name} (${a.email})` : a.email)).join(', '))
+
+const queryText = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] as string) : '')
+/** A new rule's starting point: the kind and caller or app from the link, the signed-in admin's email. */
+function newForm(): Partial<AlertForm> {
+  const kind: AlertKind = route.query.kind === 'cap' ? 'cap' : 'alert'
+  const out: Partial<AlertForm> = { kind, recipients: session.state?.user?.email ?? '' }
+  const actor = queryText('actor')
+  const app = queryText('namespace')
+  if (actor) Object.assign(out, { scopeType: 'actor', each: false, scopeValue: actor })
+  else if (app) Object.assign(out, { scopeType: 'namespace', each: false, scopeValue: app })
+  // A spending limit starts on the first app; a plain alert watches the whole gateway.
+  else if (kind === 'cap') Object.assign(out, { scopeType: 'namespace', each: false, scopeValue: apps.value[0] ?? '' })
+  return out
+}
 
 function fillForm() {
   Object.assign(form, blankForm())
   formError.value = null
   confirmDelete.value = false
   const r = editing.value
+  if (openId.value === 'new') Object.assign(form, newForm())
   if (!r) return
   Object.assign(form, {
     name: r.name, kind: r.kind, scopeType: r.scopeType, each: r.scopeValue === '*', scopeValue: r.scopeValue === '*' ? '' : (r.scopeValue ?? ''),
@@ -243,22 +353,31 @@ function fillForm() {
   })
 }
 // Refill only when another rule opens, so a late list load never wipes what is being typed.
-watch([openId, () => editing.value?.id], fillForm, { immediate: true })
+watch([openId, () => editing.value?.id, () => route.query.kind], fillForm, { immediate: true })
+// The app list can arrive after a new spending limit opened: fill the first app in if the field is still empty.
+watch(apps, (list) => {
+  if (openId.value === 'new' && form.kind === 'cap' && form.scopeType === 'namespace' && !form.each && form.scopeValue === '' && !queryText('actor')) form.scopeValue = list[0] ?? ''
+})
 
-function openPanel(id: string) {
-  void router.replace({ query: { ...route.query, tab: undefined, rule: id } })
+function openPanel(id: string, extra: Record<string, string> = {}) {
+  void router.replace({ query: { ...route.query, tab: undefined, rule: id, kind: undefined, actor: undefined, namespace: undefined, ...extra } })
 }
-function onNew() { openPanel('new') }
+function onNewCap() { openPanel('new', { kind: 'cap' }) }
+function onNewAlert() { openPanel('new', { kind: 'alert' }) }
 function onSelect(r: AlertRule) { openPanel(r.id) }
 function onClosePanel() {
-  void router.replace({ query: { ...route.query, rule: undefined } })
+  void router.replace({ query: { ...route.query, rule: undefined, kind: undefined, actor: undefined, namespace: undefined } })
 }
+const panelTitle = computed(() => {
+  if (editing.value) return readOnly.value ? editing.value.name : (editing.value.kind === 'cap' ? t('Edit spending limit') : t('Edit alert'))
+  return form.kind === 'cap' ? t('New spending limit') : t('New alert')
+})
 
 const scopeOptions = computed<GwOption[]>(() => [
   { value: 'all', label: t('The whole gateway') },
   { value: 'namespace', label: t('App') },
   { value: 'actor', label: t('Caller'), hint: t("A person or an app's access key.") },
-  { value: 'owner', label: t('Owner'), hint: t('the agents a person owns') },
+  { value: 'owner', label: t('Owner'), hint: t('the automated apps a person owns') },
   { value: 'provider', label: t('Provider') },
   { value: 'model', label: t('Model') },
 ])
@@ -299,8 +418,11 @@ const sentence = computed(() => alertSentence({
   kind: form.kind, scopeType: form.scopeType, scopeValue: scopeValueOut.value, metric: form.metric, window: form.window,
   threshold: thresholdNumber.value, recipients: recipientList.value, notifyOwner: form.notifyOwner && ownerScope.value,
 }, scopeName))
+/** The name a rule saved without one gets, shown in grey in the empty Name field. */
+const autoName = computed(() => ruleAutoName({
+  scopeType: form.scopeType, scopeValue: scopeValueOut.value, metric: form.metric, window: form.window, threshold: thresholdNumber.value,
+}, scopeName))
 
-function setKind(k: AlertKind) { form.kind = k }
 function setMetric(m: Metric) { form.metric = m }
 function setWindow(w: TimeWindow) { form.window = w }
 function setEach(each: boolean) { form.each = each }
@@ -312,7 +434,6 @@ function setScope(v: string) {
 /** What is still missing, named, so a save can say what to fill in. */
 function missing(): string[] {
   const out: string[] = []
-  if (form.name.trim() === '') out.push(t('a name'))
   if (scopeKey.value && !form.each && form.scopeValue.trim() === '') out.push(t(NAME_MISSING_TEXT[scopeKey.value]))
   if (thresholdNumber.value === null) out.push(form.metric === 'spend' ? t('the amount') : t('the number of calls'))
   if (recipientList.value.length === 0 && !(form.notifyOwner && ownerScope.value)) out.push(t('at least one email address'))
@@ -325,7 +446,7 @@ async function onSave() {
   if (gaps.length) { formError.value = t('Add {list}.', { list: gaps.join(', ') }); return }
   if (recipientList.value.length > MAX_RECIPIENTS) { formError.value = t('A rule can email at most {max} addresses.', { max: MAX_RECIPIENTS }); return }
   const body = {
-    name: form.name.trim(), kind: form.kind, scopeType: form.scopeType, scopeValue: scopeValueOut.value,
+    name: form.name.trim() || autoName.value, kind: form.kind, scopeType: form.scopeType, scopeValue: scopeValueOut.value,
     metric: form.metric, window: form.window, threshold: thresholdNumber.value!, recipients: recipientList.value,
     notifyOwner: form.notifyOwner && ownerScope.value, enabled: form.enabled,
   }
@@ -373,6 +494,10 @@ function resetUnusualForm() {
   uForm.multiplier = String(u.multiplier)
   uForm.floor = String(u.floorUsd)
 }
+const unusualDirty = computed(() => {
+  const u = unusual.value
+  return !!u && (uForm.enabled !== u.enabled || uForm.multiplier !== String(u.multiplier) || uForm.floor !== String(u.floorUsd))
+})
 const uMultiplier = computed(() => { const n = Number(uForm.multiplier); return uForm.multiplier.trim() !== '' && Number.isFinite(n) ? n : null })
 const uFloor = computed(() => { const n = Number(uForm.floor.replace(/[$,\s]/g, '')); return uForm.floor.trim() !== '' && Number.isFinite(n) ? n : null })
 const uSentence = computed(() => {
@@ -406,7 +531,6 @@ async function onSaveUnusual() {
 
 // ---- history
 const EVENT_TEXT: Record<AlertEvent['kind'], string> = { breach: 'Passed', recovery: 'Cleared', unusual: 'Unusual' }
-const EVENT_LOWER_TEXT: Record<AlertEvent['kind'], string> = { breach: 'passed', recovery: 'cleared', unusual: 'unusual' }
 const historyColumns = computed<GwColumn<AlertEvent>[]>(() => [
   { key: 'time', label: t('Time'), format: (e) => shortTime(e.time), width: '120px' },
   { key: 'ruleId', label: t('Rule and scope'), phone: 'main' },
@@ -441,24 +565,12 @@ function valueText(e: AlertEvent, n: number): string {
   if (metric === 'calls') return count(n)
   return Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : DASH
 }
-function recentText(e: AlertEvent): string {
-  // A breach with its rule still around gets the fuller sentence (what happens next, and whether
-  // calls are blocked). A deleted rule has no metric, window or kind to build that from.
-  const rule = ruleOf(e)
-  if (e.kind === 'breach' && rule) return breachText(e, rule, scopeName)
-  return t('{scope} · {event} at {value}, limit {limit}', {
-    scope: eventScopeText(e.scope, scopeName), event: t(EVENT_LOWER_TEXT[e.kind]), value: valueText(e, e.value), limit: valueText(e, e.threshold),
-  })
-}
 function limitOf(e: AlertEvent): string {
   return t('limit {value}', { value: valueText(e, e.threshold) })
 }
 function logsLink(e: AlertEvent) {
   return { path: '/logs', query: eventLogsQuery(e, ruleOf(e)?.window ?? null) }
 }
-// The last few events, for the Rules tab. The full list is the History tab.
-const RECENT_COUNT = 4
-const recent = computed(() => events.value.slice(0, RECENT_COUNT))
 function onMoreEvents() { void loadEvents(true) }
 function onRetryRules() { void loadRules() }
 function onRetryEvents() { void loadEvents() }
@@ -470,17 +582,20 @@ function onRetryUnusual() { void loadUnusual() }
     <div class="cfg">
       <header class="title-row">
         <div>
-          <h1>{{ t('Alerts') }}</h1>
+          <h1>{{ t('Alerts and limits') }}</h1>
           <p class="sub">
             {{ finding }}
+            <template v-if="lastAlert">{{ ' ' }}<button type="button" class="link-text" @click="onTab('history')">{{ lastAlert }}</button></template>
             <template v-if="!isAdmin">{{ ' ' }}{{ t('Only an admin can change these.') }}</template>
-            <RouterLink v-if="emailWorks === false" class="card-link" to="/settings">{{ t('Set up email') }}</RouterLink>
           </p>
         </div>
-        <GwButton v-if="isAdmin" variant="primary" @click="onNew">{{ t('New alert or limit') }}</GwButton>
+        <div v-if="isAdmin" class="title-actions">
+          <GwButton variant="outline" @click="onNewAlert">{{ t('New alert') }}</GwButton>
+          <GwButton variant="primary" @click="onNewCap">{{ t('New spending limit') }}</GwButton>
+        </div>
       </header>
 
-      <div class="tabs" role="tablist" :aria-label="t('Alerts')" @keydown="onTabKey">
+      <div class="tabs" role="tablist" :aria-label="t('Alerts and limits')" @keydown="onTabKey">
         <button
           v-for="item in tabs" :id="`tab-${item.id}`" :key="item.id" type="button" role="tab"
           :aria-selected="tab === item.id" :aria-controls="`pane-${item.id}`" :tabindex="tab === item.id ? 0 : -1" @click="onTab(item.id)"
@@ -491,72 +606,70 @@ function onRetryUnusual() { void loadUnusual() }
 
       <!-- Rules -->
       <section v-if="tab === 'rules'" id="pane-rules" role="tabpanel" aria-labelledby="tab-rules" class="pane">
-        <div class="panel table-panel">
-          <GwTable
-            :columns="columns" :rows="rules" :loading="rulesLoading" :error="rulesError" :loading-rows="4"
-            :caption="t('Alerts and spending limits')" :empty-text="rulesEmptyText"
-            :phone-sub="ruleSub" :selectable="isAdmin" :selected-key="openId" @select="onSelect" @retry="onRetryRules"
-          >
-            <template #cell-name="{ row }">
-              <span class="rule-name">{{ row.name }}</span>
-              <span class="sub sentence-sub">{{ alertSentence(row, scopeName) }}</span>
-            </template>
-            <template #cell-kind="{ row }">
-              <span class="pill">{{ row.kind === 'cap' ? t('Spending limit') : t('Alert') }}</span>
-            </template>
-            <template #cell-threshold="{ row }">
-              <span class="nowrap">{{ limitText(row.metric, row.threshold, row.window) }}</span>
-            </template>
-            <template #cell-enabled="{ row }">
+        <p v-if="emailOff" class="callout" role="status">
+          <span>{{ t('Alert emails are off. These rules work, but email no one.') }}</span>
+          <RouterLink v-if="isAdmin" class="card-link" to="/settings">{{ t('Set up email') }}</RouterLink>
+        </p>
+        <GwTable
+          :columns="columns" :rows="rules" :loading="rulesLoading" :error="rulesError" :loading-rows="4"
+          :caption="t('Alerts and spending limits')" :empty-text="rulesEmptyText"
+          :phone-sub="ruleSub" selectable :selected-key="openId" @select="onSelect" @retry="onRetryRules"
+        >
+          <template #cell-name="{ row }">
+            <span class="rule-name">{{ row.name }}</span>
+            <span class="sub sentence-sub">{{ rowSentence(row) }}</span>
+          </template>
+          <template #cell-kind="{ row }">
+            <span class="muted">{{ row.kind === 'cap' ? t('Spending limit') : t('Alert') }}</span>
+          </template>
+          <template #cell-threshold="{ row }">
+            <span class="limit-cell">
+              <span class="nowrap">{{ limitCell(row) }}</span>
+              <span v-if="meterWidth(row) !== null" class="meter" :class="{ over: meterOver(row) }" aria-hidden="true"><span :style="{ width: meterWidth(row) ?? '0%' }" /></span>
+            </span>
+          </template>
+          <template #cell-enabled="{ row }">
+            <span class="status-cell">
               <input
                 v-if="isAdmin"
                 type="checkbox" role="switch" class="switch" :checked="row.enabled" :disabled="toggling === row.id"
                 :aria-label="ruleStateText(row.name, row.enabled)" @click.stop="onToggle(row)" @keydown.stop
               />
               <span v-else>{{ row.enabled ? t('On') : t('Off') }}</span>
-            </template>
-            <template v-if="isAdmin" #empty>
-              <GwButton variant="outline" @click="onNew">{{ t('New alert or limit') }}</GwButton>
-            </template>
-          </GwTable>
-        </div>
-        <div class="below">
-          <section class="panel recent" aria-labelledby="recent-title">
-            <header>
-              <h2 id="recent-title">{{ t('Last alerts') }}</h2>
-              <button type="button" class="card-link" @click="onTab('history')">{{ t('All history') }}</button>
-            </header>
-            <ul v-if="eventsLoading" class="rows" aria-busy="true">
-              <li v-for="i in 3" :key="i" class="row"><span class="skeleton line" /></li>
-            </ul>
-            <div v-else-if="eventsError" class="block-error inline" role="alert">
-              <p><span class="err-dot" aria-hidden="true" />{{ eventsError.message }}</p>
-              <button type="button" class="card-link" @click="onRetryEvents">{{ t('Retry') }}</button>
-            </div>
-            <p v-else-if="events.length === 0" class="empty">{{ t('Nothing has fired yet. Alerts, spending limits and unusual usage show here when they do.') }}</p>
-            <ul v-else class="rows">
-              <li v-for="e in recent" :key="e.id" class="row recent-row">
-                <span class="recent-main">
-                  <span class="rule-name">{{ ruleName(e) }}</span>
-                  <span class="sub">{{ recentText(e) }}</span>
-                </span>
-                <span class="recent-side">
-                  <span class="num">{{ shortTime(e.time) }}</span>
-                  <span class="sub">{{ e.emailed ? t('Emailed') : t('Not emailed') }}</span>
-                </span>
-              </li>
-            </ul>
-          </section>
-          <aside class="explain" aria-labelledby="count-title">
-            <h2 id="count-title">{{ t('How limits count') }}</h2>
-            <ul>
-              <li>{{ t('Spend is counted from recorded calls. A day runs from 00:00 to 24:00 UTC.') }}</li>
-              <li>{{ t('Calls already running when a spending limit is reached still finish, so spend can pass a spending limit by their cost.') }}</li>
-              <li>{{ t('A failed try that a provider may have billed is not counted.') }}</li>
-              <li>{{ t('Each app or caller gets at most one email an hour.') }}</li>
-            </ul>
-          </aside>
-        </div>
+              <span v-if="emailOff" class="pill warn">{{ t('Email off') }}</span>
+            </span>
+          </template>
+          <template v-if="isAdmin" #empty>
+            <GwButton variant="outline" @click="onNewCap">{{ t('New spending limit') }}</GwButton>
+          </template>
+        </GwTable>
+
+        <section v-if="keyLimits.length" class="key-limits" aria-labelledby="key-limits-title">
+          <h2 id="key-limits-title">{{ t('Spending limits set on access keys') }}</h2>
+          <p class="muted">{{ t('These block calls but send no email. They keep working as they are. Change them on the Access page.') }}</p>
+          <ul class="rows">
+            <li v-for="k in keyLimits" :key="k.id" class="row key-row">
+              <span class="key-main">
+                <span class="rule-name">{{ k.label }}</span>
+                <span class="sub">{{ keyLimitText(k) }}</span>
+              </span>
+              <span class="key-side">
+                <span class="pill">{{ t('No email') }}</span>
+                <RouterLink v-if="isAdmin" class="card-link" :to="keyCapLink(k)">{{ t('Add one that emails') }}</RouterLink>
+              </span>
+            </li>
+          </ul>
+        </section>
+
+        <aside class="explain rules-explain" aria-labelledby="count-title">
+          <h2 id="count-title">{{ t('How limits count') }}</h2>
+          <ul>
+            <li>{{ t('Spend is counted from recorded calls. A day runs from 00:00 to 24:00 UTC.') }}</li>
+            <li>{{ t('Calls already running when a spending limit is reached still finish, so spend can pass a spending limit by their cost.') }}</li>
+            <li>{{ t('A failed try that a provider may have billed is not counted.') }}</li>
+            <li>{{ t('Each app or caller gets at most one email an hour.') }}</li>
+          </ul>
+        </aside>
       </section>
 
       <!-- Unusual usage -->
@@ -602,7 +715,7 @@ function onRetryUnusual() { void loadUnusual() }
             <h2>{{ t('How it works') }}</h2>
             <ul>
               <li>{{ t('Each app and each caller is compared with its own spend in the same hour on each of the last four weeks.') }}</li>
-              <li>{{ t("The email goes to every admin, and to an agent's owner when the caller is an agent.") }}</li>
+              <li>{{ t("The email goes to every admin, and to an automated app's owner when the caller is an automated app.") }}</li>
               <li>{{ t('A new app or caller needs two weeks of its own history first, so it gets no unusual-usage alert for about two weeks.') }}</li>
               <li>{{ t('When past weeks were flat, any rise above the floor alerts.') }}</li>
             </ul>
@@ -612,7 +725,7 @@ function onRetryUnusual() { void loadUnusual() }
 
       <!-- History -->
       <section v-else id="pane-history" role="tabpanel" aria-labelledby="tab-history" class="pane">
-        <div class="panel table-panel">
+        <div>
           <GwTable
             :columns="historyColumns" :rows="events" :loading="eventsLoading" :error="eventsError" :loading-rows="6"
             :caption="t('Alert history')" :empty-text="t('No alerts have fired yet. Rules, spending limits, and unusual usage write here when they do.')"
@@ -643,31 +756,26 @@ function onRetryUnusual() { void loadUnusual() }
         </div>
       </section>
 
-      <GwPanel :open="panelOpen" :title="editing ? t('Edit alert or limit') : t('New alert or limit')" @close="onClosePanel">
-        <form id="alert-form" class="rule-form" novalidate @submit.prevent="onSave">
-          <p v-if="emailWorks === false" class="notice" role="status">
-            {{ t('Email is not set up, so this shows only on this page.') }}
+      <GwPanel :open="panelOpen" :title="panelTitle" @close="onClosePanel">
+        <div v-if="readOnly && editing" class="rule-form">
+          <p class="sentence">{{ rowSentence(editing) }}</p>
+          <div v-if="usageText(editing)" class="limit-cell wide">
+            <span>{{ usageText(editing) }}</span>
+            <span class="meter" :class="{ over: meterOver(editing) }" aria-hidden="true"><span :style="{ width: meterWidth(editing) ?? '0%' }" /></span>
+          </div>
+          <p class="muted">
+            {{ admins.length ? t('Only an admin can change this. Admins: {names}.', { names: adminsText }) : t('Only an admin can change this.') }}
+          </p>
+        </div>
+        <form v-else id="alert-form" class="rule-form" novalidate @submit.prevent="onSave">
+          <p v-if="emailOff" class="callout" role="status">
+            <span>{{ t('Email is not set up, so this shows only on this page.') }}</span>
             <RouterLink class="card-link" to="/settings">{{ t('Set up email') }}</RouterLink>
           </p>
           <p class="sentence" aria-live="polite">
             {{ sentence }}
             <span v-if="form.kind === 'cap'" class="why">{{ capWhy }}</span>
           </p>
-
-          <GwField :label="t('Name')" :hint="t('Shown in the email subject.')">
-            <template #default="{ id, describedBy }">
-              <input :id="id" v-model="form.name" class="input" maxlength="100" autocomplete="off" :aria-describedby="describedBy" />
-            </template>
-          </GwField>
-
-          <div class="field">
-            <span id="kind-label" class="label">{{ t('Kind') }}</span>
-            <div class="segmented" role="group" aria-labelledby="kind-label">
-              <button type="button" :aria-pressed="form.kind === 'alert'" @click="setKind('alert')">{{ t('Alert') }}</button>
-              <button type="button" :aria-pressed="form.kind === 'cap'" @click="setKind('cap')">{{ t('Spending limit') }}</button>
-            </div>
-            <p class="hint">{{ form.kind === 'cap' ? t('A spending limit emails and blocks calls.') : t('An alert only emails. Calls go on.') }}</p>
-          </div>
 
           <GwField :label="t('Watch')">
             <template #default="{ id, describedBy }">
@@ -726,8 +834,13 @@ function onRetryUnusual() { void loadUnusual() }
           </GwField>
           <label v-if="ownerScope" class="check">
             <input v-model="form.notifyOwner" type="checkbox" />
-            <span>{{ t('Also email the owner of the agent') }}</span>
+            <span>{{ t('Also email the owner of the automated app') }}</span>
           </label>
+          <GwField :label="t('Name')" :hint="t('Optional. Shown in the email subject.')">
+            <template #default="{ id, describedBy }">
+              <input :id="id" v-model="form.name" class="input" maxlength="100" autocomplete="off" :placeholder="autoName" :aria-describedby="describedBy" />
+            </template>
+          </GwField>
           <label v-if="editing" class="check">
             <input v-model="form.enabled" type="checkbox" />
             <span>{{ t('Rule is on') }}</span>
@@ -752,8 +865,11 @@ function onRetryUnusual() { void loadUnusual() }
           </div>
         </form>
         <template #footer>
-          <GwButton variant="ghost" @click="onClosePanel">{{ t('Cancel') }}</GwButton>
-          <GwButton variant="primary" type="submit" form="alert-form" :busy="saving">{{ editing ? t('Save rule') : t('Add rule') }}</GwButton>
+          <GwButton v-if="readOnly" variant="outline" @click="onClosePanel">{{ t('Close') }}</GwButton>
+          <template v-else>
+            <GwButton variant="ghost" @click="onClosePanel">{{ t('Cancel') }}</GwButton>
+            <GwButton variant="primary" type="submit" form="alert-form" :busy="saving">{{ editing ? t('Save') : (form.kind === 'cap' ? t('Add spending limit') : t('Add alert')) }}</GwButton>
+          </template>
         </template>
       </GwPanel>
     </div>
@@ -762,19 +878,25 @@ function onRetryUnusual() { void loadUnusual() }
 
 <style scoped>
 .pane { display: grid; gap: var(--gap); }
-.table-panel { padding: 8px var(--card-pad); }
+.title-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.link-text { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.link-text:hover { color: var(--text); }
 .rule-name { font-weight: 500; }
 .nowrap { white-space: nowrap; }
 .sentence-sub { max-width: 64ch; font-size: 13px; line-height: 19px; }
-.below { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gap); align-items: start; }
-.recent .rows { margin-top: -8px; }
-.recent-row { justify-content: space-between; }
-.recent-main { display: grid; min-width: 0; }
-.recent-side { display: grid; flex: none; text-align: right; }
+.limit-cell { display: inline-grid; gap: 6px; justify-items: end; min-width: 132px; }
+.limit-cell .meter { width: 100%; }
+.limit-cell.wide { display: grid; justify-items: start; min-width: 0; }
+.status-cell { display: inline-flex; align-items: center; gap: 8px; }
 .sub { color: var(--muted); font-size: 13px; line-height: 19px; }
-.recent .empty { min-height: 64px; }
+.key-limits { display: grid; gap: 4px; margin-top: 8px; }
+.key-limits h2 { font-size: var(--fs-section); line-height: 24px; font-weight: 600; }
+.key-limits .rows { margin-top: 8px; }
+.key-row { justify-content: space-between; border-top: 1px solid var(--rule); }
+.key-main { display: grid; min-width: 0; }
+.key-side { display: flex; flex: none; align-items: center; gap: 12px; }
+.explain.rules-explain { max-width: 72ch; padding: 8px 0 0; }
 .block-error.inline { margin: 0; }
-.skeleton.line { width: 50%; }
 .more { display: flex; justify-content: center; padding: 12px 0 8px; }
 .not-sent { color: var(--text); }
 
@@ -798,7 +920,7 @@ function onRetryUnusual() { void loadUnusual() }
 .confirm-row { display: flex; gap: 8px; }
 
 @media (max-width: 860px) {
-  .unusual-grid, .below { grid-template-columns: minmax(0, 1fr); }
+  .unusual-grid { grid-template-columns: minmax(0, 1fr); }
   .explain { padding: 0 4px; }
   .tabs { overflow-x: auto; }
 }

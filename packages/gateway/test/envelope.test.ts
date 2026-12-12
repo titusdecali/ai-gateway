@@ -78,6 +78,10 @@ describe('parseNative', () => {
 describe('parseOpenAI', () => {
   const body = { model: 'openrouter/anthropic/claude-haiku-5.5', messages: [{ role: 'user', content: 'hi' }], max_tokens: 50, stream: true, top_p: 0.9 }
   const h = (m: Record<string, string>) => (n: string) => m[n.toLowerCase()]
+  test('takes a model choice name in the model field as the tier', () => {
+    const r = parseOpenAI({ model: 'fast-smart', messages: [{ role: 'user', content: 'hi' }] }, h({}), { namespace: 'bakery.orders' })
+    expect(r).toMatchObject({ tier: 'fast-smart', model: null, namespace: 'bakery.orders' })
+  })
   test('tier header wins over the model field', () => {
     const r = parseOpenAI(body, h({ 'x-gw-namespace': 'billing.x', 'x-gw-tier': 'smartest', 'x-gw-request-id': 'r-2', 'x-gw-purpose': 'p' }))
     expect(r).toMatchObject({ tier: 'smartest', model: null, namespace: 'billing.x', requestId: 'r-2', purpose: 'p', stream: true, maxOutputTokens: 50 })

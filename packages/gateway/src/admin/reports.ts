@@ -361,6 +361,30 @@ export async function overview(db: Db, f: ReportFilter, opts: { attemptScanCap?:
   }
 }
 
+// ---- Grouped rows, for a question asked in the dashboard's Ask drawer (insights.ts) ----
+
+export type GroupBy = 'day' | 'app' | 'caller' | 'owner' | 'model' | 'provider'
+export type GroupMetric = 'spend' | 'calls' | 'errors'
+export interface GroupRow { key: string; spend: number; calls: number; errors: number }
+
+/**
+ * Spend, calls and errors per app, caller, owner, model, provider or UTC day, largest `metric` first
+ * (days: newest first). Same rows as the Overview's top lists: rule checks are left out unless named.
+ * An owner is the agent's owner_id, or the person's own id for their own calls (as in where()).
+ */
+export async function grouped(db: Db, f: ReportFilter, by: GroupBy, metric: GroupMetric, limit: number): Promise<GroupRow[]> {
+  const key = by === 'day' ? sql<number>`(time / ${sql.lit(DAY_MS)}) * ${sql.lit(DAY_MS)}`
+    : by === 'owner' ? sql<string>`COALESCE(owner_id, actor_id)`
+      : sql.ref(({ app: 'namespace', caller: 'actor_id', model: 'model', provider: 'provider' } as const)[by])
+  const value = metric === 'spend' ? sql`spend` : metric === 'calls' ? sql`calls` : sql`errors`
+  const rows = await db.selectFrom('call_logs').where((eb) => where(eb, f)).where(key, 'is not', null)
+    .groupBy(key)
+    .select((eb) => [key.as('key'), spendSum(eb).as('spend'), callCount().as('calls'), countWhen(isError).as('errors')])
+    .$call((q) => (by === 'day' ? q.orderBy(key, 'desc') : q.orderBy(value, 'desc').orderBy(key, 'asc')))
+    .limit(limit).execute()
+  return rows.map((r) => ({ key: by === 'day' ? new Date(num(r.key)).toISOString().slice(0, 10) : String(r.key), spend: num(r.spend), calls: num(r.calls), errors: num(r.errors) }))
+}
+
 /** True when the filter matches more than `n` rows. The CSV route uses it to tell a cut export from a whole one. */
 export async function hasMoreThan(db: Db, f: ReportFilter, n: number): Promise<boolean> {
   const row = await db.selectFrom('call_logs').select('id').where((eb) => where(eb, f))

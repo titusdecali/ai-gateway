@@ -6,16 +6,27 @@ import { api, ApiError, runCall, type GatewayToken, type Namespace, type NewGate
 import GwButton from '../../components/GwButton.vue'
 import GwCopy from '../../components/GwCopy.vue'
 import GwField from '../../components/GwField.vue'
+import GwKeyReveal from '../../components/GwKeyReveal.vue'
 import { money } from '../../format'
 import { snippets, type SnippetLang } from './snippets'
+import './setup.css'
 
-// Step 4: connect the first app. One name makes two things at once: a group for the app's calls
-// (a namespace) and a key the app uses to call (a gateway token). Then one button sends a test
-// message, so the owner sees it work. The code for a developer is folded away.
-// The key value lives in this component only; it is gone when the page is left.
-const props = defineProps<{ namespaces: Namespace[]; tokens: GatewayToken[]; user: User; done: boolean }>()
-const emit = defineEmits<{ done: [] }>()
+// Step 4 of setup, and the Add app panel on Access > Apps. One name makes three things at once: an
+// app (a namespace) for its calls, an automated-app access key that only this app uses, and in setup
+// a monthly spending limit for it. The same press sends a test message, so the owner sees it work.
+// The code for a developer is folded away.
+// The key value lives in this component only; it is gone when the page or panel is left.
+const props = withDefaults(defineProps<{
+  namespaces: Namespace[]
+  tokens: GatewayToken[]
+  user: User
+  done?: boolean
+  /** 'setup' is the wizard's step (resume, spending limit, dashboard button). 'add' is the Add app panel. */
+  mode?: 'setup' | 'add'
+}>(), { done: false, mode: 'setup' })
+const emit = defineEmits<{ done: []; created: [name: string] }>()
 const router = useRouter()
+const inSetup = props.mode === 'setup'
 
 // The cheapest model that works is enough to prove the setup. The developer picks later.
 const TEST_TIER = 'cheapest'
@@ -23,13 +34,24 @@ const TEST_TIER = 'cheapest'
 function onNameFocus(e: FocusEvent) { (e.target as HTMLInputElement).select() }
 // Namespace names allow lowercase letters, digits and dashes. Longer names are cut here.
 const MAX_SLUG = 60
+// The same rule the gateway checks: 1 to 5 parts of lowercase letters, digits and dashes, joined by dots.
+const NAME = /^[a-z0-9-]+(\.[a-z0-9-]+){0,4}$/
+// A small first limit: enough for testing and light use, low enough that a runaway loop costs little.
+const DEFAULT_MONTHLY_LIMIT = '20'
 
-const appName = ref(t('My first app'))
+const appName = ref(inSetup ? t('My first app') : '')
+const shortName = ref('')
+const shortEdited = ref(false)
+const shortError = ref<string | null>(null)
+const limit = ref(inSetup ? DEFAULT_MONTHLY_LIMIT : '')
+const limitError = ref<string | null>(null)
+const limitSet = ref<number | null>(null)
+const limitApiError = ref<ApiError | null>(null)
 const creating = ref(false)
 const createError = ref<ApiError | null>(null)
 const token = ref<NewGatewayToken | null>(null)
 // A visit that resumes setup continues the app made earlier instead of making a second one.
-const resumed = props.namespaces[0]?.name ?? null
+const resumed = inSetup ? props.namespaces[0]?.name ?? null : null
 const namespace = ref<string | null>(resumed)
 // The name the owner typed lives on the first key made for the app. Without one, the short name is shown.
 const resumedName = resumed ? props.tokens.find((k) => k.allowed_namespaces.includes(resumed))?.label ?? readable(resumed) : null
@@ -42,6 +64,9 @@ const lang = ref<SnippetLang>('curl')
 const origin = typeof location === 'undefined' ? '' : location.origin
 const code = computed(() => token.value && namespace.value ? snippets(lang.value, { origin, token: token.value.token, namespace: namespace.value, tier: TEST_TIER }) : '')
 const LANGS: { id: SnippetLang; label: string }[] = [{ id: 'curl', label: 'curl' }, { id: 'ts', label: 'TypeScript' }, { id: 'py', label: 'Python' }]
+const autoShort = computed(() => freeName(slug(appName.value)))
+const short = computed(() => (shortEdited.value ? shortName.value.trim() : autoShort.value))
+const nameHint = computed(() => (inSetup ? t('Its short name is {name}. You can add more apps later.', { name: short.value }) : t('Its short name is {name}.', { name: short.value })))
 
 /** "my-first-app" becomes "My first app", for an app whose typed name was not kept. */
 function readable(short: string): string {
@@ -62,6 +87,19 @@ function freeName(base: string): string {
   for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`
 }
 
+/**
+ * The caller name for the app's automated-app key: the short name, with -2, -3... added when another
+ * access key already calls under it. Two keys with one caller name would share one row in "Who called"
+ * and one spending limit. A key made earlier for this same app only (a resumed setup) may share it.
+ */
+function freeCaller(base: string, app: string): string {
+  const taken = new Set(props.tokens
+    .filter((k) => !(k.actor_type === 'agent' && k.allowed_namespaces.length === 1 && k.allowed_namespaces[0] === app))
+    .map((k) => k.actor_id))
+  if (!taken.has(base)) return base
+  for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`
+}
+
 function requestId(): string {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
   const b = crypto.getRandomValues(new Uint8Array(16))
@@ -71,29 +109,71 @@ function requestId(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
 }
 
+function onShortInput(e: Event) {
+  shortEdited.value = true
+  shortName.value = (e.target as HTMLInputElement).value
+}
+
+/** The typed monthly limit in US dollars, null for none, or an error shown under the field. */
+function readLimit(): { value: number | null; error?: string } {
+  const s = limit.value.trim().replace(/^\$/, '')
+  if (s === '') return { value: null }
+  if (!/^\d+(\.\d+)?$/.test(s) || Number(s) <= 0) return { value: null, error: t('Use an amount in US dollars above 0, such as 20. Leave it empty for no limit.') }
+  return { value: Number(s) }
+}
+
 async function onCreate() {
   createError.value = null
+  shortError.value = null
+  limitError.value = null
   const name = resumedName ?? appName.value.trim()
   if (!name) {
     createError.value = new ApiError(0, 'missing', t('Give the app a name.'), '')
     return
   }
+  const ns = namespace.value ?? short.value
+  if (!namespace.value) {
+    if (!NAME.test(ns)) { shortError.value = t('Use lowercase letters, digits and dashes, with up to 5 parts joined by dots, such as billing.invoices.'); return }
+    if (props.namespaces.some((n) => n.name === ns)) { shortError.value = t('An app with this short name exists. Choose another.'); return }
+  }
+  const cap = inSetup && !resumed ? readLimit() : { value: null }
+  if (cap.error) { limitError.value = cap.error; return }
   creating.value = true
   try {
     // A retry after the key failed reuses the app made on the first try, so no empty app is left behind.
     if (!namespace.value) {
-      const ns = freeName(slug(name))
       await api<Namespace>('/namespaces', { body: { name: ns } })
       namespace.value = ns
     }
-    const ns = namespace.value
+    // An automated-app key owned by the person: calls show under the app, not under the person, and
+    // it never expires, because an app that silently stops a month later is worse than one to revoke.
     token.value = await api<NewGatewayToken>('/tokens', {
-      body: { label: name, actorType: 'human', actorId: props.user.id, allowedNamespaces: [ns] },
+      body: { label: name, actorType: 'agent', actorId: freeCaller(ns, ns), ownerId: props.user.id, allowedNamespaces: [ns] },
     })
+    emit('created', ns)
   } catch (e) {
     if (e instanceof ApiError) createError.value = e
   } finally {
     creating.value = false
+  }
+  if (!token.value) return
+  if (cap.value !== null) await makeLimit(name, ns, cap.value)
+  await onTest()
+}
+
+/** A spending limit for the new app on the Alerts page: calls stop at the amount each month. */
+async function makeLimit(name: string, ns: string, usd: number) {
+  limitApiError.value = null
+  try {
+    await api('/alert-rules', {
+      body: {
+        name: t('{app} monthly spending limit', { app: name }).slice(0, 100), kind: 'cap', scopeType: 'namespace', scopeValue: ns,
+        metric: 'spend', window: 'month', threshold: usd, recipients: [props.user.email], notifyOwner: false,
+      },
+    })
+    limitSet.value = usd
+  } catch (e) {
+    if (e instanceof ApiError) limitApiError.value = e
   }
 }
 
@@ -126,6 +206,7 @@ const costLine = computed(() => {
   if (cost.value < CENT) return t('This test cost less than a cent. You can see the exact cost on the dashboard.')
   return t('This test cost {cost}. You can see it on the dashboard.', { cost: money(cost.value) })
 })
+const callsLink = computed(() => ({ path: '/logs', query: { namespace: namespace.value ?? '' } }))
 
 function onLang(id: SnippetLang) {
   lang.value = id
@@ -142,47 +223,54 @@ onBeforeUnmount(() => { token.value = null })
   <div class="step-form wide app-step">
     <template v-if="!token">
       <p v-if="resumed" class="lead">{{ t('You started the app {app} earlier. Its access key was shown only once, so this makes a new one.', { app: resumedName ?? '' }) }}</p>
-      <p v-else class="lead">{{ t('An app is anything that will use AI through this gateway, such as a chat on your website or a script. The gateway counts the calls and cost of each app apart.') }}</p>
+      <p v-else-if="inSetup" class="lead">{{ t('An app is anything that will use AI through this gateway, such as a chat on your website or a script. The gateway counts the calls and cost of each app apart.') }}</p>
       <form class="step-form" novalidate @submit.prevent="onCreate">
-        <GwField v-if="!resumed" v-slot="{ id, describedBy, invalid }" :label="t('App name')" :hint="t('You can add more apps later.')" :error="createError">
-          <input :id="id" v-model="appName" class="input" type="text" autocomplete="off" maxlength="100" required :aria-describedby="describedBy" :aria-invalid="invalid" @focus="onNameFocus">
-        </GwField>
+        <template v-if="!resumed">
+          <GwField v-slot="{ id, describedBy, invalid }" :label="t('App name')" :hint="nameHint" :error="createError">
+            <input :id="id" v-model="appName" class="input" type="text" autocomplete="off" maxlength="100" required :aria-describedby="describedBy" :aria-invalid="invalid" @focus="onNameFocus">
+          </GwField>
+          <details class="dev" :open="shortError !== null">
+            <summary>{{ t('For engineers: change the short name') }}</summary>
+            <GwField v-slot="{ id, describedBy, invalid }" :label="t('Short name')" :hint="t('Used in code to say which app is calling. Lowercase letters, digits and dashes.')" :error="shortError">
+              <input :id="id" :value="short" class="input mono-input" autocomplete="off" spellcheck="false" maxlength="200" :aria-describedby="describedBy" :aria-invalid="invalid" @input="onShortInput">
+            </GwField>
+          </details>
+          <GwField v-if="inSetup" v-slot="{ id, describedBy, invalid }" :label="t('Monthly spending limit for this app')" :hint="t('Calls from this app stop when it spends this much in a month. You see it on the Alerts page.')" :error="limitError">
+            <span class="money-input">
+              <span class="muted" aria-hidden="true">$</span>
+              <input :id="id" v-model="limit" class="input num-input" inputmode="decimal" autocomplete="off" :aria-describedby="describedBy" :aria-invalid="invalid">
+            </span>
+          </GwField>
+        </template>
         <div class="actions">
-          <GwButton variant="primary" type="submit" :busy="creating">{{ resumed ? t('Make a new access key') : t('Create app') }}</GwButton>
+          <GwButton variant="primary" type="submit" :busy="creating">{{ resumed ? t('Make a new access key') : t('Create app and send a test message') }}</GwButton>
           <p v-if="resumed && createError" class="form-error" role="alert">{{ createError.message }} <span>{{ createError.fix }}</span></p>
         </div>
       </form>
     </template>
 
     <template v-else>
-      <div class="secret">
-        <div class="secret-head">
-          <p><strong>{{ t('Access key for {app}', { app: token.label }) }}</strong></p>
-          <GwCopy :text="token.token" :label="t('Copy access key')" />
-        </div>
-        <code class="secret-value">{{ token.token }}</code>
-        <p class="save-note" role="note">{{ t('Copy this access key now and keep it somewhere safe. It is shown only once. Give it to whoever builds your app.') }}</p>
-      </div>
+      <GwKeyReveal :token="token.token" :title="t('Access key for {app}', { app: token.label })" :expires-at="token.expires_at" :one-app="true" />
+      <p v-if="limitSet !== null" class="muted">{{ t('Spending limit set to {amount} a month. You see it on the Alerts page.', { amount: money(limitSet) }) }}</p>
+      <p v-if="limitApiError" class="form-error" role="alert">{{ t('The spending limit was not saved.') }} {{ limitApiError.message }} <span>{{ limitApiError.fix }}</span></p>
 
-      <div class="test">
-        <p v-if="!answer">{{ t('Send a test message to check that everything works.') }}</p>
-        <div v-if="!answer" class="actions">
-          <GwButton variant="primary" :busy="calling" @click="onTest">{{ t('Send a test message') }}</GwButton>
+      <div class="test" aria-live="polite">
+        <p v-if="calling" class="muted" role="status">{{ t('Sending a test message.') }}</p>
+        <p v-if="callError" class="form-error" role="alert">{{ callError.message }} <span>{{ callError.fix }}</span></p>
+        <div v-if="answer" class="answer">
+          <p class="ok"><span class="dot ok" aria-hidden="true" /> {{ t('It works. The AI answered:') }}</p>
+          <blockquote class="answer-text">{{ answer.output.text }}</blockquote>
+          <p class="muted">{{ costLine }}</p>
         </div>
-        <div aria-live="polite">
-          <p v-if="callError" class="form-error" role="alert">{{ callError.message }} <span>{{ callError.fix }}</span></p>
-          <div v-if="answer" class="answer">
-            <p class="ok"><span class="dot ok" aria-hidden="true" /> {{ t('It works. The AI answered:') }}</p>
-            <blockquote class="answer-text">{{ answer.output.text }}</blockquote>
-            <p class="muted">{{ costLine }}</p>
-          </div>
+        <div v-if="!calling && (answer || callError)" class="actions">
+          <GwButton :variant="callError ? 'primary' : 'outline'" @click="onTest">{{ t('Send a test message again') }}</GwButton>
+          <RouterLink v-if="!inSetup" class="card-link" :to="callsLink">{{ t("See this app's calls") }}</RouterLink>
         </div>
       </div>
 
       <details class="dev">
         <summary>{{ t('Example code for your developer') }}</summary>
         <div class="code-block">
-          <p class="muted">{{ t('Your developer needs the access key above and this gateway address: {address}', { address: origin }) }}</p>
           <div class="code-head">
             <div class="segmented" role="group" :aria-label="t('Code language')">
               <button v-for="l in LANGS" :key="l.id" type="button" :aria-pressed="lang === l.id" @click="onLang(l.id)">{{ l.label }}</button>
@@ -196,7 +284,7 @@ onBeforeUnmount(() => { token.value = null })
       </details>
     </template>
 
-    <div v-if="done" class="actions">
+    <div v-if="inSetup && done" class="actions">
       <GwButton variant="primary" @click="onDashboard">{{ t('Go to your dashboard') }}</GwButton>
       <span class="muted">{{ t('It shows what each app spends, day by day.') }}</span>
     </div>
@@ -206,10 +294,10 @@ onBeforeUnmount(() => { token.value = null })
 <style scoped>
 .app-step { gap: 20px; }
 .lead { max-width: 560px; }
-.secret { display: grid; gap: 8px; padding: 16px; border-radius: var(--radius-card); background: var(--raised); }
-.secret-head, .code-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.secret-value { font-family: var(--font-mono); font-size: 13px; word-break: break-all; user-select: all; }
-.save-note { padding: 10px 12px; border-radius: var(--radius-control); background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
+.code-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.money-input { display: flex; align-items: center; gap: 8px; }
+.money-input .input { max-width: 140px; }
+.mono-input { font-family: var(--font-mono); }
 .test { display: grid; gap: 12px; }
 .answer { display: grid; gap: 8px; }
 .ok { display: flex; align-items: center; gap: 8px; font-weight: 600; }

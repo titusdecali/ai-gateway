@@ -19,8 +19,10 @@ const GATEWAY = join(ROOT, 'packages/gateway')
 const args = process.argv.slice(2)
 const OUT = resolve(args.find((a) => !a.startsWith('--')) ?? join(ROOT, 'screens'))
 const ONLY = args.find((a) => a.startsWith('--only='))?.slice(7) ?? 'all'
-// 8787 is the default and is often taken on a dev machine. 8799 is the fake provider's fixed port.
+// 8787 is the default and is often taken on a dev machine. The fake provider gets its own port too,
+// passed to both processes, because its default 8799 is also used by other local servers.
 const PORT = 8794
+const FAKE_PORT = '8793'
 const BASE = `http://localhost:${PORT}`
 const DESKTOP = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -29,7 +31,7 @@ const OWNER = { name: 'Mira Okafor', email: 'mira@example.com', password: 'kettl
 
 const children = []
 function start(args, env) {
-  const child = spawn('pnpm', ['exec', 'tsx', ...args], { cwd: GATEWAY, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn('pnpm', ['exec', 'tsx', ...args], { cwd: GATEWAY, env: { ...process.env, GW_FAKE_PROVIDER_PORT: FAKE_PORT, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   const out = { text: '' }
   child.stdout.on('data', (d) => { out.text += d })
   child.stderr.on('data', (d) => { out.text += d })
@@ -57,7 +59,7 @@ const shots = []
 
 await run(['-e', '0'], {}).catch(() => {})
 start(['scripts/fake-provider.ts'], {})
-await waitFor('http://localhost:8799/v1/models')
+await waitFor(`http://localhost:${FAKE_PORT}/v1/models`)
 const browser = await chromium.launch()
 
 /** Full-page screenshots at desktop and phone width, in the theme picked by --light. */
@@ -150,7 +152,7 @@ if (ONLY === 'all' || ONLY === 'pages') {
   const pages = [
     ['overview', '/admin/overview'], ['logs', '/admin/logs'],
     ['models-tiers', '/admin/models?tab=tiers'], ['models-catalog', '/admin/models?tab=catalog'],
-    ['access-tokens', '/admin/access?tab=tokens'], ['access-keys', '/admin/access?tab=keys'],
+    ['models-keys', '/admin/models?tab=keys'], ['access-tokens', '/admin/access?tab=tokens'],
     ['access-namespaces', '/admin/access?tab=namespaces'], ['access-people', '/admin/access?tab=people'],
     ['alerts', '/admin/alerts'], ['rules', '/admin/rules'], ['settings', '/admin/settings'],
   ]
@@ -172,6 +174,17 @@ if (ONLY === 'all' || ONLY === 'pages') {
   await page.locator('table tbody tr').first().click().catch(() => {})
   await page.waitForTimeout(800)
   await shoot(page, 'page-logs-detail', { phone: false })
+  // The Ask drawer over the Overview, with an answer and its chart. Ask stays off, so the admin turns
+  // it on with the question. Its model is the fake one (the demo's other provider keys are not real),
+  // which answers with a plan, then a bar chart of the spend by app.
+  await page.goto(`${BASE}/admin/overview`)
+  await page.waitForLoadState('networkidle')
+  await page.evaluate(() => fetch('/admin/api/insights', { method: 'PUT', headers: { 'content-type': 'application/json', 'x-gw-csrf': '1' }, body: JSON.stringify({ enabled: false, model: 'fake/echo' }) }))
+  await page.keyboard.press('/')
+  await page.getByRole('button', { name: 'What did we spend this week, by app?' }).click()
+  await page.getByRole('button', { name: 'Turn on and ask' }).click()
+  await page.locator('.ask-drawer figure').waitFor({ timeout: 15000 })
+  await shoot(page, 'page-ask')
   await ctx.close()
   await stop(gw)
 }

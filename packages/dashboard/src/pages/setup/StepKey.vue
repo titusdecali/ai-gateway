@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, ApiError, type ProviderKey } from '../../api'
 import GwButton from '../../components/GwButton.vue'
 import GwField from '../../components/GwField.vue'
 import GwSelect, { type GwOption } from '../../components/GwSelect.vue'
-import { keySummary, providerName } from '../../setup-state'
+import { KEY_PAGES, keySummary, providerFromKey, providerName } from '../../setup-state'
 
-// Step 2: the first provider key, named after its provider (renaming is on Access, Provider keys). The key is sent once, encrypted by the gateway, and never shown
+// Step 2: the first provider key, named after its provider (renaming is on Models, Provider keys). The key is sent once, encrypted by the gateway, and never shown
 // again: after saving, only the label and the last 4 characters show. The secret lives in this
 // component's state only and is cleared after saving and when the step closes.
 const emit = defineEmits<{ done: [] }>()
@@ -19,19 +19,20 @@ const busy = ref(false)
 const error = ref<ApiError | null>(null)
 const saved = ref<ProviderKey | null>(null)
 
-// Where each provider hands out API keys. A provider with no page here shows no link.
-const KEY_PAGES: Record<string, string> = {
-  openrouter: 'https://openrouter.ai/settings/keys',
-  openai: 'https://platform.openai.com/api-keys',
-  anthropic: 'https://console.anthropic.com/settings/keys',
-  google: 'https://aistudio.google.com/apikey',
-  zenmux: 'https://zenmux.ai/platform/pay-as-you-go',
-}
 // OpenRouter reaches models from every big provider with one key, so it is the simplest start.
 const SUGGESTED = 'openrouter'
 
 const options = computed<GwOption[]>(() => providers.value.map((p) => ({ value: p, label: p === SUGGESTED ? t('{provider} (one key for most AI models)', { provider: providerName(p) }) : providerName(p) })))
 const keyPage = computed(() => (provider.value ? KEY_PAGES[provider.value] ?? null : null))
+
+// A pasted key whose start names one provider (sk-or- OpenRouter, sk-ant- Anthropic) picks it. A plain
+// "sk-" picks nothing. The select stays editable: a guess replaces the choice only when the guess changes.
+let lastGuess: string | null = null
+watch(secret, (v) => {
+  const guess = providerFromKey(v)
+  if (guess && guess !== lastGuess && providers.value.includes(guess)) provider.value = guess
+  lastGuess = guess
+})
 
 async function loadProviders() {
   try {

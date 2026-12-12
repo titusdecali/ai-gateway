@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { api, ApiError } from '../api'
 import GwButton from '../components/GwButton.vue'
 import GwField from '../components/GwField.vue'
@@ -8,8 +8,8 @@ import GwShell from '../components/GwShell.vue'
 import { count, DASH } from '../format'
 import { dateTag, t } from '../i18n'
 import { session } from '../session'
-import { choice as theme, setTheme, type ThemeChoice } from '../theme'
 import { toast } from '../toast'
+import { onShow } from '../use-load'
 import './config-pages.css'
 import AddressPanel from './settings/AddressPanel.vue'
 import EmailPanel from './settings/EmailPanel.vue'
@@ -17,8 +17,9 @@ import SsoPanel from './settings/SsoPanel.vue'
 import { SENDER_NAME, type SettingsAnswer } from './settings/types'
 
 // Settings. The screen's question: "How is this gateway set up?"
-// The dashboard address, the email service, single sign-on, log retention (with its 32-day floor), and the
-// theme. Each can be set here. A value set by the hosting shows as such and cannot be changed here.
+// The email service, single sign-on, log retention (with its 32-day floor), reports, and last the dashboard
+// address, which the gateway saved itself and rarely changes. Each can be set here. The theme is the
+// menu in the frame (GwThemeToggle). A value set by the hosting shows as such and cannot be changed here.
 // Nothing here shows a secret, only the last four characters of a saved one.
 //
 // Layout at 1440: settings rows of a 320px label column and the panel, 24px apart:
@@ -38,28 +39,29 @@ const saving = ref(false)
 const saveError = ref<ApiError | string | null>(null)
 const savedDays = ref<number | null>(null)
 
-const THEMES: { value: ThemeChoice; label: string }[] = [
-  { value: 'system', label: 'System' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-]
-
 /** `quiet` refreshes after a change on the page without the loading skeleton, so open results stay. */
 async function load(quiet = false) {
   if (!isAdmin.value) { loading.value = false; return }
   if (!quiet) loading.value = true
   loadError.value = null
   try {
-    data.value = await api<SettingsAnswer>('/settings')
-    days.value = String(data.value.retentionDays)
+    const next = await api<SettingsAnswer>('/settings')
+    // A quiet refresh leaves a retention value that is being typed alone.
+    if (!quiet || !retentionChanged.value) days.value = String(next.retentionDays)
+    data.value = next
+    loadError.value = null
   } catch (e) {
-    loadError.value = e instanceof ApiError ? e : new ApiError(0, 'unknown', t('The settings did not load.'), t('Try again.'))
+    if (!quiet) loadError.value = e instanceof ApiError ? e : new ApiError(0, 'unknown', t('The settings did not load.'), t('Try again.'))
   } finally {
     loading.value = false
   }
 }
-onMounted(() => { void load() })
-onMounted(() => { if (isAdmin.value) void loadInsights() })
+// Coming back to the page refreshes it quietly. The panels keep their open forms: they read the saved
+// values only when a form opens.
+onShow(() => {
+  void load()
+  if (isAdmin.value) void loadInsights()
+}, () => { void load(true) })
 
 const senderText = computed(() => {
   const s = data.value?.email.sender
@@ -70,6 +72,8 @@ function onChanged() {
   void load(true)
 }
 
+/** True when the retention field differs from the saved value: only then is its Save the page's main button. */
+const retentionChanged = computed(() => data.value !== null && days.value.trim() !== String(data.value.retentionDays))
 const parsedDays = computed(() => {
   const n = Number(days.value.replace(/[,\s]/g, ''))
   return Number.isInteger(n) && n > 0 ? n : null
@@ -84,8 +88,8 @@ const cutoffText = computed(() => {
 
 const finding = computed(() => {
   const d = data.value
-  if (!isAdmin.value) return t('Only an admin can see how the gateway is set up. The theme is yours to pick.')
-  if (!d) return t('Address, email, sign-in and log retention for this gateway.')
+  if (!isAdmin.value) return t('Only an admin can see how the gateway is set up.')
+  if (!d) return t('Email, sign-in, log retention and the dashboard address for this gateway.')
   const days = count(d.retentionDays)
   return d.email.works
     ? t('Alert emails go out through {sender}. Call logs are kept {days} days.', { sender: senderText.value, days })
@@ -173,13 +177,9 @@ function onInsightModel(value: string) {
 // The sentence is translated whole, then split where the app name goes, so the name can be set in the mono face.
 const NAME_MARK = '\u0000'
 const insightsText = computed(() => {
-  const parts = t('The "Generate report" button on the Overview page, and the questions under it. Each answer is a call the gateway pays for, logged under {namespace}. It sends the page\'s numbers and names (apps, people, agents, models) to the model\'s provider. It never sends prompt or answer text.', { namespace: NAME_MARK }).split(NAME_MARK)
+  const parts = t('The "Generate report" button on the Overview page, and the questions under it. Each answer is a call the gateway pays for, logged under {namespace}. It sends the page\'s numbers and names (apps, people, automated apps, models) to the model\'s provider. It never sends prompt or answer text.', { namespace: NAME_MARK }).split(NAME_MARK)
   return [parts[0] ?? '', parts.slice(1).join('')]
 })
-
-function onTheme(choice: ThemeChoice) {
-  setTheme(choice)
-}
 
 function onRetry() {
   void load()
@@ -203,15 +203,6 @@ function onRetry() {
 
     <div class="settings">
       <template v-if="isAdmin && !loadError">
-        <section class="settings-row" aria-labelledby="s-address">
-          <div class="label-col">
-            <h2 id="s-address">{{ t('Dashboard address') }}</h2>
-            <p>{{ t('Links in alert emails open this address. Single sign-on sends people back to it.') }}</p>
-          </div>
-          <div v-if="loading || !data" class="panel kv"><span class="skeleton line" /></div>
-          <AddressPanel v-else :address="data.address" @changed="onChanged" />
-        </section>
-
         <section class="settings-row" aria-labelledby="s-email">
           <div class="label-col">
             <h2 id="s-email">{{ t('Email') }}</h2>
@@ -221,6 +212,7 @@ function onRetry() {
           <EmailPanel v-else :email="data.email" @changed="onChanged" />
         </section>
 
+        <hr class="rule-pair" />
         <section class="settings-row" aria-labelledby="s-sso">
           <div class="label-col">
             <h2 id="s-sso">{{ t('Single sign-on') }}</h2>
@@ -230,6 +222,7 @@ function onRetry() {
           <SsoPanel v-else :sso="data.sso" :address-known="data.address.value !== null" @changed="onChanged" />
         </section>
 
+        <hr class="rule-pair" />
         <section class="settings-row" aria-labelledby="s-retention">
           <div class="label-col">
             <h2 id="s-retention">{{ t('Log retention') }}</h2>
@@ -250,12 +243,13 @@ function onRetry() {
             </GwField>
             <div class="form-foot">
               <p class="result" aria-live="polite">{{ savedDays !== null ? t('Saved. Call logs are kept {days} days.', { days: count(savedDays) }) : (loading ? DASH : cutoffText) }}</p>
-              <GwButton variant="primary" type="submit" :busy="saving" :disabled="loading">{{ t('Save') }}</GwButton>
+              <GwButton :variant="retentionChanged ? 'primary' : 'outline'" type="submit" :busy="saving" :disabled="loading || !retentionChanged">{{ t('Save') }}</GwButton>
             </div>
           </form>
         </section>
       </template>
 
+      <hr v-if="isAdmin && !loadError" class="rule-pair" />
       <section v-if="isAdmin" class="settings-row" aria-labelledby="s-insights">
         <div class="label-col">
           <h2 id="s-insights">{{ t('Reports written by a model') }}</h2>
@@ -274,20 +268,17 @@ function onRetry() {
         </div>
       </section>
 
-      <section class="settings-row" aria-labelledby="s-theme">
-        <div class="label-col">
-          <h2 id="s-theme">{{ t('Theme') }}</h2>
-          <p>{{ t('Kept in this browser. It is the only thing the dashboard stores here.') }}</p>
-        </div>
-        <div class="panel kv">
-          <div class="kv-row">
-            <span class="k" id="theme-label">{{ t('Appearance') }}</span>
-            <div class="segmented" role="group" aria-labelledby="theme-label">
-              <button v-for="th in THEMES" :key="th.value" type="button" :aria-pressed="theme === th.value" @click="onTheme(th.value)">{{ t(th.label) }}</button>
-            </div>
+      <template v-if="isAdmin && !loadError">
+        <hr class="rule-pair" />
+        <section class="settings-row" aria-labelledby="s-address">
+          <div class="label-col">
+            <h2 id="s-address">{{ t('Dashboard address') }}</h2>
+            <p>{{ t('Links in alert emails open this address. Single sign-on sends people back to it.') }}</p>
           </div>
-        </div>
-      </section>
+          <div v-if="loading || !data" class="panel kv"><span class="skeleton line" /></div>
+          <AddressPanel v-else :address="data.address" @changed="onChanged" />
+        </section>
+      </template>
     </div>
     </div>
   </GwShell>
